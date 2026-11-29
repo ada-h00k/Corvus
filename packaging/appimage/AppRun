@@ -10,7 +10,11 @@ export APPDIR="${APPDIR:-$HERE}"
 
 export PATH="$APPDIR/usr/bin:$PATH"
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-export QT_PLUGIN_PATH="$APPDIR/usr/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+# Only the Qt plugins of the bundle: Qt plugins of the host (styles, platform themes of
+# KDE/qt6ct/Kvantum, ...) are built for the host's Qt and must not be loaded into the
+# Qt that comes with the AppImage.
+export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+unset QT_QPA_PLATFORM_PLUGIN_PATH QT_STYLE_OVERRIDE
 
 # Fonts: the host's fontconfig setup plus the emoji font that comes with the AppImage
 # (see usr/etc/fonts/fonts.conf). A FONTCONFIG_FILE that is already set is left alone.

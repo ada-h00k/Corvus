@@ -11,6 +11,8 @@
 #   APPDIR           AppDir that already holds the `cmake --install` result (usr/...)
 #   QMAKE            qmake of the Qt that Corvus was built with
 #   OUTPUT           file name of the AppImage to create
+#   BREEZE_PREFIX    optional, prefix with the Breeze Qt style and the KDE Frameworks it needs
+#                    (build-breeze-style.sh); without it the AppImage falls back to Fusion
 #   EXTRA_LIB_PATH   optional, ':'-separated library directories (e.g. QtKeychain)
 #   TOOLS_DIR        optional, where linuxdeploy and friends are downloaded to
 #   CORVUS_CLI_TAG   optional, corvus-cli release to bundle (default: newest release)
@@ -176,10 +178,18 @@ for dir in tls networkinformation wayland-decoration-client wayland-graphics-int
         cp -a "$qt_plugins/$dir" "$APPDIR/usr/plugins/$dir"
     fi
 done
+# SVG support for icons: the icon themes (Breeze and nearly all others) are made of SVG
+# files, which Qt only draws with these two plugins (libQt6Svg itself is bundled already).
+# linuxdeploy does not deploy the icon engine on its own.
+for plugin in iconengines/libqsvgicon.so imageformats/libqsvg.so; do
+    if [[ -f "$qt_plugins/$plugin" ]]; then
+        install -Dm755 "$qt_plugins/$plugin" "$APPDIR/usr/plugins/$plugin"
+    fi
+done
 # The desktop portal platform theme (file chooser, dark mode) has no dependencies besides Qt.
 if [[ -f "$qt_plugins/platformthemes/libqxdgdesktopportal.so" ]]; then
     mkdir -p "$APPDIR/usr/plugins/platformthemes"
-    cp -n "$qt_plugins/platformthemes/libqxdgdesktopportal.so" "$APPDIR/usr/plugins/platformthemes/"
+    cp --update=none "$qt_plugins/platformthemes/libqxdgdesktopportal.so" "$APPDIR/usr/plugins/platformthemes/"
 fi
 # No GTK3 platform theme: it would pull GTK and GLib into the bundle. Corvus draws its own
 # appearance, so empty the theme hook of the Qt plugin as well.
@@ -188,6 +198,17 @@ if [[ -f "$APPDIR/apprun-hooks/linuxdeploy-plugin-qt-hook.sh" ]]; then
     # The generated AppRun sources this file, so it must stay.
     echo '# GTK3 theme hook removed (see build-appimage.sh)' > "$APPDIR/apprun-hooks/linuxdeploy-plugin-qt-hook.sh"
 fi
+
+# --------------------------------------------------
+# Plugins must find the bundled libraries
+# --------------------------------------------------
+# The RUNPATH of the executable does not apply to libraries that Qt loads as plugins, and
+# plugins that were copied here (SVG icons, TLS, ...) still point into the Qt installation.
+# Without this a plugin would load the Qt library of the *system* (or fail to load at all).
+command -v patchelf >/dev/null || { echo "::error::patchelf is missing"; exit 1; }
+find "$APPDIR/usr/plugins" -type f -name '*.so' -print0 | while IFS= read -r -d '' plugin; do
+    patchelf --set-rpath '$ORIGIN/../../lib' "$plugin"
+done
 
 # --------------------------------------------------
 # Emoji font and icons: what the Flatpak gets from its runtime
@@ -224,6 +245,73 @@ install -Dm644 /usr/share/doc/breeze-icon-theme/copyright "$APPDIR/usr/share/lic
 echo "::endgroup::"
 
 # --------------------------------------------------
+# Breeze style: the native look on KDE Plasma
+# --------------------------------------------------
+# Qt picks the style that the desktop names (kdeglobals: widgetStyle) from the Qt plugins
+# of the bundle. Without breeze6.so, Plasma users would get Fusion.
+if [[ -n "${BREEZE_PREFIX:-}" ]]; then
+    echo "::group::Breeze style"
+    breeze_style="$(find "$BREEZE_PREFIX" -name 'breeze6.so' -path '*styles*' -print -quit)"
+    [[ -n "$breeze_style" ]] || { echo "::error::breeze6.so not found in $BREEZE_PREFIX"; exit 1; }
+    command -v patchelf >/dev/null || { echo "::error::patchelf is missing"; exit 1; }
+
+    install -Dm755 "$breeze_style" "$APPDIR/usr/plugins/styles/breeze6.so"
+
+    # Exactly the KDE Frameworks libraries (and libbreezecommon) that the style needs, with
+    # everything they need in turn: ldd lists the whole chain, the ones from the Breeze
+    # prefix are copied (files and version symlinks) next to the other libraries.
+    qt_libs="$("$QMAKE" -query QT_INSTALL_LIBS)"
+    while read -r path; do
+        [[ -n "$path" ]] || continue
+        real="$(readlink -f "$path")"
+        cp -a --update=none "$real" "$APPDIR/usr/lib/$(basename "$real")"
+        [[ "$(basename "$path")" == "$(basename "$real")" ]] || ln -sfn "$(basename "$real")" "$APPDIR/usr/lib/$(basename "$path")"
+    done < <(LD_LIBRARY_PATH="$BREEZE_PREFIX/lib:$qt_libs" ldd "$breeze_style" 2>/dev/null | awk -v p="$BREEZE_PREFIX/lib/" 'index($3, p) == 1 {print $3}')
+
+    # X11 libraries of KWindowSystem that are not installed on every desktop.
+    for name in libxcb-res.so.0 libxcb-keysyms.so.1; do
+        src="$(ldconfig -p | awk -v n="$name" '$1 == n {print $NF; exit}')"
+        [[ -n "$src" ]] || { echo "::error::$name not found on the build host"; exit 1; }
+        cp -a --update=none "$(readlink -f "$src")" "$APPDIR/usr/lib/$name"
+    done
+
+    # The libraries find each other in usr/lib, the plugin finds them two levels up.
+    # (RUNPATH of the executable does not apply to libraries loaded by Qt plugins.)
+    for lib in "$APPDIR"/usr/lib/libKF6*.so.* "$APPDIR"/usr/lib/libbreezecommon6.so.* "$APPDIR"/usr/lib/libxcb-res.so.0 "$APPDIR"/usr/lib/libxcb-keysyms.so.1; do
+        [[ -f "$lib" && ! -L "$lib" ]] && patchelf --set-rpath '$ORIGIN' "$lib"
+    done
+    patchelf --set-rpath '$ORIGIN/../../lib' "$APPDIR/usr/plugins/styles/breeze6.so"
+
+    # Qt libraries that Breeze or the KDE Frameworks need but Corvus itself does not use
+    # (for example Qt6Xml) are taken from the Qt that Corvus was built with.
+    for round in 1 2 3; do
+        added=0
+        for target in "$APPDIR/usr/plugins/styles/breeze6.so" "$APPDIR"/usr/lib/libKF6*.so.* "$APPDIR"/usr/lib/libbreezecommon6.so.*; do
+            [[ -f "$target" && ! -L "$target" ]] || continue
+            while read -r name; do
+                if [[ "$name" == libQt6* && -e "$qt_libs/$name" && ! -e "$APPDIR/usr/lib/$name" ]]; then
+                    cp -a "$qt_libs/$name" "$APPDIR/usr/lib/"
+                    # also the real file behind a version symlink
+                    real="$(readlink -f "$qt_libs/$name")"
+                    cp -a --update=none "$real" "$APPDIR/usr/lib/" 2>/dev/null || true
+                    added=1
+                fi
+            done < <(LD_LIBRARY_PATH="$APPDIR/usr/lib" ldd "$target" 2>/dev/null | awk '/not found/ {print $1}')
+        done
+        [[ $added -eq 1 ]] || break
+    done
+
+    # Breeze tells the Qt style plugin loader its keys through its metadata; nothing else
+    # has to be installed. The license texts travel with the libraries.
+    install -d "$APPDIR/usr/share/licenses/corvus"
+    printf '%s\n' "The Breeze style and KDE Frameworks libraries in this AppImage are built from" \
+        "https://invent.kde.org (mirrored at https://github.com/KDE) and are licensed under" \
+        "the LGPL-2.1+/GPL-2.0+/LGPL-3.0 family; see the source repositories for the texts." \
+        > "$APPDIR/usr/share/licenses/corvus/KDE-Frameworks-Breeze.txt"
+    echo "::endgroup::"
+fi
+
+# --------------------------------------------------
 # Check the bundle before packing it
 # --------------------------------------------------
 echo "::group::Bundle check"
@@ -246,10 +334,24 @@ fi
 if ! ls "$APPDIR"/usr/plugins/platforms/libqxcb.so >/dev/null 2>&1; then
     echo "::error::Qt xcb platform plugin is not bundled"; missing=1
 fi
+# SVG: the icon themes (Breeze and most others) consist of SVG files.
+for f in usr/plugins/iconengines/libqsvgicon.so usr/plugins/imageformats/libqsvg.so; do
+    if [[ ! -e "$APPDIR/$f" ]]; then echo "::error::Missing in AppDir: $f (SVG icons would not show)"; missing=1; fi
+done
+if ! ls "$APPDIR"/usr/lib/libQt6Svg.so* >/dev/null 2>&1; then
+    echo "::error::libQt6Svg is not bundled"; missing=1
+fi
 # Qt Multimedia (audio/video) needs its backend plugin.
 if ls "$APPDIR"/usr/lib/libQt6Multimedia.so* >/dev/null 2>&1 \
    && ! ls "$APPDIR"/usr/plugins/multimedia/*.so >/dev/null 2>&1; then
     echo "::error::Qt Multimedia is bundled, but its backend plugin (usr/plugins/multimedia) is not"; missing=1
+fi
+if [[ -n "${BREEZE_PREFIX:-}" ]]; then
+    for f in usr/plugins/styles/breeze6.so; do
+        [[ -e "$APPDIR/$f" ]] || { echo "::error::Missing in AppDir: $f"; missing=1; }
+    done
+    unresolved="$(LD_LIBRARY_PATH="$APPDIR/usr/lib" ldd "$APPDIR/usr/plugins/styles/breeze6.so" | grep 'not found' || true)"
+    if [[ -n "$unresolved" ]]; then echo "$unresolved"; echo "::error::Unresolved libraries for the Breeze style"; missing=1; fi
 fi
 [[ $missing -eq 0 ]] || exit 1
 
