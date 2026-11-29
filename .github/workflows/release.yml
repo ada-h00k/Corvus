@@ -355,6 +355,10 @@ jobs:
 
           # Replace linuxdeploy's generic launcher with the project launcher,
           # which supplies bundled tools, portal theming and explicit integration.
+          # linuxdeploy creates a temporary AppRun symlink to the main binary.
+          # Remove it before installing the real launcher; otherwise install may
+          # follow the symlink and overwrite usr/bin/corvus.
+          rm -f "$APPDIR/AppRun"
           install -m 755 "$GITHUB_WORKSPACE/packaging/appimage/AppRun" "$APPDIR/AppRun"
           sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
           desktop-file-validate "$APPDIR/usr/share/applications/corvus.desktop"
