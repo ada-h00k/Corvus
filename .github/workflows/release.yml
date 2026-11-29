@@ -1,6 +1,10 @@
 name: Build Release
 
 on:
+  pull_request:
+    branches:
+      - main
+      - master
   push:
     branches:
       - main
@@ -445,6 +449,7 @@ jobs:
   # Arch Linux package (built natively in an Arch container)
   # ------------------------------------------------------
   arch-package:
+    if: github.event_name != 'pull_request'
     name: Build Arch Linux package
     runs-on: ubuntu-24.04
     container:
@@ -1044,6 +1049,7 @@ jobs:
   # macOS app (Swift / SwiftUI, Apple silicon)
   # ------------------------------------------------------
   macos-app:
+    if: github.event_name != 'pull_request'
     name: Build macOS app (arm64)
     runs-on: macos-15
 
@@ -1103,6 +1109,7 @@ jobs:
   # macOS Qt app (Qt, Apple silicon)
   # ------------------------------------------------------
   macos-qt-app:
+    if: github.event_name != 'pull_request'
     name: Build Qt macOS app (arm64)
     runs-on: macos-15
 
@@ -1257,6 +1264,7 @@ jobs:
   # Windows (Qt, x86_64): portable zip + English setup, both with corvus-cli bundled
   # ------------------------------------------------------
   windows-app:
+    if: github.event_name != 'pull_request'
     name: Build Windows x86_64 (Qt + setup)
     runs-on: windows-2022
 
