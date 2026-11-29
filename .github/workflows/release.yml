@@ -104,7 +104,7 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qtmultimedia
+          modules: qtmultimedia;qtwayland
           cache: true
 
       - name: Configure Qt environment
@@ -311,13 +311,19 @@ jobs:
             "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
             "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
 
-          # Qt's portal platform-theme plugin reads the desktop color scheme.
-          # Deploy it even if linuxdeploy-plugin-qt's automatic plugin scan skips it.
-          QT_PLUGIN_DIR="$("$QMAKE" -query QT_INSTALL_PLUGINS)"
-          PORTAL_THEME_PLUGIN="$QT_PLUGIN_DIR/platformthemes/libqxdgdesktopportal.so"
+          # Build Qt's XDG portal theme plugin against the exact Qt release.
+          # The Qt online installation does not consistently ship this optional plugin.
+          git clone --depth 1 --branch "v$QT_VERSION" \
+            https://github.com/qt/qtbase.git "$RUNNER_TEMP/qtbase"
+          cmake -S packaging/appimage/portal-theme -B "$RUNNER_TEMP/portal-theme-build" -G Ninja \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DQTBASE_SOURCE_DIR="$RUNNER_TEMP/qtbase" \
+            -DAPPDIR="$APPDIR" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/portal-theme-build" --parallel
+          PORTAL_THEME_PLUGIN="$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
           test -s "$PORTAL_THEME_PLUGIN"
-          install -Dm755 "$PORTAL_THEME_PLUGIN" \
-            "$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
+          ldd "$PORTAL_THEME_PLUGIN"
 
           mkdir -p "$RUNNER_TEMP/appimage-output"
           cd "$RUNNER_TEMP/appimage-output"
