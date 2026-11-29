@@ -4,7 +4,9 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -58,6 +60,15 @@ int main(int argc, char *argv[])
     // icon Corvus asks for (the Flatpak brings the Breeze icons with its runtime). Breeze is
     // bundled in the AppImage and serves as the fallback for icons the system theme lacks.
     if (!qEnvironmentVariableIsEmpty("APPDIR")) {
+        // Most of Corvus' icons are emoji and symbol characters (🎤 😊 ✕ ▶ ...). The AppImage
+        // brings an emoji font and DejaVu Sans and registers them with Qt in addition to the
+        // fonts of the system, independent of the host's fontconfig setup.
+        QDirIterator fonts(QDir(qEnvironmentVariable("APPDIR")).filePath(QStringLiteral("usr/share/fonts")),
+                           {QStringLiteral("*.ttf"), QStringLiteral("*.otf")}, QDir::Files,
+                           QDirIterator::Subdirectories);
+        while (fonts.hasNext())
+            QFontDatabase::addApplicationFont(fonts.next());
+
         const auto updateFallbackIcons = [] {
             const bool dark = QGuiApplication::palette().color(QPalette::WindowText).lightness() > 128;
             QIcon::setFallbackThemeName(dark ? QStringLiteral("breeze-dark") : QStringLiteral("breeze"));

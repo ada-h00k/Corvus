@@ -5,7 +5,7 @@
 #   * corvus-cli (the Signal backend),
 #   * qrencode (QR code when linking a device) with its libraries,
 #   * libhunspell and the Hunspell dictionaries of the Flatpak,
-#   * the Noto Color Emoji font and the Breeze icons (fallbacks for what the host lacks).
+#   * Noto Color Emoji, DejaVu Sans and the Breeze icons (fallbacks for what the host lacks).
 #
 # Inputs (environment):
 #   APPDIR           AppDir that already holds the `cmake --install` result (usr/...)
@@ -214,24 +214,21 @@ done
 # Emoji font and icons: what the Flatpak gets from its runtime
 # --------------------------------------------------
 echo "::group::Emoji font and icons"
-# Corvus draws emojis with whatever font the system has; many systems have no color emoji
-# font. Noto Color Emoji (OFL) is added as an additional font directory next to the host's
-# own fontconfig setup.
+# Corvus has no icon files for most of its buttons: it uses emoji and symbol characters
+# (the microphone and smiley buttons, the emoji categories, the attach menu, the check marks,
+# play and pause, ...). They only show up if a font has them, so the AppImage brings
+# Noto Color Emoji (OFL, also covers the pause and plus emojis) and DejaVu Sans (free
+# license, covers the other symbols). Corvus registers them with Qt at startup (main.cpp)
+# in addition to the fonts of the system, which stay in use.
 emoji_font="/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 [[ -f "$emoji_font" ]] || { echo "::error::$emoji_font not found (package: fonts-noto-color-emoji)"; exit 1; }
 install -Dm644 "$emoji_font" "$APPDIR/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 install -Dm644 /usr/share/doc/fonts-noto-color-emoji/copyright "$APPDIR/usr/share/licenses/corvus/NotoColorEmoji-copyright"
-install -d "$APPDIR/usr/etc/fonts"
-cat > "$APPDIR/usr/etc/fonts/fonts.conf" <<'FONTS'
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <!-- The host's configuration first: system fonts, user fonts, caches, ... -->
-  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-  <!-- Fonts that come with the AppImage, found relative to this file -->
-  <dir prefix="relative">../../share/fonts</dir>
-</fontconfig>
-FONTS
+for f in DejaVuSans.ttf DejaVuSans-Bold.ttf; do
+    [[ -f "/usr/share/fonts/truetype/dejavu/$f" ]] || { echo "::error::/usr/share/fonts/truetype/dejavu/$f not found (package: fonts-dejavu-core)"; exit 1; }
+    install -Dm644 "/usr/share/fonts/truetype/dejavu/$f" "$APPDIR/usr/share/fonts/truetype/dejavu/$f"
+done
+install -Dm644 /usr/share/doc/fonts-dejavu-core/copyright "$APPDIR/usr/share/licenses/corvus/DejaVu-copyright"
 
 # Corvus asks the icon theme for a few icons (the settings categories, dialog buttons).
 # The host's theme does not always have all of them, so Breeze (light and dark) is bundled
@@ -318,7 +315,7 @@ echo "::group::Bundle check"
 missing=0
 for f in usr/bin/corvus usr/bin/corvus-cli usr/bin/qrencode AppRun \
          usr/share/hunspell/de_DE.dic usr/share/hunspell/en_US.dic \
-         usr/share/fonts/truetype/noto/NotoColorEmoji.ttf usr/etc/fonts/fonts.conf \
+         usr/share/fonts/truetype/noto/NotoColorEmoji.ttf usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
          usr/share/icons/breeze/index.theme usr/share/icons/breeze-dark/index.theme; do
     if [[ ! -e "$APPDIR/$f" ]]; then echo "::error::Missing in AppDir: $f"; missing=1; fi
 done
