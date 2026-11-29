@@ -295,6 +295,11 @@ jobs:
             APP_VERSION="${GITHUB_REF_NAME#v}"
           fi
           test -n "$APP_VERSION"
+          APP_VERSION="$(sed -n 's/^set(CORVUS_VERSION "\\([^"]*\\)")/\\1/p' CMakeLists.txt | head -n1)"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          test -n "$APP_VERSION"
           printf 'X-AppImage-Name=Corvus\nX-AppImage-Version=%s\nX-AppImage-Arch=x86_64\n' "$APP_VERSION" \
             >> "$APPDIR/usr/share/applications/corvus.desktop"
 
