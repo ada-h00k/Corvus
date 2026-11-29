@@ -58,6 +58,17 @@ The history key (and the GIPHY API key) is stored through the Flatpak Secret por
 
 **Other installation methods**
 
+**Self-contained AppImage:** download `corvus-linux-x86_64.AppImage` from the [latest GitHub release](https://github.com/ada-h00k/Corvus/releases/latest), then run:
+
+```sh
+chmod +x corvus-linux-x86_64.AppImage
+./corvus-linux-x86_64.AppImage
+```
+
+The AppImage bundles the Qt runtime and plugins, the matching `corvus-cli` Signal backend, `qrencode`, Hunspell and a baseline set of dictionaries. No separate Qt runtime or backend installation is needed. It also includes Qt's XDG Desktop Portal theme plugin: when the desktop portal and a matching desktop backend are available, Corvus follows the user's light/dark color scheme. An explicitly configured `QT_QPA_PLATFORMTHEME` is respected. D-Bus, graphics drivers, the desktop portal itself and the system keyring remain host services.
+
+Desktop integration is optional and per-user (no `sudo` required). Run `./corvus-linux-x86_64.AppImage --install` to add Corvus to the application menu, or `--uninstall` to remove the launcher and icon without deleting the AppImage or application data.
+
 The standalone installer is also available from the [latest GitHub release](https://github.com/ada-h00k/Corvus/releases/latest). Download `corvus-linux-x86_64-installer.tar.gz`, extract it and run:
 
 ```sh
