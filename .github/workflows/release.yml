@@ -891,11 +891,14 @@ jobs:
             libx11-xcb-dev \
             libxcb-keysyms1-dev \
             libxcb-res0-dev \
+            libxfixes-dev \
+            libxext-dev \
             libxcb-xkb-dev \
             libxkbcommon-x11-dev \
             zlib1g-dev \
             libwayland-dev \
             fonts-noto-color-emoji \
+            fonts-dejavu-core \
             breeze-icon-theme \
             qrencode
 
@@ -958,8 +961,8 @@ jobs:
       # falling back to Fusion. The bundled Qt cannot load the host's Breeze plugin (KDE
       # Frameworks use private Qt symbols, tied to the exact Qt version), so Breeze and the
       # KDE Frameworks it needs are built here against the same Qt. The result is cached.
-      # On branches a failure only means "AppImage without Breeze"; for release tags the
-      # build must succeed.
+      # Breeze is a requirement: if it cannot be built, the job fails instead of quietly
+      # producing an AppImage that looks like Fusion on KDE Plasma.
       - name: Cache Breeze style
         id: breeze-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -970,7 +973,6 @@ jobs:
       - name: Build Breeze style
         id: breeze
         if: steps.breeze-cache.outputs.cache-hit != 'true'
-        continue-on-error: ${{ github.ref_type != 'tag' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -980,24 +982,17 @@ jobs:
           WORK_DIR="$RUNNER_TEMP/breeze-build" \
             bash packaging/appimage/build-breeze-style.sh
 
-      # Never let the cache keep a half-built prefix.
-      - name: Discard failed Breeze build
-        if: steps.breeze.outcome == 'failure'
-        shell: bash
-        run: rm -rf "$RUNNER_TEMP/breeze-prefix"
-
       - name: Locate Breeze style
         id: breeze-prefix
         shell: bash
         run: |
           set -euo pipefail
 
-          if find "$RUNNER_TEMP/breeze-prefix" -name breeze6.so -path '*styles*' 2>/dev/null | grep -q .; then
-            echo "BREEZE_PREFIX=$RUNNER_TEMP/breeze-prefix" >> "$GITHUB_ENV"
-            echo "Breeze style is part of this AppImage"
-          else
-            echo "::warning::The Breeze style could not be built. The AppImage uses Fusion on KDE Plasma."
+          if ! find "$RUNNER_TEMP/breeze-prefix" -name breeze6.so -path '*styles*' 2>/dev/null | grep -q .; then
+            echo "::error::breeze6.so is missing in $RUNNER_TEMP/breeze-prefix (cache or build)"
+            exit 1
           fi
+          echo "BREEZE_PREFIX=$RUNNER_TEMP/breeze-prefix" >> "$GITHUB_ENV"
 
       - name: Configure and build Corvus
         shell: bash
@@ -1058,6 +1053,34 @@ jobs:
           fi
           if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
             echo "::error::The AppImage exited with status $status"
+            exit 1
+          fi
+
+      # On KDE Plasma the widget style must be Breeze. Plasma sets these variables; Qt prints
+      # what it loads when QT_DEBUG_PLUGINS is set. A missing library would show up here as
+      # "Cannot load library ... breeze6.so" and Qt would silently use Fusion instead.
+      - name: Check that the Breeze style loads
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export HOME="$RUNNER_TEMP/appimage-home-kde"
+          mkdir -p "$HOME"
+
+          set +e
+          XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 \
+          QT_QPA_PLATFORMTHEME=kde QT_DEBUG_PLUGINS=1 \
+            timeout 15 xvfb-run -a dist/corvus-linux-x86_64.AppImage > "$RUNNER_TEMP/appimage-breeze.log" 2>&1
+          set -e
+
+          grep -i "breeze" "$RUNNER_TEMP/appimage-breeze.log" || true
+          if grep -i "cannot load library.*breeze6" "$RUNNER_TEMP/appimage-breeze.log"; then
+            echo "::error::The Breeze style plugin is in the AppImage but cannot be loaded"
+            exit 1
+          fi
+          if ! grep -q 'breeze6.so" loaded library' "$RUNNER_TEMP/appimage-breeze.log"; then
+            echo "::error::The Breeze style was not loaded on a KDE Plasma session"
             exit 1
           fi
 
