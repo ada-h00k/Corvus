@@ -132,9 +132,9 @@ The Swift and Qt versions use the same local history. Do not run both versions a
 
 ## First launch
 
-Corvus starts `corvus-cli` as a separate program. On a first start it uses the bundled `corvus-cli` where available (Windows and Flatpak), otherwise it looks for `corvus-cli` on your `PATH`. An executable you chose manually is always kept. If Corvus cannot find `corvus-cli`, open **Settings → Advanced → Choose …** and select the executable. Follow Corvus's account-linking prompt if you have not linked this installation to Signal yet.
+Corvus starts `corvus-cli` as a separate program. On a first start it uses the bundled `corvus-cli` where available (AppImage, Flatpak, and Windows), otherwise it looks for `corvus-cli` on your `PATH`. An executable you chose manually is always kept. If Corvus cannot find `corvus-cli`, open **Settings → Advanced → Choose …** and select the executable. Follow Corvus's account-linking prompt if you have not linked this installation to Signal yet.
 
-The Windows builds and the Flatpak include `corvus-cli`. On Linux installations without the Flatpak, get it from the [corvus-cli releases](https://github.com/ada-h00k/corvus-cli/releases/latest). On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above.
+The AppImage, Flatpak and Windows builds include `corvus-cli`. On Linux installations without one of these packages, get it from the [corvus-cli releases](https://github.com/ada-h00k/corvus-cli/releases/latest). On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above.
 
 **Updates of the backend:** **Help → Check for backend update** (also in Settings → Advanced) checks `corvus-cli` by build. It reports its commit in `--version`, and the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest) is compared with it. The Flatpak and the Windows setup bring a new `corvus-cli` with the next Corvus update.
 
