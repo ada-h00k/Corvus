@@ -290,13 +290,8 @@ jobs:
           cp packaging/corvus.desktop "$APPDIR/usr/share/applications/corvus.desktop"
           sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
           cp packaging/corvus.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg"
-          APP_VERSION="$(sed -n 's/^set(CORVUS_VERSION "\\([^"]*\\)")/\\1/p' CMakeLists.txt | head -n1)"
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
-            APP_VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          test -n "$APP_VERSION"
-          APP_VERSION="$(sed -n 's/^set(CORVUS_VERSION "\\([^"]*\\)")/\\1/p' CMakeLists.txt | head -n1)"
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+          APP_VERSION="$(awk -F'"' '$1 == "set(CORVUS_VERSION " { print $2; exit }' CMakeLists.txt)"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
             APP_VERSION="${GITHUB_REF_NAME#v}"
           fi
           test -n "$APP_VERSION"
@@ -342,6 +337,8 @@ jobs:
 
           export QMAKE
           export EXTRA_QT_MODULES="svg;multimedia"
+          # linuxdeploy discovers its plugins by executable filename on PATH.
+          export PATH="$RUNNER_TEMP:$PATH"
 
           "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
             --appdir "$APPDIR" \
