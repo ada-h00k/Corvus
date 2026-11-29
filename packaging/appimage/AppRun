@@ -13,7 +13,7 @@ usage() {
 }
 
 integration_is_disabled() {
-    [[ -n "${DESKTOPINTEGRATION:-}" ]] && return 0
+    [[ "${DESKTOPINTEGRATION:-}" == "0" ]] && return 0
 
     for marker in \
         "$DATA_HOME/appimagekit/no_desktopintegration" \
