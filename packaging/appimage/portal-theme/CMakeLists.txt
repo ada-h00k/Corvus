@@ -1,7 +1,15 @@
 cmake_minimum_required(VERSION 3.21)
 project(CorvusXdgDesktopPortalTheme LANGUAGES CXX)
 
-find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Core Gui DBus)
+# Qt's private C++ headers and CMake targets are opt-in components. Request
+# them explicitly; linking Core or Gui alone does not create *Private targets.
+find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS
+    Core
+    CorePrivate
+    DBus
+    Gui
+    GuiPrivate
+)
 
 if(NOT DEFINED QTBASE_SOURCE_DIR OR NOT EXISTS "${QTBASE_SOURCE_DIR}/src/plugins/platformthemes/xdgdesktopportal/main.cpp")
     message(FATAL_ERROR "QTBASE_SOURCE_DIR must point to the matching QtBase source tree")
