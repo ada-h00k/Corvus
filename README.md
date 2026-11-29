@@ -136,7 +136,7 @@ Corvus starts `corvus-cli` as a separate program. On a first start it uses the b
 
 The AppImage, Flatpak and Windows builds include `corvus-cli`. On Linux installations without one of these packages, get it from the [corvus-cli releases](https://github.com/ada-h00k/corvus-cli/releases/latest). On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above.
 
-**Updates of the backend:** **Help → Check for backend update** (also in Settings → Advanced) checks `corvus-cli` by build. It reports its commit in `--version`, and the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest) is compared with it. The Flatpak and the Windows setup bring a new `corvus-cli` with the next Corvus update.
+**Updates of the backend:** **Help → Check for backend update** (also in Settings → Advanced) checks `corvus-cli` by build. It reports its commit in `--version`, and the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest) is compared with it. The AppImage, Flatpak and Windows setup bring a new `corvus-cli` with the next Corvus update.
 
 ## Local data and encryption
 
