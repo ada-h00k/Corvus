@@ -31,7 +31,7 @@ Corvus is a desktop client for Signal with an encrypted local chat history. It u
 - Forward text messages, attachments and stickers to up to five chats at once (Qt version; right-click a message → **Forward…**).
 - Customisable chat colours and appearance.
 
-Corvus is a graphical client; the connection to Signal is handled by `corvus-cli`, a separate backend program linked to your Signal account. It is a single native executable written in Rust (built on [presage](https://github.com/whisperfish/presage)) and does not need Java. The Flatpak and Windows setup include it, so there is nothing else to install there.
+Corvus is a graphical client; the connection to Signal is handled by `corvus-cli`, a separate backend program linked to your Signal account. It is a single native executable written in Rust (built on [presage](https://github.com/whisperfish/presage)) and does not need Java. The AppImage, Flatpak and Windows setup include it, so there is nothing else to install there.
 
 `corvus-cli` uses JSON-RPC to communicate with Corvus and keeps its own device link and account data. Link the computer with your phone as a new device when setting it up; Corvus keeps its local chat history.
 
