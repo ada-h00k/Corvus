@@ -104,7 +104,7 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qtmultimedia;qtwayland
+          modules: qtmultimedia
           cache: true
 
       - name: Configure Qt environment
@@ -329,7 +329,6 @@ jobs:
 
           export QMAKE
           export EXTRA_QT_MODULES="svg;multimedia"
-          export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
 
           "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
             --appdir "$APPDIR" \
@@ -362,6 +361,12 @@ jobs:
           test -x "$EXTRACTED/usr/bin/corvus-cli"
           test -x "$EXTRACTED/usr/bin/qrencode"
           test -s "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so"
+
+          portal_missing="$(ldd "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so" 2>&1 | grep 'not found' || true)"
+          if [[ -n "$portal_missing" ]]; then
+            printf 'XDG portal theme plugin: %s\n' "$portal_missing" >&2
+            exit 1
+          fi
 
           export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/x86_64-linux-gnu"
           for executable in corvus corvus-cli qrencode; do
