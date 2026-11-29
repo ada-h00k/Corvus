@@ -288,7 +288,9 @@ jobs:
           test -n "$(find "$APPDIR/usr/share/hunspell" -maxdepth 1 -name '*.dic' -print -quit)"
 
           cp packaging/corvus.desktop "$APPDIR/usr/share/applications/corvus.desktop"
-          sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
+          # linuxdeploy must resolve Exec while collecting desktop metadata.
+          # Switch this to AppRun only after our launcher has been installed.
+          sed -i 's|^Exec=.*|Exec=corvus|' "$APPDIR/usr/share/applications/corvus.desktop"
           cp packaging/corvus.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg"
           APP_VERSION="$(awk -F'"' '$1 == "set(CORVUS_VERSION " { print $2; exit }' CMakeLists.txt)"
           if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
@@ -354,6 +356,8 @@ jobs:
           # Replace linuxdeploy's generic launcher with the project launcher,
           # which supplies bundled tools, portal theming and explicit integration.
           install -m 755 "$GITHUB_WORKSPACE/packaging/appimage/AppRun" "$APPDIR/AppRun"
+          sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
+          desktop-file-validate "$APPDIR/usr/share/applications/corvus.desktop"
 
           "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
             --appdir "$APPDIR" \
