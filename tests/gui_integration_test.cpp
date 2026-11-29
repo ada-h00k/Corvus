@@ -641,15 +641,23 @@ int main(int argc, char **argv)
 
         QToolButton *attachBtn = nullptr;
         QToolButton *emojiBtn = nullptr;
+        QToolButton *voiceBtn = nullptr;
         for (QToolButton *button : w.findChildren<QToolButton *>()) {
             if (button->toolTip() == QStringLiteral("Add photos & videos, files, contacts or polls")) attachBtn = button;
             else if (button->toolTip() == QStringLiteral("Emoji, GIFs and stickers")) emojiBtn = button;
+            else if (button->toolTip() == QStringLiteral("Record a voice message")) voiceBtn = button;
         }
-        CHECK(attachBtn && emojiBtn);
+        CHECK(attachBtn && emojiBtn && voiceBtn);
         if (attachBtn && emojiBtn && input) {
             CHECK(attachBtn->size() == emojiBtn->size());
             CHECK(attachBtn->mapTo(&w, QPoint()).x() >= input->mapTo(&w, QPoint()).x() + input->width());
         }
+        // These controls must not depend on host emoji fonts: both use Qt-painted,
+        // palette-aware vector icons and must be available as real QIcons.
+        CHECK(emojiBtn && emojiBtn->text().isEmpty() && !emojiBtn->icon().isNull());
+        CHECK(voiceBtn && voiceBtn->text().isEmpty() && !voiceBtn->icon().isNull());
+        if (emojiBtn) CHECK(!emojiBtn->icon().pixmap(QSize(24, 24)).isNull());
+        if (voiceBtn) CHECK(!voiceBtn->icon().pixmap(QSize(24, 24)).isNull());
 
         CHECK(waitFor([&] { return listHas(list, "Archived chats") && listHas(list, "Team"); }));
         CHECK(listHas(list, "Archived chats (2)")); // Bob + Carol archived on the "phone"
