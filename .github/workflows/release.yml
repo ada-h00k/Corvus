@@ -213,7 +213,6 @@ jobs:
             -C "$RUNNER_TEMP/corvus-installer" .
 
       # --------------------------------------------------
-      # --------------------------------------------------
       # Self-contained AppImage (Qt runtime, backend and data)
       # --------------------------------------------------
       - name: Build AppImage
@@ -395,6 +394,7 @@ jobs:
           test ! -e "$TEST_HOME/.local/share/applications/corvus.desktop"
           test ! -e "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
 
+      # --------------------------------------------------
       # Validate output and checksums
       # --------------------------------------------------
       - name: Verify artifacts
