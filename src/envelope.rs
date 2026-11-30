@@ -100,8 +100,12 @@ fn mentions_json(dir: &Directory, ranges: &[BodyRange]) -> Vec<Value> {
     ranges
         .iter()
         .filter_map(|r| {
-            let Some(AssociatedValue::MentionAci(text)) = &r.associated_value else { return None };
-            let uuid = Uuid::parse_str(text).ok()?;
+            // Newer clients send the 16-byte form (mentionAciBinary), older ones the string form.
+            let uuid = match &r.associated_value {
+                Some(AssociatedValue::MentionAci(text)) => aci(None, Some(text.as_str()))?,
+                Some(AssociatedValue::MentionAciBinary(bytes)) => aci(Some(bytes.as_slice()), None)?,
+                _ => return None,
+            };
             let length = r.length.filter(|l| *l > 0)?;
             let person = dir.get(&uuid);
             Some(json!({
@@ -459,6 +463,30 @@ mod tests {
         assert_eq!(mentions.len(), 1);
         assert_eq!(mentions[0]["start"], 0);
         assert_eq!(mentions[0]["length"], 1);
+        assert_eq!(mentions[0]["uuid"], ALICE);
+        assert_eq!(mentions[0]["number"], "+491111");
+    }
+
+    #[test]
+    fn binary_mentions_are_reported_too() {
+        let alice = Uuid::parse_str(ALICE).unwrap();
+        let dm = DataMessage {
+            body: Some("\u{fffc} hi".into()),
+            timestamp: Some(1_700_000_000_000),
+            body_ranges: vec![
+                BodyRange {
+                    start: Some(0),
+                    length: Some(1),
+                    associated_value: Some(AssociatedValue::MentionAciBinary(alice.as_bytes().to_vec())),
+                },
+                // wrong length: dropped
+                BodyRange { start: Some(2), length: Some(1), associated_value: Some(AssociatedValue::MentionAciBinary(vec![1, 2, 3])) },
+            ],
+            ..Default::default()
+        };
+        let env = to_envelope(&dir(), &content(ContentBody::DataMessage(dm))).unwrap();
+        let mentions = env["dataMessage"]["mentions"].as_array().unwrap();
+        assert_eq!(mentions.len(), 1);
         assert_eq!(mentions[0]["uuid"], ALICE);
         assert_eq!(mentions[0]["number"], "+491111");
     }
