@@ -1,18 +1,12 @@
 # Corvus
 
-Corvus is a desktop client for Signal with an encrypted local chat history. It uses [corvus-cli](https://github.com/ada-h00k/corvus-cli) as its backend. The Qt app runs on Linux, Windows and macOS; macOS also has a native SwiftUI app.
+Corvus is a desktop client for Signal with an encrypted local chat history. It uses [corvus-cli](https://github.com/ada-h00k/corvus-cli) as its backend. The app is built with Qt and runs on Linux, Windows and macOS.
 
 ### Linux and Windows (Qt)
 
 | Breeze Light | Breeze Dark |
 |---|---|
 | ![Corvus Qt in light theme](docs/screenshots/Corvus_BreezeLight.png) | ![Corvus Qt in dark theme](docs/screenshots/Corvus_BreezeDark.png) |
-
-### macOS (Swift / SwiftUI)
-
-| Light theme | Dark theme |
-|---|---|
-| ![Corvus for macOS in light theme](docs/screenshots/Corvus_macOS_Light.png) | ![Corvus for macOS in dark theme](docs/screenshots/Corvus_macOS_Dark.png) |
 
 ## Features
 
@@ -89,11 +83,6 @@ The installer is for Windows 10 or newer. It does not require administrator righ
 
 ### macOS (recommended: Homebrew)
 
-Corvus has two macOS versions. Install the one you prefer:
-
-- **Swift / SwiftUI** — native macOS interface; requires macOS 14 or newer.
-- **Qt** — the same cross-platform interface used on Linux and Windows.
-
 First add the Corvus tap and install **corvus-cli**, the Signal backend. The Homebrew cask downloads the latest Apple-silicon binary and makes it available as `corvus-cli` on your `PATH`. You do not need Java or a separate manual download.
 
 ```sh
@@ -101,23 +90,15 @@ brew tap ada-h00k/corvus
 brew install --cask corvus-cli
 ```
 
-Then install **one** version of Corvus:
-
-```sh
-brew install --cask corvus-swift
-```
-
-Or, for the Qt version:
+Then install Corvus:
 
 ```sh
 brew install --cask corvus-qt
 ```
 
-You can also download `corvus-macos-arm64.zip` (Swift) or `corvus-qt-macos-arm64.zip` (Qt) from the [latest release](https://github.com/ada-h00k/Corvus/releases/latest). Prebuilt macOS releases are for Apple silicon (arm64).
+You can also download `corvus-qt-macos-arm64.zip` from the [latest release](https://github.com/ada-h00k/Corvus/releases/latest). Prebuilt macOS releases are for Apple silicon (arm64).
 
 The release apps are ad-hoc signed rather than notarised. Depending on your macOS security settings, the first launch may require opening the app from Finder using **right-click → Open**. Only bypass a warning if you trust the source of the app.
-
-The Swift and Qt versions use the same local history. Do not run both versions at the same time.
 
 ## First launch
 
@@ -151,16 +132,6 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ./build/corvus
 ```
-
-For the native Swift app, install Xcode and Rust, then run:
-
-```sh
-cd macos
-./scripts/build-app.sh
-open build/Corvus.app
-```
-
-The Swift app requires macOS 14 or newer. See [`macos/README.md`](macos/README.md) for Swift-specific development notes.
 
 ## License
 

@@ -207,7 +207,7 @@ if(APPLE)
     )
 
     # Finder and Dock use the .icns referenced by CFBundleIconFile. Generate the
-    # native macOS icon from the same SVG used by the Swift app and other packages.
+    # native macOS icon from the same SVG used by the other packages.
     find_program(QLMANAGE_EXECUTABLE qlmanage REQUIRED)
     find_program(SIPS_EXECUTABLE sips REQUIRED)
     find_program(ICONUTIL_EXECUTABLE iconutil REQUIRED)

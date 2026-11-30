@@ -44,9 +44,7 @@ jobs:
           gh release download "${{ steps.release.outputs.tag }}" \
             --repo ada-h00k/corvus \
             --dir "$TMP" \
-            --pattern 'corvus-macos-arm64.zip' \
             --pattern 'corvus-qt-macos-arm64.zip'
-          echo "swift=$(sha256sum "$TMP/corvus-macos-arm64.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "qt=$(sha256sum "$TMP/corvus-qt-macos-arm64.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Update cask files
@@ -54,17 +52,15 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.release.outputs.tag }}"
           sed -i "s|^  version .*|  version \"${TAG}\"|" \
-            Casks/corvus-qt.rb Casks/corvus-swift.rb
+            Casks/corvus-qt.rb
           sed -i "s|^  sha256 .*|  sha256 \"${{ steps.sha.outputs.qt }}\"|" \
             Casks/corvus-qt.rb
-          sed -i "s|^  sha256 .*|  sha256 \"${{ steps.sha.outputs.swift }}\"|" \
-            Casks/corvus-swift.rb
 
       - name: Verify result
         run: |
           set -euo pipefail
           TAG="${{ steps.release.outputs.tag }}"
-          for f in Casks/corvus-qt.rb Casks/corvus-swift.rb; do
+          for f in Casks/corvus-qt.rb; do
             grep -F "version \"${TAG}\"" "$f" > /dev/null \
               || { echo "ERROR: version not set in $f"; exit 1; }
             ruby -c "$f" > /dev/null \
@@ -73,7 +69,7 @@ jobs:
           done
           echo "### Updated casks (${TAG})" >> "$GITHUB_STEP_SUMMARY"
           echo '```ruby' >> "$GITHUB_STEP_SUMMARY"
-          cat Casks/corvus-qt.rb Casks/corvus-swift.rb >> "$GITHUB_STEP_SUMMARY"
+          cat Casks/corvus-qt.rb >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit and push
@@ -82,7 +78,7 @@ jobs:
           TAG="${{ steps.release.outputs.tag }}"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/corvus-qt.rb Casks/corvus-swift.rb
+          git add Casks/corvus-qt.rb
           if git diff --cached --quiet; then
             echo "No changes - casks are already at ${TAG}."
             exit 0
