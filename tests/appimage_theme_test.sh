@@ -49,7 +49,18 @@ grep -Fx 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$RESULT"
 grep -Fx 'QT_STYLE_OVERRIDE=' "$RESULT"
 grep -Fx "QT_PLUGIN_PATH=$APPDIR/usr/plugins" "$RESULT"
 
-# Explicit user choices always win.
+# A KDE session's inherited "kde" QPA plugin name must not point at
+# a plugin that is intentionally absent from the bundled Qt plugin path.
+env QT_QPA_PLATFORMTHEME="kde" \
+    APPIMAGE="$TMP/Corvus.AppImage" \
+    HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
+    XDG_CURRENT_DESKTOP="KDE" KDE_SESSION_VERSION=6 \
+    QT_PLUGIN_PATH="$HOST/plugins" TEST_RESULT="$RESULT" \
+    "$APPDIR/AppRun"
+grep -Fx 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$RESULT"
+grep -Fx 'QT_PLUGIN_PATH=$APPDIR/usr/plugins' "$RESULT"
+
+# Other explicit user choices always win.
 env QT_QPA_PLATFORMTHEME="custom" QT_STYLE_OVERRIDE="Fusion" \
     APPIMAGE="$TMP/Corvus.AppImage" \
     HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
