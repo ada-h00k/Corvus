@@ -144,8 +144,17 @@ QString styledMessageHtml(const QString &text, const QList<TextStyleRange> &styl
                 label = (range.uuid.isEmpty() || looksLikeUuid)
                             ? QCoreApplication::translate("ChatView", "mentioned member") : range.uuid;
             }
-            html += QStringLiteral("<span style=\"color:%1;font-weight:600;\">@%2</span>")
-                        .arg(fg.lighter(125).name(), label.toHtmlEscaped());
+            if (range.uuid.isEmpty()) {
+                html += QStringLiteral("<span style=\"color:%1;font-weight:600;\">@%2</span>")
+                            .arg(fg.lighter(125).name(), label.toHtmlEscaped());
+            } else {
+                // Clickable like in Signal Desktop: MainWindow opens the chat with this person
+                // (scheme "corvus-mention:", see the linkClicked handler there).
+                html += QStringLiteral("<a href=\"corvus-mention:%1\" "
+                                       "style=\"color:%2;font-weight:600;text-decoration:none;\">@%3</a>")
+                            .arg(QString::fromLatin1(QUrl::toPercentEncoding(range.uuid)),
+                                 fg.lighter(125).name(), label.toHtmlEscaped());
+            }
             i += qMax(1, consume);
             continue;
         }

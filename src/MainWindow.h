@@ -174,6 +174,7 @@ private:
     QString resolveKey(const QString &id) const;
     bool isNoteToSelf(const QString &key) const; // key is our own account: the "Note to Self" chat
     QString displayName(const QString &key) const;
+    void openMentionChat(const QString &id);
     QString effectiveAuthor(const Conversation &c, const Message &m) const;
     bool authorMatches(const Conversation &c, const Message &m, const QStringList &authors) const;
     int findMessage(const Conversation &c, qint64 ts, const QStringList &authors) const;
@@ -448,6 +449,7 @@ private:
     QHash<QString, PendingSend> m_pendingSends; // visible previews until signal-cli confirms the send
     QHash<QString, QString> m_alias; // uuid -> number
     QHash<QString, QString> m_contactNames; // key -> contact name from signal-cli
+    QHash<QString, QString> m_profileNames; // number or UUID -> profile name (contacts, non-contact group members, envelopes)
     QHash<QString, QString> m_contacts;      // address book from listContacts: key -> display name
     QHash<QString, QString> m_hiddenContacts; // isHidden contacts from listContacts: key -> name
     QSet<QString> m_declined;                // declined message requests (persisted, outlives the chat)

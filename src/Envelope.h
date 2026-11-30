@@ -10,6 +10,7 @@ struct ParsedEnvelope {
     bool outgoing = false;   // sent by one of our own other devices (sync message)
     QString src;             // sender number / UUID (incoming)
     QString srcName;         // sender's profile name
+    QString srcUuid;         // sender's UUID (even if src is the phone number)
     QString destination;     // recipient number / UUID (outgoing 1:1)
     QString groupId;         // set for group messages
     int expirationSeconds = 0;

@@ -1149,6 +1149,11 @@ MainWindow::MainWindow()
     connect(m_view, &ChatView::animatedAttachmentRequested, this, &MainWindow::loadAnimatedAttachment);
 
     connect(m_view, &ChatView::linkClicked, this, [this](const QString &url) {
+        static const QString mentionScheme = QStringLiteral("corvus-mention:");
+        if (url.startsWith(mentionScheme)) {
+            openMentionChat(QUrl::fromPercentEncoding(url.mid(mentionScheme.size()).toUtf8()));
+            return;
+        }
         const QUrl u(url);
         if (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https")) QDesktopServices::openUrl(u);
     });
@@ -1767,7 +1772,27 @@ QString MainWindow::displayName(const QString &key) const
     auto it = m_convs.constFind(r);
     if (it != m_convs.constEnd() && !it->title.isEmpty() && it->title != r) return it->title;
     const QString contactName = m_contactNames.value(r);
-    return contactName.isEmpty() ? key : contactName;
+    if (!contactName.isEmpty()) return contactName;
+    // People who are not in the address book (e.g. other group members) only have a profile name.
+    for (const QString &candidate : {r, key}) {
+        const QString profileName = m_profileNames.value(candidate);
+        if (!profileName.isEmpty()) return profileName;
+    }
+    return r.isEmpty() ? key : r; // the number is better than a raw UUID
+}
+
+// Click on a mention: open (or create) the 1:1 chat with the mentioned person, like Signal Desktop.
+void MainWindow::openMentionChat(const QString &id)
+{
+    if (id.isEmpty()) return;
+    QString key = resolveKey(id);
+    if (isNoteToSelf(key)) key = m_account; // mention of ourselves: Note to Self
+    if (!m_convs.contains(key) && m_convs.contains(id)) key = id; // chat exists under the other identifier
+    if (!m_convs.contains(key)) {
+        const QString name = isNoteToSelf(key) ? QString() : displayName(key);
+        conv(key, name == key ? QString() : name, false);
+    }
+    openConversation(key);
 }
 
 // ---------------------------------------------------------------- Start
@@ -2008,6 +2033,7 @@ bool MainWindow::resetForFreshStart()
     m_downloadedIds.clear();
     m_alias.clear();
     m_contactNames.clear();
+    m_profileNames.clear();
     m_contacts.clear();
     m_hiddenContacts.clear();
     m_declined.clear(); // persisted as history records; the fresh store starts without any
@@ -2084,8 +2110,39 @@ void MainWindow::setConnected(bool connected)
 
 // ----------------------------------------------------- Contacts / groups
 
+// Best human-readable name signal-cli knows for a listContacts entry: the address-book name,
+// else the Signal profile name (given + family name).
+static QString contactProfileName(const QJsonObject &c)
+{
+    QString name = c.value(QStringLiteral("name")).toString().trimmed();
+    if (!name.isEmpty()) return name;
+    const QJsonObject profile = c.value(QStringLiteral("profile")).toObject();
+    name = (profile.value(QStringLiteral("givenName")).toString() + QLatin1Char(' ') +
+            profile.value(QStringLiteral("familyName")).toString()).simplified();
+    if (!name.isEmpty()) return name;
+    name = (c.value(QStringLiteral("givenName")).toString() + QLatin1Char(' ') +
+            c.value(QStringLiteral("familyName")).toString()).simplified();
+    if (!name.isEmpty()) return name;
+    return c.value(QStringLiteral("profileName")).toString().trimmed();
+}
+
 void MainWindow::loadContactsAndGroups()
 {
+    // Names for people who are not in the address book (typically other group members): only
+    // needed to label @mentions. Separate request so that a failure here changes nothing else.
+    m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("allRecipients"), true}},
+               [this](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) return;
+        for (const QJsonValue &cv : res.toArray()) {
+            const QJsonObject c = cv.toObject();
+            const QString name = contactProfileName(c);
+            if (name.isEmpty()) continue;
+            for (const QString &id : {c.value(QStringLiteral("number")).toString(),
+                                      c.value(QStringLiteral("uuid")).toString()})
+                if (!id.isEmpty()) m_profileNames.insert(id, name);
+        }
+        if (m_convs.contains(m_current) && m_convs.value(m_current).isGroup) showConversation(true);
+    });
     m_avatarTried.clear(); // ask signal-cli again, avatars may have changed
     m_avatarBusy.clear();
     m_avatarInFlight = 0;
@@ -2105,6 +2162,13 @@ void MainWindow::loadContactsAndGroups()
             QString title = c.value(QStringLiteral("name")).toString();
             if (title.isEmpty()) title = c.value(QStringLiteral("profileName")).toString();
             if (!title.isEmpty()) m_contactNames.insert(key, title);
+            {
+                const QString profileName = contactProfileName(c);
+                if (!profileName.isEmpty()) {
+                    m_profileNames.insert(key, profileName);
+                    if (!uuid.isEmpty()) m_profileNames.insert(uuid, profileName);
+                }
+            }
 
             // Hidden contacts are the message requests (like the official client): offered in the
             // "Message requests" dialog, not as normal chats.
@@ -2581,6 +2645,8 @@ void MainWindow::loadHistory(const QJsonArray &records)
         if (t == QLatin1String("m")) {
             Conversation &c = conv(key, group ? tr("Group") : key, group);
             const Message m = Records::messageFromRecord(o);
+            if (!m.outgoing && !m.sender.isEmpty() && !m.authorKey.isEmpty() && m.sender != m.authorKey)
+                m_profileNames.insert(m.authorKey, m.sender);
             int at = c.msgs.size();
             while (at > 0 && c.msgs[at - 1].sortTs() > m.sortTs()) --at;
             c.msgs.insert(at, m);
@@ -3184,6 +3250,10 @@ void MainWindow::onHistoryEnvelope(const QJsonObject &env)
 
     const bool group = !pe.groupId.isEmpty();
     const QString srcKey = resolveKey(pe.src);
+    if (!pe.outgoing && !pe.srcName.isEmpty()) {
+        m_profileNames.insert(resolveKey(pe.src), pe.srcName);
+        if (!pe.srcUuid.isEmpty()) m_profileNames.insert(pe.srcUuid, pe.srcName);
+    }
     const QString key = group ? QStringLiteral("g:") + pe.groupId : (pe.outgoing ? resolveKey(pe.destination) : srcKey);
     if (key.isEmpty()) return;
 
@@ -5313,6 +5383,12 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
 
     const bool group = !pe.groupId.isEmpty();
     const QString srcKey = resolveKey(pe.src);
+    if (!pe.outgoing && !pe.srcName.isEmpty()) {
+        // The sender's profile name also labels @mentions of this person in other messages.
+        m_profileNames.insert(srcKey, pe.srcName);
+        if (!pe.src.isEmpty()) m_profileNames.insert(pe.src, pe.srcName);
+        if (!pe.srcUuid.isEmpty()) m_profileNames.insert(pe.srcUuid, pe.srcName);
+    }
     const QString key = group ? QStringLiteral("g:") + pe.groupId : (pe.outgoing ? resolveKey(pe.destination) : srcKey);
     if (key.isEmpty()) return;
 
