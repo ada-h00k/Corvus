@@ -1,4 +1,5 @@
 #include "AppIcon.h"
+#include "AppFonts.h"
 #include "MainWindow.h"
 
 #include <QApplication>
@@ -36,6 +37,7 @@ static void bringToFront(MainWindow &w)
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
+    AppFonts::registerBundledEmojiFont();
     QApplication::setOrganizationName(QStringLiteral("corvus"));
     QApplication::setApplicationName(QStringLiteral("corvus"));
 

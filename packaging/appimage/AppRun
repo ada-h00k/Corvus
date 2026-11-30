@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+DATA_HOME="${XDG_DATA_HOME:-${HOME:?HOME is not set}/.local/share}"
+APPLICATIONS_DIR="$DATA_HOME/applications"
+ICONS_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
+DESKTOP_FILE="$APPLICATIONS_DIR/corvus.desktop"
+ICON_FILE="$ICONS_DIR/corvus.svg"
+
+usage() {
+    printf 'Usage: %s [--install|--uninstall]\n' "$0"
+}
+
+integration_is_disabled() {
+    [[ "${DESKTOPINTEGRATION:-}" == "0" ]] && return 0
+
+    for marker in \
+        "$DATA_HOME/appimagekit/no_desktopintegration" \
+        /usr/share/appimagekit/no_desktopintegration \
+        /etc/appimagekit/no_desktopintegration
+    do
+        [[ -e "$marker" ]] && return 0
+    done
+
+    if command -v pgrep >/dev/null 2>&1 && pgrep -x appimaged >/dev/null 2>&1; then
+        return 0
+    fi
+
+    return 1
+}
+
+refresh_desktop_caches() {
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
+    fi
+
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+    fi
+}
+
+install_desktop_integration() {
+    if integration_is_disabled; then
+        printf 'Desktop integration is disabled by the host system; nothing was changed.\n'
+        return 0
+    fi
+
+    if [[ -z "${APPIMAGE:-}" || ! -f "$APPIMAGE" ]]; then
+        printf 'Run this option through the AppImage itself, for example: ./Corvus.AppImage --install\n' >&2
+        return 1
+    fi
+
+    local appimage_path escaped
+    appimage_path="$(readlink -f -- "$APPIMAGE")"
+    escaped="$appimage_path"
+    escaped="${escaped//\\/\\\\}"
+    escaped="${escaped//\"/\\\"}"
+    escaped="${escaped//\$/\\\$}"
+    escaped="${escaped//\`/\\\`}"
+    escaped="${escaped//%/%%}"
+    escaped="${escaped//&/\\&}"
+    escaped="${escaped//|/\\|}"
+
+    mkdir -p "$APPLICATIONS_DIR" "$ICONS_DIR"
+
+    sed "s|^Exec=.*|Exec=\"$escaped\" %U|" \
+        "$APPDIR/usr/share/applications/corvus.desktop" > "$DESKTOP_FILE"
+    chmod 644 "$DESKTOP_FILE"
+    install -m 644 "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg" "$ICON_FILE"
+
+    refresh_desktop_caches
+    printf 'Corvus was added to your application menu.\n'
+    printf 'Launcher: %s\n' "$DESKTOP_FILE"
+}
+
+uninstall_desktop_integration() {
+    rm -f -- "$DESKTOP_FILE" "$ICON_FILE"
+    rmdir -- "$APPLICATIONS_DIR" 2>/dev/null || true
+    rmdir -- "$ICONS_DIR" 2>/dev/null || true
+    rmdir -- "$(dirname "$ICONS_DIR")" 2>/dev/null || true
+    rmdir -- "$DATA_HOME/icons/hicolor" 2>/dev/null || true
+    rmdir -- "$DATA_HOME/icons" 2>/dev/null || true
+
+    refresh_desktop_caches
+    printf 'Corvus desktop integration was removed. The AppImage and your data were not deleted.\n'
+}
+
+case "${1:-}" in
+    --install)
+        [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+        install_desktop_integration
+        exit
+        ;;
+    --uninstall)
+        [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+        uninstall_desktop_integration
+        exit
+        ;;
+esac
+
+export APPDIR
+export PATH="$APPDIR/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib:$APPDIR/usr/lib64:$APPDIR/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_DATA_DIRS="$APPDIR/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+export DICPATH="$APPDIR/usr/share/hunspell${DICPATH:+:$DICPATH}"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
+
+# Keep Qt plugins isolated to the Qt build shipped inside this AppImage.
+# Host KDE QPA/QStyle plugins can depend on a different Qt build and KDE
+# Frameworks ABI; loading them into the bundled Qt process can crash it.
+export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
+
+# Use the desktop portal for the system color scheme. Do not force a widget
+# style: without a matching, bundled Breeze plugin Qt can choose its own
+# compatible fallback. Explicit user overrides are always respected.
+# Plasma sessions may export QT_QPA_PLATFORMTHEME=kde globally. The KDE
+# plugin is intentionally not loaded into this AppImage because it is linked
+# against the host Qt/KF ABI, not the bundled Qt 6.12 runtime.
+if [[ -z "${QT_QPA_PLATFORMTHEME:-}" || "${QT_QPA_PLATFORMTHEME,,}" == "kde" ]]; then
+    export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+fi
+
+exec "$APPDIR/usr/bin/corvus" "$@"

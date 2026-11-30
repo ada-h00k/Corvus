@@ -23,7 +23,7 @@ Corvus is a desktop client for Signal with an encrypted local chat history. It u
 - Forward text messages, attachments and stickers to up to five chats at once (Qt version; right-click a message → **Forward…**).
 - Customisable chat colours and appearance.
 
-Corvus is a graphical client; the connection to Signal is handled by `corvus-cli`, a separate backend program linked to your Signal account. It is a single native executable written in Rust (built on [presage](https://github.com/whisperfish/presage)) and does not need Java. The Flatpak and Windows setup include it, so there is nothing else to install there.
+Corvus is a graphical client; the connection to Signal is handled by `corvus-cli`, a separate backend program linked to your Signal account. It is a single native executable written in Rust (built on [presage](https://github.com/whisperfish/presage)) and does not need Java. The AppImage, Flatpak and Windows setup include it, so there is nothing else to install there.
 
 `corvus-cli` uses JSON-RPC to communicate with Corvus and keeps its own device link and account data. Link the computer with your phone as a new device when setting it up; Corvus keeps its local chat history.
 
@@ -49,6 +49,17 @@ The Flatpak includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) and 
 The history key (and the GIPHY API key) is stored through the Flatpak Secret portal, so Corvus does not get access to your system keyring or to the passwords of other applications. This needs a portal backend that implements the Secret portal; if your desktop has none, protect the history with a passphrase instead.
 
 **Other installation methods**
+
+**Self-contained AppImage:** download `corvus-linux-x86_64.AppImage` from the [latest GitHub release](https://github.com/ada-h00k/Corvus/releases/latest), then run:
+
+```sh
+chmod +x corvus-linux-x86_64.AppImage
+./corvus-linux-x86_64.AppImage
+```
+
+The AppImage bundles the Qt runtime and plugins, the matching `corvus-cli` Signal backend, `qrencode`, Hunspell and a baseline set of dictionaries. It also includes the Noto Color Emoji font (with its license) and registers it with Qt, so emoji in chats and the picker do not depend on emoji fonts installed by the host. No separate Qt runtime or backend installation is needed. The AppImage deliberately keeps Qt plugins isolated from the host system: KDE platform-theme and Breeze plugins can be linked against a different Qt/KDE Frameworks ABI and are not loaded into the bundled Qt runtime. KDE's global `QT_QPA_PLATFORMTHEME=kde` setting is mapped to the bundled XDG Desktop Portal plugin to avoid loading an incompatible host plugin. On KDE and other desktops, that portal plugin follows the user's light/dark color scheme when the portal and a matching desktop backend are available. The widget style uses a Qt-compatible fallback until a matching Breeze plugin can be bundled. An explicitly configured `QT_QPA_PLATFORMTHEME` is respected. D-Bus, graphics drivers, the desktop portal itself and the system keyring remain host services.
+
+Desktop integration is optional and per-user (no `sudo` required). Run `./corvus-linux-x86_64.AppImage --install` to add Corvus to the application menu, or `--uninstall` to remove the launcher and icon without deleting the AppImage or application data.
 
 The standalone installer is also available from the [latest GitHub release](https://github.com/ada-h00k/Corvus/releases/latest). Download `corvus-linux-x86_64-installer.tar.gz`, extract it and run:
 
@@ -100,11 +111,11 @@ The release apps are ad-hoc signed rather than notarised. Depending on your macO
 
 ## First launch
 
-Corvus starts `corvus-cli` as a separate program. On a first start it uses the bundled `corvus-cli` where available (Windows and Flatpak), otherwise it looks for `corvus-cli` on your `PATH`. An executable you chose manually is always kept. If Corvus cannot find `corvus-cli`, open **Settings → Advanced → Choose …** and select the executable. Follow Corvus's account-linking prompt if you have not linked this installation to Signal yet.
+Corvus starts `corvus-cli` as a separate program. On a first start it uses the bundled `corvus-cli` where available (AppImage, Flatpak, and Windows), otherwise it looks for `corvus-cli` on your `PATH`. An executable you chose manually is always kept. If Corvus cannot find `corvus-cli`, open **Settings → Advanced → Choose …** and select the executable. Follow Corvus's account-linking prompt if you have not linked this installation to Signal yet.
 
-The Windows builds and the Flatpak include `corvus-cli`. On Linux installations without the Flatpak, get it from the [corvus-cli releases](https://github.com/ada-h00k/corvus-cli/releases/latest). On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above.
+The AppImage, Flatpak and Windows builds include `corvus-cli`. On Linux installations without one of these packages, get it from the [corvus-cli releases](https://github.com/ada-h00k/corvus-cli/releases/latest). On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above.
 
-**Updates of the backend:** **Help → Check for backend update** (also in Settings → Advanced) checks `corvus-cli` by build. It reports its commit in `--version`, and the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest) is compared with it. The Flatpak and the Windows setup bring a new `corvus-cli` with the next Corvus update.
+**Updates of the backend:** **Help → Check for backend update** (also in Settings → Advanced) checks `corvus-cli` by build. It reports its commit in `--version`, and the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest) is compared with it. The AppImage, Flatpak and Windows setup bring a new `corvus-cli` with the next Corvus update.
 
 ## Local data and encryption
 

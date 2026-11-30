@@ -51,12 +51,14 @@ jobs:
           sudo apt-get install -y \
             build-essential \
             cmake \
+            desktop-file-utils \
             ninja-build \
             pkg-config \
             file \
             curl \
             wget \
             ca-certificates \
+            fonts-noto-color-emoji \
             fuse3 \
             libfuse2t64 \
             libgl1-mesa-dev \
@@ -80,6 +82,18 @@ jobs:
             libopengl0 \
             libqrencode-dev \
             libhunspell-dev \
+            libsecret-1-0 \
+            libwayland-dev \
+            libwayland-client0 \
+            libwayland-cursor0 \
+            libwayland-egl1 \
+            qrencode \
+            hunspell-de-de-frami \
+            hunspell-en-us \
+            hunspell-en-gb \
+            hunspell-fr \
+            hunspell-es \
+            hunspell-it \
             qtkeychain-qt6-dev
 
       # --------------------------------------------------
@@ -200,6 +214,233 @@ jobs:
           tar -czf "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64-installer.tar.gz" \
             -C "$RUNNER_TEMP/corvus-installer" .
 
+      # Self-contained AppImage (Qt runtime, backend and data)
+      # --------------------------------------------------
+      - name: Build AppImage
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          # CORVUS_TESTS is intentionally off in release builds. Build the
+          # standalone emoji-font smoke test explicitly before packaging.
+          cmake --build "$GITHUB_WORKSPACE/build" --target emoji_font_test --parallel
+          EMOJI_FONT_TEST="$(find "$GITHUB_WORKSPACE/build" -type f -executable \
+            -name emoji_font_test -print -quit)"
+          test -n "$EMOJI_FONT_TEST"
+
+          APPDIR="$RUNNER_TEMP/Corvus.AppDir"
+          mkdir -p \
+            "$APPDIR/usr/bin" \
+            "$APPDIR/usr/share/applications" \
+            "$APPDIR/usr/share/icons/hicolor/scalable/apps" \
+            "$APPDIR/usr/share/hunspell" \
+            "$APPDIR/usr/share/fonts/truetype/noto" \
+            "$APPDIR/usr/share/licenses/corvus" \
+            "$APPDIR/usr/share/licenses/fonts-noto-color-emoji"
+
+          install -m 755 "$BINARY" "$APPDIR/usr/bin/corvus"
+          install -m 755 "$(command -v qrencode)" "$APPDIR/usr/bin/qrencode"
+          install -m 644 LICENSE "$APPDIR/usr/share/licenses/corvus/LICENSE"
+
+          # Ship a real color emoji font: many Linux hosts do not have one installed.
+          # Qt 6.9+ is told to use this family as its application emoji font.
+          install -m 644 /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf \
+            "$APPDIR/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+          install -m 644 /usr/share/doc/fonts-noto-color-emoji/copyright \
+            "$APPDIR/usr/share/licenses/fonts-noto-color-emoji/copyright"
+
+          # The CLI is released separately. Resolve the latest official Linux
+          # asset through the GitHub API and verify the API-published SHA-256.
+          python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-asset.txt"
+          import json
+          import re
+          import urllib.request
+
+          request = urllib.request.Request(
+              "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "Corvus-AppImage-build",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              release = json.load(response)
+
+          asset = next(
+              (item for item in release.get("assets", [])
+               if item.get("name") == "corvus-cli-linux-x86_64"),
+              None,
+          )
+          if asset is None:
+              raise SystemExit("Latest corvus-cli release has no Linux x86_64 binary")
+
+          digest = asset.get("digest", "")
+          if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+              raise SystemExit("GitHub did not provide a valid SHA-256 for corvus-cli")
+
+          print(asset["browser_download_url"])
+          print(digest.removeprefix("sha256:"))
+          PY
+
+          mapfile -t CLI_ASSET < "$RUNNER_TEMP/corvus-cli-asset.txt"
+          test "${#CLI_ASSET[@]}" -eq 2
+          curl --fail --location --retry 3 "${CLI_ASSET[0]}" -o "$APPDIR/usr/bin/corvus-cli"
+          printf '%s  %s\n' "${CLI_ASSET[1]}" "$APPDIR/usr/bin/corvus-cli" | sha256sum --check
+          chmod 755 "$APPDIR/usr/bin/corvus-cli"
+
+          # Ship a useful baseline of Hunspell dictionaries. User dictionaries
+          # and any additional host dictionaries continue to work as usual.
+          for dictionary_dir in /usr/share/hunspell /usr/share/myspell /usr/share/myspell/dicts; do
+            if [[ -d "$dictionary_dir" ]]; then
+              find "$dictionary_dir" -maxdepth 1 -type f \
+                \( -name '*.aff' -o -name '*.dic' \) \
+                -exec cp -n {} "$APPDIR/usr/share/hunspell/" \;
+            fi
+          done
+          test -n "$(find "$APPDIR/usr/share/hunspell" -maxdepth 1 -name '*.dic' -print -quit)"
+
+          cp packaging/corvus.desktop "$APPDIR/usr/share/applications/corvus.desktop"
+          # linuxdeploy must resolve Exec while collecting desktop metadata.
+          # Switch this to AppRun only after our launcher has been installed.
+          sed -i 's|^Exec=.*|Exec=corvus|' "$APPDIR/usr/share/applications/corvus.desktop"
+          cp packaging/corvus.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg"
+          APP_VERSION="$(awk -F'"' '$1 == "set(CORVUS_VERSION " { print $2; exit }' CMakeLists.txt)"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          test -n "$APP_VERSION"
+          printf 'X-AppImage-Name=Corvus\nX-AppImage-Version=%s\nX-AppImage-Arch=x86_64\n' "$APP_VERSION" \
+            >> "$APPDIR/usr/share/applications/corvus.desktop"
+
+          # Pin the deployment tools by digest. The Qt plugin collects Qt
+          # libraries, multimedia/image/platform plugins and their dependencies.
+          curl --fail --location --retry 3 \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            -o "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage"
+          printf '%s  %s\n' \
+            df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5 \
+            "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" | sha256sum --check
+
+          curl --fail --location --retry 3 \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
+            -o "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
+          printf '%s  %s\n' \
+            cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617 \
+            "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage" | sha256sum --check
+
+          chmod 755 \
+            "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
+            "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
+
+          # Build Qt's XDG portal theme plugin against the exact Qt release.
+          # The Qt online installation does not consistently ship this optional plugin.
+          git clone --depth 1 --branch "v$QT_VERSION" \
+            https://github.com/qt/qtbase.git "$RUNNER_TEMP/qtbase"
+          cmake -S packaging/appimage/portal-theme -B "$RUNNER_TEMP/portal-theme-build" -G Ninja \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DQTBASE_SOURCE_DIR="$RUNNER_TEMP/qtbase" \
+            -DAPPDIR="$APPDIR" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/portal-theme-build" --parallel
+          PORTAL_THEME_PLUGIN="$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
+          test -s "$PORTAL_THEME_PLUGIN"
+          ldd "$PORTAL_THEME_PLUGIN"
+
+          mkdir -p "$RUNNER_TEMP/appimage-output"
+          cd "$RUNNER_TEMP/appimage-output"
+
+          export QMAKE
+          export EXTRA_QT_MODULES="svg;multimedia"
+          # linuxdeploy discovers its plugins by executable filename on PATH.
+          export PATH="$RUNNER_TEMP:$PATH"
+
+          "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
+            --appdir "$APPDIR" \
+            --executable "$APPDIR/usr/bin/corvus" \
+            --executable "$APPDIR/usr/bin/corvus-cli" \
+            --executable "$APPDIR/usr/bin/qrencode" \
+            --desktop-file "$APPDIR/usr/share/applications/corvus.desktop" \
+            --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg" \
+            --plugin qt
+
+          test -s "$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
+
+          # Verify isolated, crash-safe Qt plugin selection in desktop sessions.
+          bash "$GITHUB_WORKSPACE/tests/appimage_theme_test.sh" "$GITHUB_WORKSPACE"
+
+          # Replace linuxdeploy's generic launcher with the project launcher,
+          # which supplies bundled tools, portal theming and explicit integration.
+          # linuxdeploy creates a temporary AppRun symlink to the main binary.
+          # Remove it before installing the real launcher; otherwise install may
+          # follow the symlink and overwrite usr/bin/corvus.
+          rm -f "$APPDIR/AppRun"
+          install -m 755 "$GITHUB_WORKSPACE/packaging/appimage/AppRun" "$APPDIR/AppRun"
+          sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
+          desktop-file-validate "$APPDIR/usr/share/applications/corvus.desktop"
+
+          "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
+            --appdir "$APPDIR" \
+            --output appimage
+
+          APPIMAGE_OUTPUT="$(find "$RUNNER_TEMP/appimage-output" -maxdepth 1 \
+            -type f -name '*.AppImage' -print -quit)"
+          test -n "$APPIMAGE_OUTPUT"
+          install -m 755 "$APPIMAGE_OUTPUT" "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage"
+
+          # Verify every packaged executable resolves its shared libraries.
+          "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" --appimage-extract
+          EXTRACTED="$RUNNER_TEMP/appimage-output/squashfs-root"
+          test -x "$EXTRACTED/usr/bin/corvus"
+          test -x "$EXTRACTED/usr/bin/corvus-cli"
+          test -x "$EXTRACTED/usr/bin/qrencode"
+          test -s "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so"
+          test -s "$EXTRACTED/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+          test -s "$EXTRACTED/usr/share/licenses/fonts-noto-color-emoji/copyright"
+
+          portal_missing="$(ldd "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so" 2>&1 | grep 'not found' || true)"
+          if [[ -n "$portal_missing" ]]; then
+            printf 'XDG portal theme plugin: %s\n' "$portal_missing" >&2
+            exit 1
+          fi
+
+          export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/x86_64-linux-gnu"
+          for executable in corvus corvus-cli qrencode; do
+            missing="$(ldd "$EXTRACTED/usr/bin/$executable" 2>&1 | grep 'not found' || true)"
+            if [[ -n "$missing" ]]; then
+              printf '%s\n' "$executable: $missing" >&2
+              exit 1
+            fi
+          done
+
+          "$EXTRACTED/usr/bin/corvus-cli" --version
+          "$EXTRACTED/usr/bin/qrencode" -V
+          APPDIR="$EXTRACTED" \
+            QT_QPA_PLATFORM=offscreen \
+            QT_PLUGIN_PATH="$QT_ROOT_DIR/plugins" \
+            QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT_DIR/plugins/platforms" \
+            "$EMOJI_FONT_TEST"
+          desktop-file-validate "$EXTRACTED/usr/share/applications/corvus.desktop"
+
+          # Test the opt-in desktop integration in an isolated HOME.
+          TEST_HOME="$RUNNER_TEMP/corvus-appimage-test-home"
+          mkdir -p "$TEST_HOME"
+          HOME="$TEST_HOME" \
+            XDG_DATA_HOME="$TEST_HOME/.local/share" \
+            APPIMAGE="$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" \
+            "$EXTRACTED/AppRun" --install
+          desktop-file-validate "$TEST_HOME/.local/share/applications/corvus.desktop"
+          grep -F 'corvus-linux-x86_64.AppImage' "$TEST_HOME/.local/share/applications/corvus.desktop"
+          test -s "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
+
+          HOME="$TEST_HOME" \
+            XDG_DATA_HOME="$TEST_HOME/.local/share" \
+            APPIMAGE="$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" \
+            "$EXTRACTED/AppRun" --uninstall
+          test ! -e "$TEST_HOME/.local/share/applications/corvus.desktop"
+          test ! -e "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
+
+      # --------------------------------------------------
       # --------------------------------------------------
       # Validate output and checksums
       # --------------------------------------------------
@@ -210,16 +451,19 @@ jobs:
 
           test -s dist/corvus-linux-x86_64
           test -s dist/corvus-linux-x86_64-installer.tar.gz
+          test -s dist/corvus-linux-x86_64.AppImage
 
           tar -tzf dist/corvus-linux-x86_64-installer.tar.gz
 
           file dist/corvus-linux-x86_64
+          file dist/corvus-linux-x86_64.AppImage
 
           (
             cd dist
             sha256sum \
               corvus-linux-x86_64 \
               corvus-linux-x86_64-installer.tar.gz \
+              corvus-linux-x86_64.AppImage \
               > SHA256SUMS
           )
 
@@ -1493,6 +1737,7 @@ jobs:
             Files:
             - `corvus-linux-x86_64` — plain executable
             - `corvus-linux-x86_64-installer.tar.gz` — executable, per-user installer, and menu resources
+            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, qrencode, Hunspell dictionaries, desktop integration and system-theme support
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, qrencode and libraries) used by the FlatPark package; not meant for manual installation
@@ -1509,6 +1754,7 @@ jobs:
           files: |
             dist/corvus-linux-x86_64
             dist/corvus-linux-x86_64-installer.tar.gz
+            dist/corvus-linux-x86_64.AppImage
             dist/*.pkg.tar.zst
             dist/corvus-linux-x86_64.flatpak
             dist/corvus-linux-x86_64-flatpark.tar.gz

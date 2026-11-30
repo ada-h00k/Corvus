@@ -465,27 +465,91 @@ static AppIcon::Mode iconMode(const Appearance &a)
     }
 }
 
-// QToolButton that paints itself mirrored horizontally. Used for the
-// microphone button so the 🎤 glyph leans in the opposite direction.
+// Composer controls use painted vector icons instead of Unicode emoji. The latter
+// depend on an emoji font being installed by the host, which is not guaranteed on
+// minimal Linux installations or in an AppImage. These icons are painted from the
+// active palette every time Qt requests them, so they remain visible and theme-aware.
 namespace {
-class MirroredToolButton : public QToolButton
+class ComposerIconEngine final : public QIconEngine
 {
 public:
-    using QToolButton::QToolButton;
+    enum class Kind { Emoji, Microphone };
 
-protected:
-    void paintEvent(QPaintEvent *event) override
+    explicit ComposerIconEngine(Kind kind) : m_kind(kind) {}
+    QIconEngine *clone() const override { return new ComposerIconEngine(m_kind); }
+
+    void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State) override
     {
-        Q_UNUSED(event);
-        QPainter p(this);
-        // Mirror around the vertical centre line of the button.
-        p.translate(width() / 2.0, 0);
-        p.scale(-1.0, 1.0);
-        p.translate(-width() / 2.0, 0);
-        QStyleOptionToolButton opt;
-        initStyleOption(&opt);
-        style()->drawComplexControl(QStyle::CC_ToolButton, &opt, &p, this);
+        const QPalette::ColorGroup group = mode == QIcon::Disabled
+            ? QPalette::Disabled : QPalette::Active;
+        const QColor color = QGuiApplication::palette().color(group, QPalette::ButtonText);
+        const qreal side = qMin(rect.width(), rect.height());
+        const QPointF c = QRectF(rect).center();
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->setPen(QPen(color, side * 0.075, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->setBrush(Qt::NoBrush);
+
+        if (m_kind == Kind::Emoji) {
+            const QRectF face(c.x() - side * 0.35, c.y() - side * 0.35,
+                              side * 0.70, side * 0.70);
+            p->drawEllipse(face);
+
+            p->setPen(Qt::NoPen);
+            p->setBrush(color);
+            const qreal eyeRadius = side * 0.035;
+            p->drawEllipse(QPointF(c.x() - side * 0.13, c.y() - side * 0.09),
+                           eyeRadius, eyeRadius);
+            p->drawEllipse(QPointF(c.x() + side * 0.13, c.y() - side * 0.09),
+                           eyeRadius, eyeRadius);
+
+            p->setPen(QPen(color, side * 0.075, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p->setBrush(Qt::NoBrush);
+            QPainterPath smile;
+            smile.moveTo(c.x() - side * 0.17, c.y() + side * 0.08);
+            smile.cubicTo(c.x() - side * 0.09, c.y() + side * 0.25,
+                          c.x() + side * 0.09, c.y() + side * 0.25,
+                          c.x() + side * 0.17, c.y() + side * 0.08);
+            p->drawPath(smile);
+        } else {
+            const QRectF capsule(c.x() - side * 0.16, c.y() - side * 0.39,
+                                 side * 0.32, side * 0.56);
+            p->drawRoundedRect(capsule, side * 0.16, side * 0.16);
+            p->drawLine(QPointF(c.x() - side * 0.075, c.y() - side * 0.20),
+                        QPointF(c.x() + side * 0.075, c.y() - side * 0.20));
+            p->drawLine(QPointF(c.x() - side * 0.075, c.y() - side * 0.07),
+                        QPointF(c.x() + side * 0.075, c.y() - side * 0.07));
+
+            QPainterPath stand;
+            stand.moveTo(c.x() - side * 0.31, c.y() - side * 0.01);
+            stand.cubicTo(c.x() - side * 0.31, c.y() + side * 0.27,
+                          c.x() - side * 0.14, c.y() + side * 0.39,
+                          c.x(), c.y() + side * 0.39);
+            stand.cubicTo(c.x() + side * 0.14, c.y() + side * 0.39,
+                          c.x() + side * 0.31, c.y() + side * 0.27,
+                          c.x() + side * 0.31, c.y() - side * 0.01);
+            p->drawPath(stand);
+            p->drawLine(QPointF(c.x(), c.y() + side * 0.39),
+                        QPointF(c.x(), c.y() + side * 0.49));
+            p->drawLine(QPointF(c.x() - side * 0.16, c.y() + side * 0.49),
+                        QPointF(c.x() + side * 0.16, c.y() + side * 0.49));
+        }
+
+        p->restore();
     }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+    {
+        QPixmap pm(size);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        paint(&p, QRect(QPoint(0, 0), size), mode, state);
+        return pm;
+    }
+
+private:
+    Kind m_kind;
 };
 
 // Bold "+" for the attach button, drawn as two round-capped strokes like in Signal Desktop
@@ -743,15 +807,19 @@ MainWindow::MainWindow()
     m_viewOnceBtn->setEnabled(false);
     m_viewOnceBtn->hide(); // Shown only while an eligible image is staged in the composer.
     m_viewOnceBtn->setStyleSheet(QStringLiteral("QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); border-radius: 8px; }"));
-    m_micBtn = new MirroredToolButton; // paints the mic emoji mirrored
+    m_micBtn = new QToolButton;
     m_micBtn->setObjectName(QStringLiteral("voiceButton"));
-    m_micBtn->setText(QStringLiteral("🎤"));
+    m_micBtn->setIcon(QIcon(new ComposerIconEngine(ComposerIconEngine::Kind::Microphone)));
+    m_micBtn->setIconSize(QSize(24, 24));
     m_micBtn->setToolTip(tr("Record a voice message"));
     m_micBtn->setAccessibleName(tr("Record a voice message"));
     m_micBtn->setFixedSize(40, 40);
     m_emojiBtn = new QToolButton;
-    m_emojiBtn->setText(QStringLiteral("😊"));
+    m_emojiBtn->setObjectName(QStringLiteral("emojiButton"));
+    m_emojiBtn->setIcon(QIcon(new ComposerIconEngine(ComposerIconEngine::Kind::Emoji)));
+    m_emojiBtn->setIconSize(QSize(24, 24));
     m_emojiBtn->setToolTip(tr("Emoji, GIFs and stickers"));
+    m_emojiBtn->setAccessibleName(tr("Emoji, GIFs and stickers"));
     m_emojiBtn->setFixedSize(40, 40);
 #ifdef Q_OS_MACOS
     // Flat, borderless buttons next to the input field, as in Messages.

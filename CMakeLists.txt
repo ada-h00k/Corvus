@@ -74,6 +74,8 @@ set(APP_SOURCES
     src/NotificationPage.cpp
     src/AppIcon.h
     src/AppIcon.cpp
+    src/AppFonts.h
+    src/AppFonts.cpp
     src/Appearance.h
     src/Appearance.cpp
     src/AppearancePage.h
@@ -267,6 +269,11 @@ if(APPLE)
     )
     add_custom_target(corvus-signal-cli-embed ALL DEPENDS ${CORVUS_HELPER_STAMP})
 endif()
+
+# A small standalone test used by the AppImage packaging job. Keep it
+# available even when the regular (larger) CORVUS_TESTS suite is disabled.
+add_executable(emoji_font_test EXCLUDE_FROM_ALL tests/emoji_font_test.cpp)
+target_link_libraries(emoji_font_test PRIVATE app_core)
 
 # ---- Tests (headless): cmake -DCORVUS_TESTS=ON, then ctest ------------------
 option(CORVUS_TESTS "Build the GUI integration test" OFF)
