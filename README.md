@@ -2,8 +2,6 @@
 
 Corvus is a desktop client for Signal with an encrypted local chat history. It uses [corvus-cli](https://github.com/ada-h00k/corvus-cli) as its backend. The app is built with Qt and runs on Linux, Windows and macOS.
 
-### Linux and Windows (Qt)
-
 | Breeze Light | Breeze Dark |
 |---|---|
 | ![Corvus Qt in light theme](docs/screenshots/Corvus_BreezeLight.png) | ![Corvus Qt in dark theme](docs/screenshots/Corvus_BreezeDark.png) |
