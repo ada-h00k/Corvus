@@ -226,6 +226,13 @@ jobs:
         run: |
           set -euxo pipefail
 
+          # CORVUS_TESTS is intentionally off in release builds. Build the
+          # standalone emoji-font smoke test explicitly before packaging.
+          cmake --build "$GITHUB_WORKSPACE/build" --target emoji_font_test --parallel
+          EMOJI_FONT_TEST="$(find "$GITHUB_WORKSPACE/build" -type f -executable \
+            -name emoji_font_test -print -quit)"
+          test -n "$EMOJI_FONT_TEST"
+
           APPDIR="$RUNNER_TEMP/Corvus.AppDir"
           mkdir -p \
             "$APPDIR/usr/bin" \
@@ -414,7 +421,7 @@ jobs:
             QT_QPA_PLATFORM=offscreen \
             QT_PLUGIN_PATH="$QT_ROOT_DIR/plugins" \
             QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT_DIR/plugins/platforms" \
-            "$GITHUB_WORKSPACE/build/emoji_font_test"
+            "$EMOJI_FONT_TEST"
           desktop-file-validate "$EXTRACTED/usr/share/applications/corvus.desktop"
 
           # Test the opt-in desktop integration in an isolated HOME.
