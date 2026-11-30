@@ -9,13 +9,14 @@ namespace AppFonts {
 
 QStringList registerBundledEmojiFont()
 {
-    const QString appDir = qEnvironmentVariable(QStringLiteral("APPDIR"));
+    const QString appDir = qEnvironmentVariable("APPDIR");
     if (appDir.isEmpty())
         return {};
 
     const QString fontPath = QDir(appDir).filePath(
         QStringLiteral("usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"));
-    if (!QFileInfo::isFile(fontPath)) {
+    const QFileInfo fontInfo(fontPath);
+    if (!fontInfo.exists() || !fontInfo.isFile()) {
         qWarning().noquote() << "Corvus: bundled emoji font not found:" << fontPath;
         return {};
     }
