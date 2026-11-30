@@ -371,7 +371,7 @@ jobs:
 
           test -s "$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
 
-          # Verify KDE style discovery without requiring Plasma on the CI runner.
+          # Verify isolated, crash-safe Qt plugin selection in desktop sessions.
           bash "$GITHUB_WORKSPACE/tests/appimage_theme_test.sh" "$GITHUB_WORKSPACE"
 
           # Replace linuxdeploy's generic launcher with the project launcher,
