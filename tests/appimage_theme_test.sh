@@ -23,34 +23,22 @@ cat > "$APPDIR/usr/bin/corvus" <<'STUB'
 STUB
 chmod +x "$APPDIR/AppRun" "$APPDIR/usr/bin/corvus"
 
-printf 'test plugin placeholder\\n' > "$HOST/plugins/platformthemes/KDEPlasmaPlatformTheme6.so"
-printf 'test style placeholder\\n' > "$HOST/plugins/styles/breeze6.so"
+printf 'test KDE platform plugin placeholder\\n' > "$HOST/plugins/platformthemes/KDEPlasmaPlatformTheme6.so"
+printf 'test Breeze style plugin placeholder\\n' > "$HOST/plugins/styles/breeze6.so"
 
-# Plasma: discover and expose the host KDE platform theme and Breeze style.
+# Plasma: do not load host KDE plugins into the AppImage's bundled Qt process.
+# Keep the bundled plugin roots isolated and use only the portal theme adapter.
 env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
     APPIMAGE="$TMP/Corvus.AppImage" \
     HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
     XDG_CURRENT_DESKTOP="KDE" KDE_SESSION_VERSION=6 \
     QT_PLUGIN_PATH="$HOST/plugins" TEST_RESULT="$RESULT" \
     "$APPDIR/AppRun"
-grep -Fx 'QT_QPA_PLATFORMTHEME=kde' "$RESULT"
-grep -Fx 'QT_STYLE_OVERRIDE=' "$RESULT"
-grep -Fq "$HOST/plugins" "$RESULT"
-
-# Plasma fallback: when the KDE platform theme is absent, use Breeze directly
-# if the host offers the QStyle plugin, while retaining portal palette support.
-rm -f "$HOST/plugins/platformthemes/KDEPlasmaPlatformTheme6.so"
-env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
-    APPIMAGE="$TMP/Corvus.AppImage" \
-    HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
-    XDG_CURRENT_DESKTOP="KDE:Plasma" KDE_SESSION_VERSION=6 \
-    QT_PLUGIN_PATH="$HOST/plugins" TEST_RESULT="$RESULT" \
-    "$APPDIR/AppRun"
 grep -Fx 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$RESULT"
-grep -Fx 'QT_STYLE_OVERRIDE=Breeze' "$RESULT"
-grep -Fq "$HOST/plugins" "$RESULT"
+grep -Fx 'QT_STYLE_OVERRIDE=' "$RESULT"
+grep -Fx "QT_PLUGIN_PATH=$APPDIR/usr/plugins" "$RESULT"
 
-# Non-Plasma desktops keep portal integration and are not forced to Breeze.
+# GNOME and other desktops get the same portal palette integration.
 env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
     APPIMAGE="$TMP/Corvus.AppImage" \
     HOME="$TMP/home" XDG_DATA_HOME="$TMP/data" \
@@ -59,6 +47,7 @@ env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
     "$APPDIR/AppRun"
 grep -Fx 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$RESULT"
 grep -Fx 'QT_STYLE_OVERRIDE=' "$RESULT"
+grep -Fx "QT_PLUGIN_PATH=$APPDIR/usr/plugins" "$RESULT"
 
 # Explicit user choices always win.
 env QT_QPA_PLATFORMTHEME="custom" QT_STYLE_OVERRIDE="Fusion" \
@@ -69,5 +58,6 @@ env QT_QPA_PLATFORMTHEME="custom" QT_STYLE_OVERRIDE="Fusion" \
     "$APPDIR/AppRun"
 grep -Fx 'QT_QPA_PLATFORMTHEME=custom' "$RESULT"
 grep -Fx 'QT_STYLE_OVERRIDE=Fusion' "$RESULT"
+grep -Fx "QT_PLUGIN_PATH=$APPDIR/usr/plugins" "$RESULT"
 
 printf 'AppImage desktop style selection tests passed.\n'
