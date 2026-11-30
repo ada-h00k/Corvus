@@ -74,6 +74,8 @@ set(APP_SOURCES
     src/NotificationPage.cpp
     src/AppIcon.h
     src/AppIcon.cpp
+    src/AppFonts.h
+    src/AppFonts.cpp
     src/Appearance.h
     src/Appearance.cpp
     src/AppearancePage.h
@@ -279,6 +281,14 @@ if(CORVUS_TESTS)
          FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
                          GROUP_READ GROUP_EXECUTE
                          WORLD_READ WORLD_EXECUTE)
+
+    add_executable(emoji_font_test tests/emoji_font_test.cpp)
+    target_link_libraries(emoji_font_test PRIVATE app_core)
+    add_test(NAME emoji_font COMMAND emoji_font_test)
+    set_tests_properties(emoji_font PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 30
+    )
 
     add_executable(gui_integration_test tests/gui_integration_test.cpp)
     target_link_libraries(gui_integration_test PRIVATE app_core Qt6::Test)
