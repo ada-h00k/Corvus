@@ -106,102 +106,17 @@ export XDG_DATA_DIRS="$APPDIR/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 export DICPATH="$APPDIR/usr/share/hunspell${DICPATH:+:$DICPATH}"
 export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
 
-# Qt keeps its own plugins isolated in the AppImage by default. On Plasma,
-# however, the desktop's QPA theme and QStyle plugins belong to the host KDE
-# installation. Expose those plugin directories only for Plasma sessions.
-export QT_PLUGIN_PATH="$APPDIR/usr/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-desktop_lc="${XDG_CURRENT_DESKTOP:-}"
-desktop_lc="${desktop_lc,,}"
-is_plasma=false
-if [[ "${KDE_SESSION_VERSION:-}" == "6" || "${KDE_FULL_SESSION:-}" == "true" ]] ||
-   [[ "$desktop_lc" == *kde* || "$desktop_lc" == *plasma* ]]; then
-    is_plasma=true
-fi
+# Keep Qt plugins isolated to the Qt build shipped inside this AppImage.
+# Host KDE QPA/QStyle plugins can depend on a different Qt build and KDE
+# Frameworks ABI; loading them into the bundled Qt process can crash it.
+export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
 
-if $is_plasma; then
-    plugin_dirs=()
-    add_plugin_dir() {
-        local candidate="$1" existing
-        [[ -d "$candidate" ]] || return 0
-        for existing in "${plugin_dirs[@]}"; do
-            [[ "$existing" == "$candidate" ]] && return 0
-        done
-        plugin_dirs+=("$candidate")
-    }
-
-    # Keep any explicit paths supplied by the user or desktop environment.
-    IFS=: read -r -a configured_plugin_dirs <<< "${QT_PLUGIN_PATH:-}"
-    for plugin_dir in "${configured_plugin_dirs[@]}"; do
-        add_plugin_dir "$plugin_dir"
-    done
-
-    # Common Qt 6 plugin roots across Debian/Ubuntu, Fedora, Arch and openSUSE.
-    # The multiarch glob covers e.g. /usr/lib/x86_64-linux-gnu/qt6/plugins.
-    for plugin_dir in \
-        /usr/lib/qt6/plugins \
-        /usr/lib64/qt6/plugins \
-        /usr/lib/*/qt6/plugins \
-        /usr/local/lib/qt6/plugins \
-        /usr/local/lib64/qt6/plugins \
-        "$HOME/.local/lib/qt6/plugins"
-    do
-        add_plugin_dir "$plugin_dir"
-    done
-
-    kde_platform_theme_dir=""
-    breeze_style_dir=""
-    for plugin_dir in "${plugin_dirs[@]}"; do
-        if [[ -s "$plugin_dir/platformthemes/KDEPlasmaPlatformTheme6.so" ]]; then
-            kde_platform_theme_dir="$plugin_dir"
-        fi
-        if [[ -s "$plugin_dir/styles/breeze6.so" || -s "$plugin_dir/styles/breeze.so" ]]; then
-            breeze_style_dir="$plugin_dir"
-        fi
-    done
-
-    # Add only host roots that actually contain a KDE theme/style plugin.
-    # AppImage Qt plugins remain first in the search order.
-    if [[ -n "$kde_platform_theme_dir" ]]; then
-        case ":$QT_PLUGIN_PATH:" in
-            *":$kde_platform_theme_dir:"*) ;;
-            *) QT_PLUGIN_PATH="$QT_PLUGIN_PATH:$kde_platform_theme_dir" ;;
-        esac
-    fi
-    if [[ -n "$breeze_style_dir" ]]; then
-        case ":$QT_PLUGIN_PATH:" in
-            *":$breeze_style_dir:"*) ;;
-            *) QT_PLUGIN_PATH="$QT_PLUGIN_PATH:$breeze_style_dir" ;;
-        esac
-    fi
-    export QT_PLUGIN_PATH
-
-    # The KDE platform theme reads the active widgetStyle from kdeglobals and
-    # supplies the configured style names to Qt (Breeze by default). If that
-    # plugin is unavailable, the Breeze QStyle can still be selected directly.
-    if [[ -z "${QT_QPA_PLATFORMTHEME:-}" ]]; then
-        if [[ -n "$kde_platform_theme_dir" ]]; then
-            export QT_QPA_PLATFORMTHEME=kde
-        else
-            export QT_QPA_PLATFORMTHEME=xdgdesktopportal
-        fi
-    fi
-
-    if [[ -z "${QT_STYLE_OVERRIDE:-}" && -z "$kde_platform_theme_dir" && -n "$breeze_style_dir" ]]; then
-        export QT_STYLE_OVERRIDE=Breeze
-    fi
-
-    if [[ -n "$kde_platform_theme_dir" ]]; then
-        printf 'Corvus AppImage: using KDE Plasma platform theme from %s\n' "$kde_platform_theme_dir" >&2
-    elif [[ -n "$breeze_style_dir" ]]; then
-        printf 'Corvus AppImage: using host Breeze widget style from %s\n' "$breeze_style_dir" >&2
-    else
-        printf 'Corvus AppImage: Plasma session detected, but no host Breeze/KDE Qt6 style plugin was found; Qt will use its fallback style.\n' >&2
-    fi
-else
-    # On GNOME and other desktops use the portal for color-scheme detection.
-    if [[ -z "${QT_QPA_PLATFORMTHEME:-}" ]]; then
-        export QT_QPA_PLATFORMTHEME=xdgdesktopportal
-    fi
+# Use the desktop portal for the system color scheme. Do not force a widget
+# style: without a matching, bundled Breeze plugin Qt can choose its own
+# compatible fallback. Explicit user overrides are always respected.
+if [[ -z "${QT_QPA_PLATFORMTHEME:-}" ]]; then
+    export QT_QPA_PLATFORMTHEME=xdgdesktopportal
 fi
 
 exec "$APPDIR/usr/bin/corvus" "$@"
