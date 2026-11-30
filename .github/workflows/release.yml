@@ -371,6 +371,9 @@ jobs:
 
           test -s "$APPDIR/usr/plugins/platformthemes/libqxdgdesktopportal.so"
 
+          # Verify KDE style discovery without requiring Plasma on the CI runner.
+          bash "$GITHUB_WORKSPACE/tests/appimage_theme_test.sh" "$GITHUB_WORKSPACE"
+
           # Replace linuxdeploy's generic launcher with the project launcher,
           # which supplies bundled tools, portal theming and explicit integration.
           # linuxdeploy creates a temporary AppRun symlink to the main binary.
