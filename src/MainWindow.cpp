@@ -2133,21 +2133,29 @@ void MainWindow::loadContactsAndGroups()
     if (!m_account.isEmpty() && m_account.startsWith(QLatin1Char('+'))) {
         m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("recipients"), QJsonArray{m_account}}},
                    [this](const QJsonValue &res, const QString &err) {
-            if (!err.isEmpty()) return;
+            if (!err.isEmpty()) {
+                qWarning() << "[corvus-mention-dbg] self listContacts failed:" << err;
+                return;
+            }
+            qWarning() << "[corvus-mention-dbg] self listContacts entries:" << res.toArray().size();
             bool changed = false;
             for (const QJsonValue &cv : res.toArray()) {
                 const QJsonObject c = cv.toObject();
                 const QString uuid = c.value(QStringLiteral("uuid")).toString();
                 const QString number = c.value(QStringLiteral("number")).toString();
                 if (uuid.isEmpty() || (number != m_account && uuid != m_account)) continue;
+                qWarning() << "[corvus-mention-dbg] own contact entry:" << uuid << number;
                 if (uuid != m_account && m_alias.value(uuid) != m_account) {
                     m_alias.insert(uuid, m_account);
                     changed = true;
                 }
             }
+            if (!changed) qWarning() << "[corvus-mention-dbg] own alias NOT set — no matching self entry came back";
             // Messages already shown were rendered without the alias.
             if (changed && m_convs.contains(m_current) && m_convs.value(m_current).isGroup) showConversation(true);
         });
+    } else {
+        qWarning() << "[corvus-mention-dbg] self-alias request skipped, m_account:" << m_account;
     }
     // Names for people who are not in the address book (typically other group members): only
     // needed to label @mentions. Separate request so that a failure here changes nothing else.

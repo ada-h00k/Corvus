@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QContextMenuEvent>
 #include <QDateTime>
+#include <QDebug>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QLocale>
@@ -141,6 +142,8 @@ QString styledMessageHtml(const QString &text, const QList<TextStyleRange> &styl
             if (label.trimmed().isEmpty() || label == range.uuid) {
                 // Avoid exposing a raw UUID as the UI text if signal-cli could not resolve it.
                 const bool looksLikeUuid = range.uuid.count(QLatin1Char('-')) >= 4;
+                qWarning() << "[corvus-mention-dbg] mention name unresolved for" << range.uuid
+                           << "at" << range.start << "+" << range.length;
                 label = (range.uuid.isEmpty() || looksLikeUuid)
                             ? QCoreApplication::translate("ChatView", "mentioned member") : range.uuid;
             }

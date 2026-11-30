@@ -1,5 +1,6 @@
 #include "Envelope.h"
 
+#include <QDebug>
 #include <QJsonArray>
 #include <algorithm>
 
@@ -131,6 +132,9 @@ static QList<MentionRange> parseMentions(const QJsonObject &dm, const QString &t
     std::sort(mentions.begin(), mentions.end(), [](const MentionRange &a, const MentionRange &b) {
         return a.start < b.start;
     });
+    if (!mentions.isEmpty())
+        for (const MentionRange &range : mentions)
+            qWarning() << "[corvus-mention-dbg] parsed mention" << range.start << "+" << range.length << "uuid:" << range.uuid;
     return mentions;
 }
 
