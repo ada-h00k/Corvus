@@ -58,7 +58,7 @@ env QT_QPA_PLATFORMTHEME="kde" \
     QT_PLUGIN_PATH="$HOST/plugins" TEST_RESULT="$RESULT" \
     "$APPDIR/AppRun"
 grep -Fx 'QT_QPA_PLATFORMTHEME=xdgdesktopportal' "$RESULT"
-grep -Fx 'QT_PLUGIN_PATH=$APPDIR/usr/plugins' "$RESULT"
+grep -Fx "QT_PLUGIN_PATH=$APPDIR/usr/plugins" "$RESULT"
 
 # Other explicit user choices always win.
 env QT_QPA_PLATFORMTHEME="custom" QT_STYLE_OVERRIDE="Fusion" \
