@@ -1,10 +1,6 @@
 name: Build Release
 
 on:
-  pull_request:
-    branches:
-      - main
-      - master
   push:
     branches:
       - main
@@ -218,7 +214,6 @@ jobs:
           tar -czf "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64-installer.tar.gz" \
             -C "$RUNNER_TEMP/corvus-installer" .
 
-      # --------------------------------------------------
       # Self-contained AppImage (Qt runtime, backend and data)
       # --------------------------------------------------
       - name: Build AppImage
@@ -446,6 +441,7 @@ jobs:
           test ! -e "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
 
       # --------------------------------------------------
+      # --------------------------------------------------
       # Validate output and checksums
       # --------------------------------------------------
       - name: Verify artifacts
@@ -491,7 +487,6 @@ jobs:
   # Arch Linux package (built natively in an Arch container)
   # ------------------------------------------------------
   arch-package:
-    if: github.event_name != 'pull_request'
     name: Build Arch Linux package
     runs-on: ubuntu-24.04
     container:
@@ -1088,70 +1083,9 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------
-  # macOS app (Swift / SwiftUI, Apple silicon)
-  # ------------------------------------------------------
-  macos-app:
-    if: github.event_name != 'pull_request'
-    name: Build macOS app (arm64)
-    runs-on: macos-15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-
-      # Builds the Rust history store, the Swift package and the .app bundle
-      - name: Build app bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          macos/scripts/build-app.sh
-
-      - name: Run Swift tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          swift test --package-path macos
-
-      - name: Package app
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p dist
-          ditto -c -k --keepParent "macos/build/Corvus.app" dist/corvus-macos-arm64.zip
-
-      - name: Verify artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -s dist/corvus-macos-arm64.zip
-          unzip -l dist/corvus-macos-arm64.zip
-          codesign --verify --deep --strict --verbose "macos/build/Corvus.app"
-          file "macos/build/Corvus.app/Contents/MacOS/corvus"
-          ls -lh dist
-
-          # Files created by the app must be quarantined; corvus-cli runs through the helper app.
-          packaging/macos/check-signal-cli-helper.sh macos/build/Corvus.app
-
-      - name: Upload build artifacts
-        if: always() && hashFiles('dist/*') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: corvus-macos-${{ github.sha }}
-          path: dist/*
-          if-no-files-found: warn
-          retention-days: 14
-
-  # ------------------------------------------------------
   # macOS Qt app (Qt, Apple silicon)
   # ------------------------------------------------------
   macos-qt-app:
-    if: github.event_name != 'pull_request'
     name: Build Qt macOS app (arm64)
     runs-on: macos-15
 
@@ -1306,7 +1240,6 @@ jobs:
   # Windows (Qt, x86_64): portable zip + English setup, both with corvus-cli bundled
   # ------------------------------------------------------
   windows-app:
-    if: github.event_name != 'pull_request'
     name: Build Windows x86_64 (Qt + setup)
     runs-on: windows-2022
 
@@ -1763,7 +1696,6 @@ jobs:
       - build
       - arch-package
       - flatpak
-      - macos-app
       - macos-qt-app
       - windows-app
     # The only job that needs write access: it creates the GitHub release and
@@ -1798,7 +1730,6 @@ jobs:
           name: Corvus ${{ github.ref_name }}
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
-            macOS includes both the native SwiftUI app and the Qt app.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
@@ -1810,7 +1741,6 @@ jobs:
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, qrencode and libraries) used by the FlatPark package; not meant for manual installation
-            - `corvus-macos-arm64.zip` — native SwiftUI app for Apple silicon, macOS 14 or newer
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli
             - `corvus-windows-x64-portable.zip` — Windows, no installation (unzip and run `corvus.exe`), includes corvus-cli
@@ -1828,7 +1758,6 @@ jobs:
             dist/*.pkg.tar.zst
             dist/corvus-linux-x86_64.flatpak
             dist/corvus-linux-x86_64-flatpark.tar.gz
-            dist/corvus-macos-arm64.zip
             dist/corvus-qt-macos-arm64.zip
             dist/corvus-windows-x64-setup.exe
             dist/corvus-windows-x64-portable.zip
