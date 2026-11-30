@@ -23,8 +23,8 @@ cat > "$APPDIR/usr/bin/corvus" <<'STUB'
 STUB
 chmod +x "$APPDIR/AppRun" "$APPDIR/usr/bin/corvus"
 
-touch "$HOST/plugins/platformthemes/KDEPlasmaPlatformTheme6.so"
-touch "$HOST/plugins/styles/breeze6.so"
+printf 'test plugin placeholder\\n' > "$HOST/plugins/platformthemes/KDEPlasmaPlatformTheme6.so"
+printf 'test style placeholder\\n' > "$HOST/plugins/styles/breeze6.so"
 
 # Plasma: discover and expose the host KDE platform theme and Breeze style.
 env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE \
