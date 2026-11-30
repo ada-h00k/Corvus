@@ -12,7 +12,8 @@ use presage::proto::data_message::{contact::{Avatar as ContactAvatar, Name as Co
 use presage::proto::receipt_message::Type as ReceiptType;
 use presage::proto::sync_message::{Content as SyncContent, Sent};
 use presage::proto::typing_message::Action;
-use presage::proto::{AttachmentPointer, DataMessage, EditMessage, GroupContextV2};
+use presage::proto::body_range::AssociatedValue;
+use presage::proto::{AttachmentPointer, BodyRange, DataMessage, EditMessage, GroupContextV2};
 use serde_json::{json, Map, Value};
 
 use crate::textstyle;
@@ -90,6 +91,27 @@ fn group_info(ctx: Option<&GroupContextV2>) -> Option<Value> {
     // signal-cli: a message carrying a group change is an UPDATE.
     let kind = if ctx?.group_change.as_ref().is_some_and(|c| !c.is_empty()) { "UPDATE" } else { "DELIVER" };
     Some(json!({"groupId": id, "type": kind, "revision": ctx?.revision}))
+}
+
+/// Mentions of a message as signal-cli's `mentions` array. Offsets are UTF-16 code units; the
+/// message body holds a U+FFFC placeholder at each of them. Without this array the client cannot
+/// tell who was mentioned.
+fn mentions_json(dir: &Directory, ranges: &[BodyRange]) -> Vec<Value> {
+    ranges
+        .iter()
+        .filter_map(|r| {
+            let Some(AssociatedValue::MentionAci(text)) = &r.associated_value else { return None };
+            let uuid = Uuid::parse_str(text).ok()?;
+            let length = r.length.filter(|l| *l > 0)?;
+            let person = dir.get(&uuid);
+            Some(json!({
+                "start": r.start.unwrap_or(0),
+                "length": length,
+                "uuid": uuid.to_string(),
+                "number": person.number,
+            }))
+        })
+        .collect()
 }
 
 fn quote_json(dir: &Directory, quote: &Quote) -> Value {
@@ -214,6 +236,10 @@ fn data_message_fields(dir: &Directory, dm: &DataMessage, out: &mut Map<String, 
     let styles = textstyle::to_strings(&dm.body_ranges);
     if !styles.is_empty() {
         out.insert("textStyle".into(), json!(styles));
+    }
+    let mentions = mentions_json(dir, &dm.body_ranges);
+    if !mentions.is_empty() {
+        out.insert("mentions".into(), json!(mentions));
     }
     if let Some(quote) = &dm.quote {
         out.insert("quote".into(), quote_json(dir, quote));
@@ -408,6 +434,33 @@ mod tests {
             server_guid: None,
         };
         Content { metadata: meta, body }
+    }
+
+    #[test]
+    fn mentions_are_reported_with_uuid_and_number() {
+        let placeholder = "\u{fffc}";
+        let dm = DataMessage {
+            body: Some(format!("{placeholder} hi")),
+            timestamp: Some(1_700_000_000_000),
+            body_ranges: vec![
+                BodyRange {
+                    start: Some(0),
+                    length: Some(1),
+                    associated_value: Some(AssociatedValue::MentionAci(ALICE.into())),
+                },
+                // not a UUID, or empty: dropped instead of producing a broken mention
+                BodyRange { start: Some(2), length: Some(1), associated_value: Some(AssociatedValue::MentionAci("x".into())) },
+                BodyRange { start: Some(3), length: Some(0), associated_value: Some(AssociatedValue::MentionAci(ALICE.into())) },
+            ],
+            ..Default::default()
+        };
+        let env = to_envelope(&dir(), &content(ContentBody::DataMessage(dm))).unwrap();
+        let mentions = env["dataMessage"]["mentions"].as_array().unwrap();
+        assert_eq!(mentions.len(), 1);
+        assert_eq!(mentions[0]["start"], 0);
+        assert_eq!(mentions[0]["length"], 1);
+        assert_eq!(mentions[0]["uuid"], ALICE);
+        assert_eq!(mentions[0]["number"], "+491111");
     }
 
     #[test]
