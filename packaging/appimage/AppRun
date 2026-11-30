@@ -115,7 +115,10 @@ export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
 # Use the desktop portal for the system color scheme. Do not force a widget
 # style: without a matching, bundled Breeze plugin Qt can choose its own
 # compatible fallback. Explicit user overrides are always respected.
-if [[ -z "${QT_QPA_PLATFORMTHEME:-}" ]]; then
+# Plasma sessions may export QT_QPA_PLATFORMTHEME=kde globally. The KDE
+# plugin is intentionally not loaded into this AppImage because it is linked
+# against the host Qt/KF ABI, not the bundled Qt 6.12 runtime.
+if [[ -z "${QT_QPA_PLATFORMTHEME:-}" || "${QT_QPA_PLATFORMTHEME,,}" == "kde" ]]; then
     export QT_QPA_PLATFORMTHEME=xdgdesktopportal
 fi
 
