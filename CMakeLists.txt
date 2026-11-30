@@ -270,6 +270,11 @@ if(APPLE)
     add_custom_target(corvus-signal-cli-embed ALL DEPENDS ${CORVUS_HELPER_STAMP})
 endif()
 
+# A small standalone test used by the AppImage packaging job. Keep it
+# available even when the regular (larger) CORVUS_TESTS suite is disabled.
+add_executable(emoji_font_test EXCLUDE_FROM_ALL tests/emoji_font_test.cpp)
+target_link_libraries(emoji_font_test PRIVATE app_core)
+
 # ---- Tests (headless): cmake -DCORVUS_TESTS=ON, then ctest ------------------
 option(CORVUS_TESTS "Build the GUI integration test" OFF)
 
@@ -281,14 +286,6 @@ if(CORVUS_TESTS)
          FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
                          GROUP_READ GROUP_EXECUTE
                          WORLD_READ WORLD_EXECUTE)
-
-    add_executable(emoji_font_test tests/emoji_font_test.cpp)
-    target_link_libraries(emoji_font_test PRIVATE app_core)
-    add_test(NAME emoji_font COMMAND emoji_font_test)
-    set_tests_properties(emoji_font PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-        TIMEOUT 30
-    )
 
     add_executable(gui_integration_test tests/gui_integration_test.cpp)
     target_link_libraries(gui_integration_test PRIVATE app_core Qt6::Test)
