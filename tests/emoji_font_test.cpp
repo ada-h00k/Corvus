@@ -1,6 +1,8 @@
 #include "AppFonts.h"
 
 #include <QGuiApplication>
+#include <QFont>
+#include <QRawFont>
 #include <QFontDatabase>
 #include <QDebug>
 #include <QStringList>
@@ -30,6 +32,12 @@ int main(int argc, char **argv)
         return 2;
     }
 #endif
+
+    const QRawFont raw = QRawFont::fromFont(QFont(expected));
+    if (!raw.isValid() || !raw.supportsCharacter(uint(0x1f600))) {
+        qCritical() << "Bundled Noto Color Emoji font does not resolve the grinning-face glyph";
+        return 3;
+    }
 
     qInfo().noquote() << "Emoji font smoke test passed:" << expected;
     return 0;
