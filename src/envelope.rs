@@ -15,6 +15,7 @@ use presage::proto::typing_message::Action;
 use presage::proto::body_range::AssociatedValue;
 use presage::proto::{AttachmentPointer, BodyRange, DataMessage, EditMessage, GroupContextV2};
 use serde_json::{json, Map, Value};
+use tracing::warn;
 
 use crate::textstyle;
 
@@ -96,17 +97,32 @@ fn group_info(ctx: Option<&GroupContextV2>) -> Option<Value> {
 /// Mentions of a message as signal-cli's `mentions` array. Offsets are UTF-16 code units; the
 /// message body holds a U+FFFC placeholder at each of them. Without this array the client cannot
 /// tell who was mentioned.
+/// ACI bytes: the raw 16-byte form, or the 17-byte ServiceId form (a 0x00 ACI / 0x01 PNI
+/// type byte followed by the uuid) that some senders use in mentionAciBinary.
+fn aci_binary(bytes: &[u8]) -> Option<Uuid> {
+    Uuid::from_slice(bytes).ok().or_else(|| match bytes {
+        [tag, rest @ ..] if (*tag == 0 || *tag == 1) && rest.len() == 16 => Uuid::from_slice(rest).ok(),
+        _ => None,
+    })
+}
+
 fn mentions_json(dir: &Directory, ranges: &[BodyRange]) -> Vec<Value> {
     ranges
         .iter()
         .filter_map(|r| {
-            // Newer clients send the 16-byte form (mentionAciBinary), older ones the string form.
+            // Newer clients send mentionAciBinary (16-byte or 17-byte ServiceId form), older
+            // ones the mentionAci string form; style ranges carry no mention value at all.
             let uuid = match &r.associated_value {
-                Some(AssociatedValue::MentionAci(text)) => aci(None, Some(text.as_str()))?,
-                Some(AssociatedValue::MentionAciBinary(bytes)) => aci(Some(bytes.as_slice()), None)?,
+                Some(AssociatedValue::MentionAci(text)) => aci(None, Some(text.as_str())),
+                Some(AssociatedValue::MentionAciBinary(bytes)) => aci_binary(bytes),
                 _ => return None,
             };
-            let length = r.length.filter(|l| *l > 0)?;
+            let Some(uuid) = uuid else {
+                warn!(start = r.start.unwrap_or(0), length = r.length.unwrap_or(0),
+                      "dropped an undecodable mention range (no usable ACI)");
+                return None;
+            };
+            let Some(length) = r.length.filter(|l| *l > 0) else { return None };
             let person = dir.get(&uuid);
             Some(json!({
                 "start": r.start.unwrap_or(0),

@@ -1368,10 +1368,36 @@ impl Daemon {
     async fn send(&self, p: &Params) -> RpcResult {
         let targets = self.targets(p).await?;
         let timestamp = now_ms();
+        let mut body_ranges =
+            textstyle::from_strings(p.strings("textStyle").iter().map(String::as_str)).map_err(RpcError::invalid)?;
+        // Mentions: Corvus passes "start:length:ID" strings (UUID or phone number, like
+        // signal-cli's mention option — the GUI prefers the number from the group member
+        // list) with the mentioned name in the body. Official clients send each mention as
+        // a single U+FFFC with a length-1 range over it; resolve the ids and convert to
+        // that wire format here (offsets are UTF-16 code units).
+        let mut mentions = Vec::new();
+        for m in
+            textstyle::mentions_from_strings(p.strings("mention").iter().map(String::as_str)).map_err(RpcError::invalid)?
+        {
+            match self.resolve_aci(&m.id).await {
+                Ok(aci) => mentions.push(textstyle::ResolvedMention { start: m.start, length: m.length, uuid: aci }),
+                Err(e) => {
+                    warn!(mention = %m.id, error = e.message, "cannot resolve a mention recipient, rejecting the send");
+                    return Err(e);
+                }
+            }
+        }
+        let mut body = p.str("message").filter(|m| !m.is_empty()).map(str::to_owned);
+        if !mentions.is_empty() {
+            let Some(text) = body.as_mut() else {
+                return Err(RpcError::invalid("mentions require a message text"));
+            };
+            textstyle::apply_mentions_to_body(text, &mut body_ranges, mentions).map_err(RpcError::invalid)?;
+        }
         let mut dm = DataMessage {
-            body: p.str("message").filter(|m| !m.is_empty()).map(str::to_owned),
+            body,
             timestamp: Some(timestamp),
-            body_ranges: textstyle::from_strings(p.strings("textStyle").iter().map(String::as_str)).map_err(RpcError::invalid)?,
+            body_ranges,
             is_view_once: p.bool("viewOnce").then_some(true),
             ..Default::default()
         };
@@ -1410,7 +1436,11 @@ impl Daemon {
             Some(target) => ContentBody::EditMessage(EditMessage { target_sent_timestamp: Some(target), data_message: Some(dm) }),
             None => ContentBody::DataMessage(dm),
         };
-        self.send_to(&targets, body, timestamp).await
+        let result = self.send_to(&targets, body, timestamp).await;
+        if let Err(e) = &result {
+            warn!(error = e.message, "send failed");
+        }
+        result
     }
 
     async fn send_reaction(&self, p: &Params) -> RpcResult {
