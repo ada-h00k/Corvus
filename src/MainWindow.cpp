@@ -2128,6 +2128,27 @@ static QString contactProfileName(const QJsonObject &c)
 
 void MainWindow::loadContactsAndGroups()
 {
+    // Our own UUID: messages from others mention us by UUID, but m_account is the phone number.
+    // Without this alias such a mention is not recognised as "us" and has no name.
+    if (!m_account.isEmpty() && m_account.startsWith(QLatin1Char('+'))) {
+        m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("recipients"), QJsonArray{m_account}}},
+                   [this](const QJsonValue &res, const QString &err) {
+            if (!err.isEmpty()) return;
+            bool changed = false;
+            for (const QJsonValue &cv : res.toArray()) {
+                const QJsonObject c = cv.toObject();
+                const QString uuid = c.value(QStringLiteral("uuid")).toString();
+                const QString number = c.value(QStringLiteral("number")).toString();
+                if (uuid.isEmpty() || (number != m_account && uuid != m_account)) continue;
+                if (uuid != m_account && m_alias.value(uuid) != m_account) {
+                    m_alias.insert(uuid, m_account);
+                    changed = true;
+                }
+            }
+            // Messages already shown were rendered without the alias.
+            if (changed && m_convs.contains(m_current) && m_convs.value(m_current).isGroup) showConversation(true);
+        });
+    }
     // Names for people who are not in the address book (typically other group members): only
     // needed to label @mentions. Separate request so that a failure here changes nothing else.
     m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("allRecipients"), true}},
