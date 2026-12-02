@@ -30,6 +30,9 @@ public:
 
     // Maps an author key (number/UUID) to a display name.
     void setNameResolver(std::function<QString(const QString &)> fn);
+    // Avatar of a group member (author key, display name -> round picture). Needed for the
+    // avatars next to incoming messages in group chats; without a resolver none are shown.
+    void setAvatarResolver(std::function<QPixmap(const QString &, const QString &)> fn);
     void setSelfKey(const QString &key) { m_self = key; }
     void setGroupMode(bool group);
     void setReadReceiptsEnabled(bool enabled);
@@ -99,6 +102,9 @@ signals:
     void pollTerminateRequested(int idx);
     // Contact cards: clicking the card opens (or creates) the chat with that contact.
     void contactCardActivated(int idx);
+    // Group chats: click on the avatar next to a message of another member (like Signal Desktop).
+    // authorKey is the number/UUID of the author, globalPos the clicked position on screen.
+    void avatarClicked(const QString &authorKey, const QPoint &globalPos);
     void attachmentActivated(int msgIdx, int attIdx);     // click: view / open
     void attachmentSaveRequested(int msgIdx, int attIdx); // context menu
     void animatedAttachmentRequested(int msgIdx, int attIdx);
@@ -143,6 +149,7 @@ private:
         int y = 0, height = 0;
         int layoutW = -1;            // viewport width this item was last laid out for
         int resizePreviewShiftX = 0; // horizontal delta already applied during an in-progress resize
+        QRect avatarRect; // group chats: avatar left of the bubble (only painted for the last message of a run)
         QRect dateRect, bubble, senderRect, quoteBox, quoteAuthorRect, quoteTextRect, textRect, timeRect, statusRect, pillsRect;
         QRect linkPreviewRect, linkPreviewImageRect, linkPreviewTitleRect, linkPreviewDescriptionRect, linkPreviewHostRect;
         QList<QRect> attRects;
@@ -156,7 +163,7 @@ private:
         QPixmap contactAvatarPixmap;
     };
     struct Hit {
-        enum Kind { None, Bubble, Text, Link, Quote, Attachment, PollOption, ContactCard } kind = None;
+        enum Kind { None, Bubble, Text, Link, Quote, Attachment, PollOption, ContactCard, Avatar } kind = None;
         int msg = -1;
         int index = -1;   // attachment index
         int textPos = -1; // cursor position in the message text
@@ -204,6 +211,11 @@ private:
     Hit hitTest(const QPoint &vp) const;
     void paintItem(QPainter &p, int i);
     QString nameOf(const QString &key) const;
+    // Avatars next to the messages of other members in group chats.
+    bool avatarGutter() const;               // group chat with avatars switched on
+    bool groupedWithPrev(int i) const;       // message i continues the run of message i - 1
+    bool showsAvatar(int i) const;           // last message of a run of one member
+    void paintAvatar(QPainter &p, int i);
     void clearSelection();
     void selectWordAt(int msg, int textPos); // double click: select the word under the cursor
     void updateCursorShape(const QPoint &vp);
@@ -234,6 +246,7 @@ private:
     mutable size_t m_measureFontHash = 0;
     mutable int m_measureDpi = 0;
     std::function<QString(const QString &)> m_nameOf;
+    std::function<QPixmap(const QString &, const QString &)> m_avatarOf;
     QString m_self;
     bool m_group = false;
     bool m_showReadReceipts = true;

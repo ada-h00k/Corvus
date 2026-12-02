@@ -116,6 +116,8 @@ set(APP_SOURCES
     src/GroupInfo.cpp
     src/GroupDialog.h
     src/GroupDialog.cpp
+    src/GroupMemberDialog.h
+    src/GroupMemberDialog.cpp
     src/GroupInvitesDialog.h
     src/GroupInvitesDialog.cpp
     src/MessageRequestsDialog.h

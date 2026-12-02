@@ -50,6 +50,8 @@ constexpr int kMargin = 12; // distance of bubbles to the view edge
 constexpr int kPadX = 12;
 constexpr int kPadY = 8;
 constexpr int kGap = 4;
+constexpr int kAvatarSize = 36; // member avatar next to the bubbles of a group chat (Signal Desktop: 28-36 px)
+constexpr int kAvatarGap = 8;   // between avatar and bubble
 constexpr int kMaxImage = 300;
 constexpr int kMaxCachedConversations = 3;
 constexpr int kMaxCachedConversationItems = 2500;
@@ -692,6 +694,13 @@ void ChatView::updateToLatestButton()
     if (show) m_toLatest->raise();
 }
 
+void ChatView::setAvatarResolver(std::function<QPixmap(const QString &, const QString &)> fn)
+{
+    m_avatarOf = std::move(fn);
+    invalidateAllCachedConversations();
+    if (!m_items.isEmpty()) relayoutAll();
+}
+
 // ------------------------------------------------------------ public API
 
 void ChatView::setGroupMode(bool group)
@@ -1259,6 +1268,7 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
 
     it.y = y;
     it.dateRect = it.bubble = it.senderRect = it.quoteBox = it.quoteAuthorRect = it.quoteTextRect = QRect();
+    it.avatarRect = QRect();
     it.textRect = it.timeRect = it.statusRect = it.pillsRect = QRect();
     it.linkPreviewRect = it.linkPreviewImageRect = it.linkPreviewTitleRect =
         it.linkPreviewDescriptionRect = it.linkPreviewHostRect = QRect();
@@ -1281,13 +1291,13 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
         it.dateRect = QRect(0, cy + 8, W, fms.height() + 6);
         cy += 8 + fms.height() + 6 + 6;
     }
-    const bool grouped = i > 0 && !newDay && m_msgs[i - 1].outgoing == m.outgoing &&
-                         (m.outgoing || m_msgs[i - 1].sender == m.sender) &&
-                         qAbs(m_msgs[i - 1].time.secsTo(m.time)) < 180;
+    const bool grouped = groupedWithPrev(i);
     it.showSender = m_group && !m.outgoing && !grouped && !it.sender.isEmpty();
     cy += (i == 0 || newDay) ? 4 : (grouped ? 2 : 10);
 
-    const int maxBubble = qMax(160, qMin(int(W * 0.75), 560));
+    // Group chats: incoming bubbles make room for the avatar on the left.
+    const int avatarGutter = (!m.outgoing && this->avatarGutter()) ? kAvatarSize + kAvatarGap : 0;
+    const int maxBubble = qMax(160, qMin(int((W - avatarGutter) * 0.75), 560));
     const int innerMax = maxBubble - 2 * kPadX;
 
     // ---- pass 1: sizes
@@ -1433,7 +1443,7 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
     }
 
     const int bubbleW = contentW + 2 * kPadX;
-    const int bubbleX = m.outgoing ? W - kMargin - bubbleW : kMargin;
+    const int bubbleX = m.outgoing ? W - kMargin - bubbleW : kMargin + avatarGutter;
     const int x0 = bubbleX + kPadX;
 
     // ---- pass 2: positions
@@ -1513,8 +1523,14 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
     const int pillH = fms.height() + 8;
     const int reactionRoom = m.reactions.isEmpty() ? 0 : pillH / 2 + 2;
     it.bubble = QRect(bubbleX, cy, bubbleW, yb + kPadY - cy + reactionRoom);
+    if (avatarGutter > 0) {
+        // bottom edge of the avatar = bottom edge of the bubble (the reaction pills hang below it)
+        const int bottom = it.bubble.bottom() + 1 - reactionRoom;
+        it.avatarRect = QRect(kMargin, qMax(cy, bottom - kAvatarSize), kAvatarSize, kAvatarSize);
+    }
 
     int height = it.bubble.bottom() + 1;
+    if (!it.avatarRect.isNull()) height = qMax(height, it.avatarRect.bottom() + 1); // low bubble, tall avatar
     if (!m.reactions.isEmpty()) {
         QHash<QString, int> counts;
         for (auto r = m.reactions.cbegin(); r != m.reactions.cend(); ++r) counts[r.value()]++;
@@ -1952,6 +1968,59 @@ void ChatView::paintEvent(QPaintEvent *)
     drawPinBanner(p);
 }
 
+bool ChatView::avatarGutter() const
+{
+    // Like Signal Desktop: always in group chats (the "Show avatars" switch is for the chat list only).
+    return m_group && static_cast<bool>(m_avatarOf);
+}
+
+// Same rule the layout uses to drop the sender name: same author, same day, less than 3 minutes apart.
+bool ChatView::groupedWithPrev(int i) const
+{
+    if (i <= 0 || i >= m_msgs.size()) return false;
+    const Message &m = m_msgs[i];
+    const Message &prev = m_msgs[i - 1];
+    if (prev.time.date() != m.time.date()) return false;
+    return prev.outgoing == m.outgoing && (m.outgoing || prev.sender == m.sender) &&
+           qAbs(prev.time.secsTo(m.time)) < 180;
+}
+
+// Like Signal Desktop the avatar sits at the last message of a run of one member. It is derived
+// from the neighbours on demand, so a new message just takes the avatar over without a relayout.
+bool ChatView::showsAvatar(int i) const
+{
+    if (i < 0 || i >= m_items.size() || i >= m_msgs.size()) return false;
+    const Message &m = m_msgs[i];
+    if (m.outgoing || m.authorKey.isEmpty() || m_items[i].avatarRect.isNull()) return false;
+    return i + 1 >= m_msgs.size() || !groupedWithPrev(i + 1);
+}
+
+void ChatView::paintAvatar(QPainter &p, int i)
+{
+    const Item &it = m_items[i];
+    const Message &m = m_msgs[i];
+    QPixmap pm = m_avatarOf ? m_avatarOf(m.authorKey, m.sender) : QPixmap();
+    if (!pm.isNull()) {
+        p.drawPixmap(it.avatarRect, pm);
+        return;
+    }
+    // fallback: coloured circle with the initial
+    p.save();
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor::fromHsl(int(qHash(m.authorKey) % 360), 120, 110));
+    p.drawEllipse(it.avatarRect);
+    QFont f = font();
+    f.setPixelSize(kAvatarSize * 11 / 20);
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(Qt::white);
+    QString letter = QStringLiteral("?");
+    for (const QChar ch : m.sender)
+        if (ch.isLetterOrNumber()) { letter = QString(ch).toUpper(); break; }
+    p.drawText(it.avatarRect, Qt::AlignCenter, letter);
+    p.restore();
+}
+
 void ChatView::paintItem(QPainter &p, int i)
 {
     const Item &it = m_items[i];
@@ -1967,6 +2036,8 @@ void ChatView::paintItem(QPainter &p, int i)
         p.setPen(mutedOn(m_ap.background));
         p.drawText(it.dateRect, Qt::AlignCenter, it.dateLabel);
     }
+
+    if (showsAvatar(i)) paintAvatar(p, i);
 
     // bubble
     const qreal r = qMin<qreal>(m_ap.radius, qMin(it.bubble.height(), it.bubble.width()) / 2.0);
@@ -2438,6 +2509,11 @@ ChatView::Hit ChatView::hitTest(const QPoint &vp) const
     if (i < 0) return h;
     const Item &it = m_items[i];
     const QPoint p(vp.x(), docY - it.y);
+    if (showsAvatar(i) && it.avatarRect.contains(p)) {
+        h.kind = Hit::Avatar;
+        h.msg = i;
+        return h;
+    }
     if (!(it.bubble.contains(p) || it.pillsRect.contains(p))) return h;
     h.kind = Hit::Bubble;
     h.msg = i;
@@ -2498,7 +2574,7 @@ void ChatView::updateCursorShape(const QPoint &vp)
     Qt::CursorShape shape = Qt::ArrowCursor;
     if (h.kind == Hit::Text) shape = Qt::IBeamCursor;
     else if (h.kind == Hit::Link || h.kind == Hit::Quote || h.kind == Hit::Attachment || h.kind == Hit::PollOption
-             || h.kind == Hit::ContactCard)
+             || h.kind == Hit::ContactCard || h.kind == Hit::Avatar)
         shape = Qt::PointingHandCursor;
     viewport()->setCursor(shape);
 }
@@ -2627,6 +2703,11 @@ void ChatView::mouseReleaseEvent(QMouseEvent *e)
         // like the official clients: clicking a contact card opens the chat with that contact
         emit contactCardActivated(h.msg);
         break;
+    case Hit::Avatar:
+        // like Signal Desktop: the avatar of a group member opens a small menu for that person
+        clearSelection();
+        emit avatarClicked(m_msgs[h.msg].authorKey, e->globalPosition().toPoint());
+        break;
     case Hit::Attachment:
         emit attachmentActivated(h.msg, h.index);
         break;
@@ -2694,7 +2775,8 @@ void ChatView::keyPressEvent(QKeyEvent *e)
 
 int ChatView::messageAt(const QPoint &viewportPos) const
 {
-    return hitTest(viewportPos).msg;
+    const Hit h = hitTest(viewportPos);
+    return h.kind == Hit::Avatar ? -1 : h.msg; // the avatar is not part of the message
 }
 
 void ChatView::contextMenuEvent(QContextMenuEvent *e)
@@ -2705,7 +2787,12 @@ void ChatView::contextMenuEvent(QContextMenuEvent *e)
         e->accept();
         return;
     }
-    const int idx = hitTest(e->pos()).msg;
+    const Hit hit = hitTest(e->pos());
+    if (hit.kind == Hit::Avatar) { // the avatar has its own menu (left click)
+        e->accept();
+        return;
+    }
+    const int idx = hit.msg;
     QMenu menu(this);
     const QString sel = selectedText();
     if (!sel.isEmpty())

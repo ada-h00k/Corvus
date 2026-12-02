@@ -13,6 +13,7 @@
 #include "GroupDialog.h"
 #include "GroupInfo.h"
 #include "GroupInvitesDialog.h"
+#include "GroupMemberDialog.h"
 #include "Envelope.h"
 #include "HistoryKeychain.h"
 #include "ImageViewer.h"
@@ -103,6 +104,7 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <algorithm>
+#include <numeric>
 #include <limits>
 #include <utility>
 
@@ -693,6 +695,7 @@ MainWindow::MainWindow()
     m_view = new ChatView;
     m_view->installEventFilter(this);
     m_view->setNameResolver([this](const QString &k) { return displayName(k); });
+    m_view->setAvatarResolver([this](const QString &key, const QString &name) { return memberAvatar(key, name); });
     m_appearance = Appearance::load(palette());
     m_view->setAppearance(m_appearance);
     v->addWidget(m_view, 1);
@@ -1159,6 +1162,8 @@ MainWindow::MainWindow()
     });
     connect(m_view, &ChatView::attachmentSaveRequested, this, &MainWindow::saveAttachment);
     connect(m_view, &ChatView::contactCardActivated, this, &MainWindow::openContactChat);
+    connect(m_view, &ChatView::avatarClicked, this,
+            [this](const QString &authorKey, const QPoint &) { showMemberMenu(authorKey); });
 
     // Input actions
     connect(m_input, &MessageInput::returnPressed, this, &MainWindow::sendMessage);
@@ -2020,6 +2025,9 @@ bool MainWindow::resetForFreshStart()
 
     m_convs.clear();
     m_groupMembers.clear();
+    m_groupInfos.clear();
+    m_memberAvatarKeys.clear();
+    m_placeholderAvatars.clear();
     m_knownSafety.clear();
     m_knownSafetyAccount.clear();
     m_safetyChanged.clear();
@@ -2268,6 +2276,7 @@ void MainWindow::refreshGroups(std::function<void()> done)
             Conversation &c = conv(QStringLiteral("g:") + id, title, true);
             c.title = title;
             const GroupInfo::Info groupInfo = GroupInfo::parseOne(g);
+            m_groupInfos.insert(c.key, groupInfo);
             QStringList memberKeys;
             const QString selfResolved = resolveKey(m_account);
             for (const GroupInfo::Member &member : groupInfo.members) {
@@ -2478,6 +2487,143 @@ void MainWindow::openGroupSettings(const QString &key)
     connect(dialog, &GroupDialog::groupLeft, this, [this, key] {
         const QString title = m_convs.contains(key) ? m_convs.value(key).title : tr("the group");
         refreshGroups();
+    });
+    dialog->show();
+}
+
+// ----------------------------------------------- Member menu (avatar in a group chat)
+
+// A contact has to exist as a chat before it can get a nickname, be blocked or be verified.
+void MainWindow::ensureContactConversation(const QString &key)
+{
+    if (m_convs.contains(key)) return;
+    const QString name = displayName(key);
+    conv(key, name == key ? QString() : name, false);
+    refreshList();
+}
+
+void MainWindow::editNickname(const QString &key)
+{
+    ensureContactConversation(key);
+    const QString current = m_convs.value(key).localNickname;
+    bool ok = false;
+    const QString nickname = QInputDialog::getText(this, tr("Contact nickname"), tr("Nickname:"),
+                                                   QLineEdit::Normal, current, &ok);
+    if (ok) setNickname(key, nickname.trimmed());
+}
+
+void MainWindow::updateGroupMember(const QString &groupKey, const QString &param, const QString &id,
+                                   const QString &failure)
+{
+    if (!m_cli.isRunning() || !groupKey.startsWith(QLatin1String("g:")) || id.isEmpty()) return;
+    QJsonObject params = GroupInfo::memberParams(param, {id});
+    params[QStringLiteral("groupId")] = groupKey.mid(2);
+    m_cli.call(QStringLiteral("updateGroup"), params, [this, failure](const QJsonValue &, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Group"), failure.arg(err));
+            return;
+        }
+        refreshGroups();
+    });
+}
+
+// "Add to another group …": pick one of the groups we may add people to and the person is not in yet.
+void MainWindow::addMemberToOtherGroup(const QString &groupKey, const QString &key, const QString &id)
+{
+    QStringList titles;
+    QStringList keys;
+    for (auto it = m_groupInfos.cbegin(); it != m_groupInfos.cend(); ++it) {
+        const GroupInfo::Info &info = it.value();
+        if (it.key() == groupKey || !info.isMember || info.isTerminated || !info.canAddMembers(m_account)) continue;
+        if (info.member(key) || info.member(id)) continue;
+        bool pending = false;
+        for (const GroupInfo::Member &p : info.pending)
+            if (p.is(key) || p.is(id)) pending = true;
+        if (pending) continue;
+        const auto convIt = m_convs.constFind(it.key());
+        titles.append(convIt != m_convs.constEnd() ? convIt->title : info.name);
+        keys.append(it.key());
+    }
+    if (keys.isEmpty()) return;
+    // sort by title, keep keys in step
+    QList<int> order(keys.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&titles](int a, int b) { return titles[a].localeAwareCompare(titles[b]) < 0; });
+    QStringList sortedTitles, sortedKeys;
+    for (int index : order) {
+        sortedTitles.append(titles[index]);
+        sortedKeys.append(keys[index]);
+    }
+    bool ok = false;
+    const QString chosen = QInputDialog::getItem(this, tr("Add to another group"),
+                                                 tr("Add %1 to:").arg(displayName(key)), sortedTitles, 0, false, &ok);
+    if (!ok || chosen.isEmpty()) return;
+    const int row = sortedTitles.indexOf(chosen);
+    if (row < 0) return;
+    updateGroupMember(sortedKeys[row], QStringLiteral("member"), id, tr("Could not add the member: %1"));
+}
+
+// Click on the avatar of a member in a group chat: the card of Signal Desktop with the picture,
+// the name and the actions for that person (nickname, block, safety number, other groups and,
+// for admins, admin rights and removal).
+void MainWindow::showMemberMenu(const QString &authorKey)
+{
+    const QString groupKey = m_current;
+    const auto groupIt = m_convs.constFind(groupKey);
+    if (authorKey.isEmpty() || groupIt == m_convs.constEnd() || !groupIt->isGroup) return;
+    const QString key = resolveKey(authorKey);
+    if (isNoteToSelf(key) || key.startsWith(QLatin1String("g:"))) return;
+
+    const GroupInfo::Info info = m_groupInfos.value(groupKey);
+    const GroupInfo::Member *member = info.member(authorKey);
+    if (!member) member = info.member(key);
+    // What signal-cli wants in "updateGroup": the number, or the UUID if there is no number.
+    const QString memberId = member ? member->id() : key;
+    const bool memberAdmin = member && member->admin;
+    const bool selfAdmin = !info.id.isEmpty() && info.isAdmin(m_account);
+
+    const auto convIt = m_convs.constFind(key);
+    GroupMemberDialog::Options options;
+    options.name = displayName(key);
+    options.detail = key.startsWith(QLatin1Char('+')) ? key : (member ? member->number : QString());
+    options.avatar = memberAvatar(key, options.name);
+    options.hasNickname = convIt != m_convs.constEnd() && !convIt->localNickname.isEmpty();
+    options.blocked = convIt != m_convs.constEnd() && convIt->blocked;
+    options.canSafetyNumber = m_cli.isRunning();
+    options.showAdmin = selfAdmin && member;
+    options.isAdmin = memberAdmin;
+    options.canRemove = selfAdmin && member;
+    for (auto it = m_groupInfos.cbegin(); it != m_groupInfos.cend() && !options.canAddToGroup; ++it) {
+        const GroupInfo::Info &other = it.value();
+        if (it.key() == groupKey || !other.isMember || other.isTerminated || !other.canAddMembers(m_account)) continue;
+        if (!other.member(key) && !other.member(memberId)) options.canAddToGroup = m_cli.isRunning();
+    }
+
+    auto *dialog = new GroupMemberDialog(options, this);
+    connect(dialog, &GroupMemberDialog::messageRequested, this, [this, key] { openMentionChat(key); });
+    connect(dialog, &GroupMemberDialog::nicknameRequested, this, [this, key] { editNickname(key); });
+    connect(dialog, &GroupMemberDialog::blockToggled, this, [this, key] {
+        ensureContactConversation(key);
+        if (m_convs.value(key).blocked) setBlocked(key, false);
+        else blockContact(key);
+    });
+    connect(dialog, &GroupMemberDialog::safetyNumberRequested, this, [this, key] {
+        ensureContactConversation(key);
+        showSafetyNumber(key);
+    });
+    connect(dialog, &GroupMemberDialog::addToGroupRequested, this,
+            [this, groupKey, key, memberId] { addMemberToOtherGroup(groupKey, key, memberId); });
+    connect(dialog, &GroupMemberDialog::adminToggled, this, [this, groupKey, memberId, memberAdmin] {
+        updateGroupMember(groupKey, memberAdmin ? QStringLiteral("removeAdmin") : QStringLiteral("admin"), memberId,
+                          memberAdmin ? tr("Could not remove the admin rights: %1") : tr("Could not make an admin: %1"));
+    });
+    connect(dialog, &GroupMemberDialog::removeRequested, this, [this, groupKey, key, memberId] {
+        const QString title = m_convs.contains(groupKey) ? m_convs.value(groupKey).title : tr("the group");
+        if (QMessageBox::question(this, tr("Remove from group"),
+                                  tr("Remove %1 from \"%2\"?").arg(displayName(key), title))
+            != QMessageBox::Yes)
+            return;
+        updateGroupMember(groupKey, QStringLiteral("removeMember"), memberId, tr("Could not remove the member: %1"));
     });
     dialog->show();
 }
@@ -2865,7 +3011,8 @@ void MainWindow::setNickname(const QString &key, const QString &nickname)
                     : nickname;
     persist(Records::nickname(key, nickname));
     refreshList();
-    if (m_current == key) showConversation(true);
+    // The name is also shown above the messages of that person in group chats.
+    if (m_current == key || m_convs.value(m_current).isGroup) showConversation(true);
 }
 
 void MainWindow::changeHistoryProtection()
@@ -4262,6 +4409,38 @@ QIcon MainWindow::avatarIcon(const Conversation &c) const
     return QIcon(avatarPixmap(c));
 }
 
+// Picture of a member next to a message in a group chat. Called while painting, so it must be
+// cheap: a hash lookup, or a cached letter avatar while the picture is still being fetched.
+QPixmap MainWindow::memberAvatar(const QString &authorKey, const QString &name)
+{
+    Q_UNUSED(name) // the stored sender name can be outdated; displayName() knows nicknames
+    const QString key = resolveKey(authorKey);
+    const auto it = m_avatars.constFind(key);
+    if (it != m_avatars.constEnd()) return *it;
+    if (!m_memberAvatarKeys.contains(key)) {
+        // first sight of this person: ask for the picture, but not from inside a paint event
+        m_memberAvatarKeys.insert(key);
+        QTimer::singleShot(0, this, [this] { fetchMissingAvatars(); });
+    }
+    const QString title = displayName(key);
+    const QString cacheKey = key + QLatin1Char('\n') + title;
+    QPixmap pm = m_placeholderAvatars.value(cacheKey);
+    if (pm.isNull()) {
+        if (m_placeholderAvatars.size() > 512) m_placeholderAvatars.clear();
+        pm = placeholderAvatar(key, title);
+        m_placeholderAvatars.insert(cacheKey, pm);
+    }
+    return pm;
+}
+
+void MainWindow::requestMemberAvatar(const QString &authorKey)
+{
+    const QString key = resolveKey(authorKey);
+    if (key.isEmpty() || isNoteToSelf(key) || key.startsWith(QLatin1String("g:"))) return;
+    m_memberAvatarKeys.insert(key);
+    fetchMissingAvatars();
+}
+
 // Avatars are needed for the contact list and for notifications (unless those hide the sender).
 bool MainWindow::avatarsWanted() const
 {
@@ -4285,10 +4464,15 @@ void MainWindow::applyAvatarToList(const QString &key)
 void MainWindow::fetchMissingAvatars()
 {
     // Only while connected (otherwise the request would just fail and never be retried).
-    if (!avatarsWanted() || !m_cli.isRunning()) return;
+    // Group members' pictures are needed for the chat view even if the chat list shows no avatars.
+    if (!m_cli.isRunning()) return;
+    const bool listWanted = avatarsWanted();
+    if (!listWanted && m_memberAvatarKeys.isEmpty()) return;
     constexpr int kMaxParallel = 4;
-    const QStringList keys = m_convs.keys();
-    for (const QString &key : keys) {
+    QStringList keys = listWanted ? m_convs.keys() : QStringList();
+    for (const QString &memberKey : std::as_const(m_memberAvatarKeys)) // people shown in group chats
+        if (!keys.contains(memberKey)) keys.append(memberKey);
+    for (const QString &key : std::as_const(keys)) {
         if (m_avatarInFlight >= kMaxParallel) return; // continues when a request finishes
         if (isNoteToSelf(key)) continue; // Note to Self keeps its drawn glyph, nothing to fetch
         if (m_avatarTried.contains(key) || m_avatarBusy.contains(key)) continue;
@@ -4308,7 +4492,9 @@ void MainWindow::refreshAvatar(const QString &key)
 void MainWindow::fetchAvatar(const QString &key)
 {
     const auto cit = m_convs.constFind(key);
-    if (cit == m_convs.constEnd()) return;
+    const bool memberOnly = cit == m_convs.constEnd();
+    if (memberOnly && !m_memberAvatarKeys.contains(key)) return;
+    const bool isGroup = !memberOnly && cit->isGroup;
     m_avatarTried.insert(key);
     m_avatarBusy.insert(key);
     m_avatarFetchedMs.insert(key, QDateTime::currentMSecsSinceEpoch());
@@ -4328,12 +4514,14 @@ void MainWindow::fetchAvatar(const QString &key)
                 m_avatarDigest.insert(key, digest);
                 m_avatars.insert(key, roundAvatar(img));
                 applyAvatarToList(key);
+                m_view->viewport()->update(); // member avatars in the open group chat
             }
         } else if (m_avatars.contains(key)) {
             // The contact removed the picture: back to the letter placeholder.
             m_avatars.remove(key);
             m_avatarDigest.remove(key);
             applyAvatarToList(key);
+            m_view->viewport()->update();
         }
         fetchMissingAvatars();
     };
@@ -4341,7 +4529,7 @@ void MainWindow::fetchAvatar(const QString &key)
         return QByteArray::fromBase64(res.toObject().value(QStringLiteral("data")).toString().toLatin1());
     };
 
-    if (cit->isGroup) {
+    if (isGroup) {
         m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("groupId"), key.mid(2)}},
                    [done, dataOf](const QJsonValue &res, const QString &err) { done(err.isEmpty() ? dataOf(res) : QByteArray()); });
         return;
@@ -5639,6 +5827,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
     if (!pe.outgoing) {
         alertIncoming(key, m);
         if (!group) refreshAvatar(key); // the contact may have changed the picture
+        else requestMemberAvatar(m.authorKey);
     }
     if (!m.viewOnce) fetchThumbnails(key, m.ts(), m.authorKey);
 }

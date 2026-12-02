@@ -214,6 +214,15 @@ private:
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
     QString memberName(const QString &id) const;
     void updateGroupActions();
+    // Avatars next to the messages of other members in a group chat, and the menu behind them.
+    QPixmap memberAvatar(const QString &authorKey, const QString &name);
+    void requestMemberAvatar(const QString &key);
+    void showMemberMenu(const QString &authorKey);
+    void ensureContactConversation(const QString &key);
+    void editNickname(const QString &key);
+    void addMemberToOtherGroup(const QString &groupKey, const QString &key, const QString &id);
+    // One "updateGroup" call that changes a single member (member / admin / removeAdmin / removeMember).
+    void updateGroupMember(const QString &groupKey, const QString &param, const QString &id, const QString &failure);
 
     // --- Voice messages (mic button next to the attach button)
     void startVoiceRecording();
@@ -427,6 +436,7 @@ private:
 
     QHash<QString, Conversation> m_convs;
     QHash<QString, QStringList> m_groupMembers; // group conversation -> current member identities
+    QHash<QString, GroupInfo::Info> m_groupInfos; // group conversation -> last listGroups data (admins, permissions)
     QHash<QString, QString> m_knownSafety;         // recipient -> safety number (digits) last seen / accepted
     QString m_knownSafetyAccount;                  // account m_knownSafety was loaded for
     QHash<QString, SafetyChange> m_safetyChanged;  // conversation key -> unacknowledged change
@@ -561,6 +571,8 @@ private:
     QSet<QString> m_gifPending;
     QSet<QString> m_viewOnceOpening;
     QHash<QString, QPixmap> m_avatars;   // conversation key -> circular avatar (64 px)
+    QSet<QString> m_memberAvatarKeys;    // group members whose picture is wanted (they may have no chat)
+    QHash<QString, QPixmap> m_placeholderAvatars; // "key\nname" -> letter avatar, painted often
     QSet<QString> m_avatarTried;         // already requested since the last (re)connect
     int m_avatarInFlight = 0;
     QSet<QString> m_avatarBusy;                 // requests currently running (per conversation)
