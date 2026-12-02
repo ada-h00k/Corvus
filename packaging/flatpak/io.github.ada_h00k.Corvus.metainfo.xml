@@ -57,10 +57,10 @@
   </content_rating>
 
   <releases>
-    <release version="1.8.6" date="2026-11-15">
+    <release version="1.8.7" date="2026-11-15">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v1.8.6</url>
       <description>
-        <p>Release 1.8.6.</p>
+        <p>Release 1.8.7.</p>
       </description>
     </release>
   </releases>
