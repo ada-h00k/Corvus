@@ -315,11 +315,14 @@ jobs:
 
           # Pin the deployment tools by digest. The Qt plugin collects Qt
           # libraries, multimedia/image/platform plugins and their dependencies.
+          # linuxdeploy is pinned to an immutable release tag, not to
+          # "continuous": that asset is replaced on every upstream update,
+          # which invalidates the digest and broke the v1.8.7 build.
           curl --fail --location --retry 3 \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
             -o "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage"
           printf '%s  %s\n' \
-            df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5 \
+            c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d \
             "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" | sha256sum --check
 
           curl --fail --location --retry 3 \
