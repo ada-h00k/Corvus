@@ -50,15 +50,19 @@ sha256sums=('SKIP')
 prepare() {
   cd "$pkgname-$pkgver"
   export CARGO_HOME="$srcdir/cargo-home"
-  cargo fetch --locked \
-    --target "$(rustc -vV | sed -n 's/^host: //p')" \
+  local host
+  host="$(rustc -vV | sed -n 's/^host: //p')"
+  cargo fetch --locked --target "$host" \
     --manifest-path history-store/Cargo.toml
+  # The application core behind CXX-Qt is a second Rust crate.
+  cargo fetch --locked --target "$host" \
+    --manifest-path crates/corvus-core/Cargo.toml
 }
 
 build() {
   cd "$pkgname-$pkgver"
-  # CMake invokes cargo for the Rust history store; keep it offline so it
-  # only uses the crates fetched in prepare().
+  # CMake invokes cargo for the Rust crates; keep it offline so it only uses
+  # the crates fetched in prepare().
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_NET_OFFLINE=true
 

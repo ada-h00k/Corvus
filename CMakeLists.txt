@@ -56,6 +56,67 @@ set_target_properties(history_store PROPERTIES
 )
 add_dependencies(history_store history_store_cargo)
 
+# ---- Rust: application core behind CXX-Qt --------------------------------
+# Non-visual logic lives in Rust; CXX-Qt (KDAB) generates the QObject glue and
+# the C++ headers that the Qt Widgets front end includes. The crate is built
+# while configuring as well, because its generated headers have to exist before
+# any target that includes them is configured.
+set(CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/crates/corvus-core)
+set(CORE_TARGET_DIR ${CMAKE_BINARY_DIR}/cargo-core)
+set(CORE_LIB ${CORE_TARGET_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}corvus_core${CMAKE_STATIC_LIBRARY_SUFFIX})
+
+# Build the core with the same Qt CMake found, instead of whatever qmake the
+# Rust build would otherwise pick up from PATH.
+set(CORE_CARGO_ENV CARGO_TARGET_DIR=${CORE_TARGET_DIR})
+if(TARGET Qt6::qmake)
+    get_target_property(CORVUS_QMAKE Qt6::qmake IMPORTED_LOCATION)
+    if(CORVUS_QMAKE)
+        list(APPEND CORE_CARGO_ENV QMAKE=${CORVUS_QMAKE})
+    endif()
+endif()
+
+function(corvus_core_cargo_build)
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E env ${CORE_CARGO_ENV}
+                ${CARGO} build --release --locked --manifest-path ${CORE_DIR}/Cargo.toml
+        RESULT_VARIABLE core_result
+    )
+    if(NOT core_result EQUAL 0)
+        message(FATAL_ERROR "Building the Rust application core (crates/corvus-core) failed")
+    endif()
+endfunction()
+
+corvus_core_cargo_build()
+
+# CXX-Qt writes the bridge headers into cargo's build directory, whose name
+# contains a per-crate hash; collect the include roots once the crate has been
+# built above.
+file(GLOB CORE_INCLUDE_DIRS
+    "${CORE_TARGET_DIR}/release/build/*/*/out/cxxqtbuild/include"
+)
+if(NOT CORE_INCLUDE_DIRS)
+    message(FATAL_ERROR "CXX-Qt did not generate headers for the Rust application core")
+endif()
+
+add_custom_target(corvus_core_cargo
+    COMMAND ${CMAKE_COMMAND} -E env ${CORE_CARGO_ENV}
+            ${CARGO} build --release --locked --manifest-path ${CORE_DIR}/Cargo.toml
+    BYPRODUCTS ${CORE_LIB}
+    COMMENT "Building Rust application core"
+    USES_TERMINAL
+)
+
+add_library(corvus_core STATIC IMPORTED GLOBAL)
+set_target_properties(corvus_core PROPERTIES
+    IMPORTED_LOCATION ${CORE_LIB}
+    INTERFACE_INCLUDE_DIRECTORIES "${CORE_INCLUDE_DIRS}"
+)
+add_dependencies(corvus_core corvus_core_cargo)
+# The CXX-Qt bindings inside the archive call into QtGui (QRegion and friends).
+# A static archive needs that library after it on the link line, not only ahead
+# of it through app_core's own Qt dependencies.
+target_link_libraries(corvus_core INTERFACE Qt6::Gui)
+
 # ---- Qt GUI ---------------------------------------------------------------
 set(APP_SOURCES
     resources/sounds.qrc
@@ -64,6 +125,7 @@ set(APP_SOURCES
     src/ApngMovie.h
     src/ApngMovie.cpp
     src/Model.h
+    src/Model.cpp
     src/NotificationSettings.h
     src/NotificationSettings.cpp
     src/SoundPlayer.h
@@ -88,6 +150,8 @@ set(APP_SOURCES
     src/Attachments.cpp
     src/Records.h
     src/Records.cpp
+    src/Conversations.h
+    src/Conversations.cpp
     src/Envelope.h
     src/Envelope.cpp
     src/EmojiPicker.h
@@ -152,6 +216,7 @@ target_link_libraries(app_core PUBLIC
     Qt6::Svg
     Qt6Keychain::Qt6Keychain
     history_store
+    corvus_core
     Threads::Threads
     ${CMAKE_DL_LIBS}
 )

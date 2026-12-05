@@ -9,12 +9,26 @@
 #include <QFileInfo>
 #include <QTimer>
 #include <memory>
-#include <QJsonArray>
 #include <QJsonDocument>
-#include <QRegularExpression>
 #include <QStandardPaths>
 
-SignalCli::SignalCli(QObject *parent) : QObject(parent) {}
+#include "corvus_core.h"
+
+namespace {
+
+// One core object for the whole process: the backend text helpers hold no state,
+// and creating the object on first use keeps it on the thread that needs it (the
+// GUI thread). It is intentionally never deleted, like the application's other
+// singletons.
+corvus::core::SignalCliCore *core()
+{
+    static auto *instance = new corvus::core::SignalCliCore;
+    return instance;
+}
+
+} // namespace
+
+SignalCli::SignalCli(QObject *parent) : QObject(parent), m_stream(new corvus::core::SignalStream(this)) {}
 
 SignalCli::~SignalCli()
 {
@@ -73,13 +87,9 @@ QString SignalCli::Result::describe() const
     return text;
 }
 
-QString SignalCli::maskNumbers(const QString &text)
-{
-    static const QRegularExpression re(QStringLiteral(R"(\+?(\d{2})\d{5,}(\d{2}))"));
-    QString t = text;
-    t.replace(re, QStringLiteral("+\\1…\\2"));
-    return t;
-}
+QString SignalCli::maskNumbers(const QString &text) { return core()->mask_numbers(text); }
+
+int SignalCli::pendingBacklog() const { return m_stream ? int(m_stream->backlog_len()) : 0; }
 
 QProcessEnvironment SignalCli::childEnvironment(const QProcessEnvironment &base)
 {
@@ -233,24 +243,7 @@ void SignalCli::queryVersion(std::function<void(const Result &, const QString &)
     });
 }
 
-QStringList SignalCli::parseAccounts(const QString &out)
-{
-    QStringList result;
-    auto add = [&result](const QString &n) {
-        if (!n.isEmpty() && !result.contains(n)) result << n;
-    };
-    const QJsonDocument doc = QJsonDocument::fromJson(out.toUtf8());
-    if (doc.isArray()) {
-        for (const QJsonValue &v : doc.array())
-            add(v.isString() ? v.toString() : v.toObject().value(QStringLiteral("number")).toString());
-        return result;
-    }
-    // Fallback: plain text ("Number: +49…") or JSON preceded by warnings
-    static const QRegularExpression re(QStringLiteral(R"((\+\d{5,}))"));
-    auto it = re.globalMatch(out);
-    while (it.hasNext()) add(it.next().captured(1));
-    return result;
-}
+QStringList SignalCli::parseAccounts(const QString &out) { return core()->parse_accounts(out); }
 
 void SignalCli::queryAccounts(std::function<void(const Result &, const QStringList &)> cb)
 {
@@ -264,10 +257,8 @@ void SignalCli::start(const QString &account)
     QProcess *p = new QProcess(this);
     p->setProcessEnvironment(backendEnvironment());
     m_proc = p;
-    m_buf.clear();
-    m_searchFrom = 0;
+    m_stream->reset(); // answers of the old process; queued messages stay (see processBacklog)
     m_drainQueued = false;
-    m_foreground.clear(); // answers of the old process; queued messages stay (see processBacklog)
     ++m_gen;
     m_lastErrLine.clear();
 
@@ -308,10 +299,8 @@ void SignalCli::stop()
     if (!m_proc) return;
     QProcess *p = m_proc;
     m_proc = nullptr;
-    m_buf.clear();
-    m_searchFrom = 0;
+    m_stream->reset();
     m_drainQueued = false;
-    m_foreground.clear();
     ++m_gen;
     p->disconnect(this);
     p->closeWriteChannel();
@@ -331,28 +320,29 @@ void SignalCli::call(const QString &method, const QJsonObject &params, Callback 
         return;
     }
     const int id = m_nextId++;
-    QJsonObject req{
-        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-        {QStringLiteral("method"), method},
-        {QStringLiteral("id"), id},
-    };
-    if (!params.isEmpty()) req[QStringLiteral("params")] = params;
     if (cb) m_pending.insert(id, std::move(cb));
-    m_proc->write(QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n');
+    // The request line is framed by the Rust core (JSON-RPC envelope, id, params).
+    const QByteArray paramsJson = params.isEmpty() ? QByteArray()
+                                                   : QJsonDocument(params).toJson(QJsonDocument::Compact);
+    m_proc->write(core()->frame_request(method, paramsJson, id) + '\n');
 }
 
 void SignalCli::onStdout()
 {
     if (!m_proc) return;
-    m_buf += m_proc->readAllStandardOutput();
+    // Splitting the chunk into lines, trimming them and putting each one into the foreground
+    // queue or the backlog happens in the Rust core, before any callback runs, so that nothing
+    // a callback does (stop(), start()) can lose a message that was already read.
+    m_stream->push(m_proc->readAllStandardOutput());
+    scheduleBacklog();
     if (!m_drainQueued && !m_draining) drain();
 }
 
 void SignalCli::drain()
 {
-    // Budget per slice. Everything a line triggers (parsing, history, list, notifications)
-    // runs on the GUI thread, so the loop must hand control back regularly.
-    constexpr qint64 kSliceMs = 12;
+    // Everything a line triggers (parsing, history, list, notifications) runs on the GUI
+    // thread, so the loop must hand control back regularly. The length of a slice is the
+    // core's decision (m_stream); this loop only yields when it is used up.
     if (m_draining) return; // a nested event loop (a dialog opened by a callback): the outer loop sees new data
     m_draining = true;
     struct Reset {
@@ -362,35 +352,15 @@ void SignalCli::drain()
     m_drainQueued = false;
     const quint64 gen = m_gen;
 
-    // Pass 1, cheap (no JSON parsing): split off the complete lines. Incoming messages go into
-    // the backlog queue right here, before any callback runs, so that nothing a callback does
-    // (stop(), start()) can lose a message that was already read from the backend.
-    qsizetype pos = 0;
-    while (true) {
-        // No '\n' exists before m_searchFrom: a long line that arrives in many chunks
-        // (a base64 attachment) is not scanned from its start again for every chunk.
-        const qsizetype nl = m_buf.indexOf('\n', std::max(pos, m_searchFrom));
-        if (nl < 0) break;
-        const QByteArray line = m_buf.mid(pos, nl - pos).trimmed();
-        pos = nl + 1;
-        if (line.isEmpty()) continue;
-        if (isReceiveLine(line)) m_backlog.append(line);
-        else m_foreground.append(line);
-    }
-    m_buf.remove(0, pos); // one removal per pass instead of one per line
-    m_searchFrom = m_buf.size(); // the rest is one incomplete line
-    scheduleBacklog();
-
-    // Pass 2: answers, typing events, download notices: at once, in slices.
-    QElapsedTimer slice;
-    slice.start();
-    while (!m_foreground.isEmpty()) {
-        const QByteArray line = m_foreground.takeFirst();
+    // Answers, typing events, download notices: at once, in slices.
+    m_stream->begin_drain_slice();
+    while (!m_stream->foreground_empty()) {
+        const QByteArray line = m_stream->take_foreground();
         handleLine(line);
         // A callback may have stopped or restarted the backend: what is left belongs to the old
         // process (answers to calls that were failed already). Queued messages are kept.
         if (gen != m_gen) return;
-        if (slice.elapsed() >= kSliceMs && !m_foreground.isEmpty()) {
+        if (m_stream->drain_slice_spent() && !m_stream->foreground_empty()) {
             m_drainQueued = true;
             QTimer::singleShot(0, this, [this, gen] {
                 if (gen == m_gen) drain();
@@ -400,18 +370,10 @@ void SignalCli::drain()
     }
 }
 
-bool SignalCli::isReceiveLine(const QByteArray &line)
-{
-    // {"jsonrpc":"2.0","method":"receive","params":{...}}: recognised from the start of the line
-    // without parsing it (a parse is the expensive part). receiveTyping does not match.
-    const QByteArray head = line.left(200);
-    return head.contains("\"method\"") && head.contains("\"receive\"");
-}
-
 void SignalCli::scheduleBacklog()
 {
-    if (m_backlog.isEmpty()) return;
-    emit backlogChanged(int(m_backlog.size()));
+    if (m_stream->backlog_empty()) return;
+    emit backlogChanged(pendingBacklog());
     if (m_backlogQueued || m_backlogRunning) return;
     m_backlogQueued = true;
     QTimer::singleShot(0, this, &SignalCli::processBacklog);
@@ -420,9 +382,8 @@ void SignalCli::scheduleBacklog()
 void SignalCli::processBacklog()
 {
     // The share of the GUI thread the backlog may take: a slice of work, then a pause in which
-    // painting, typing, opening chats and the answers handled in drain() come first.
-    constexpr qint64 kBacklogSliceMs = 10;
-    constexpr int kBacklogPauseMs = 6;
+    // painting, typing, opening chats and the answers handled in drain() come first. Both the
+    // slice and the pause are the core's policy; this loop drives them.
     m_backlogQueued = false;
     if (m_backlogRunning) return;
     m_backlogRunning = true;
@@ -430,20 +391,19 @@ void SignalCli::processBacklog()
         bool &flag;
         ~Reset() { flag = false; }
     } reset{m_backlogRunning};
-    QElapsedTimer slice;
-    slice.start();
 
     // The queue is independent of the backend process: a stop() or start() in a callback does
     // not drop it. Messages that were read from the backend are always worked off.
-    while (!m_backlog.isEmpty()) {
-        const QByteArray line = m_backlog.takeFirst();
+    m_stream->begin_backlog_slice();
+    while (!m_stream->backlog_empty()) {
+        const QByteArray line = m_stream->take_backlog();
         handleLine(line);
-        if (slice.elapsed() >= kBacklogSliceMs) break;
+        if (m_stream->backlog_slice_spent()) break;
     }
-    emit backlogChanged(int(m_backlog.size()));
-    if (m_backlog.isEmpty() || m_backlogQueued) return;
+    emit backlogChanged(pendingBacklog());
+    if (m_stream->backlog_empty() || m_backlogQueued) return;
     m_backlogQueued = true;
-    QTimer::singleShot(kBacklogPauseMs, this, &SignalCli::processBacklog);
+    QTimer::singleShot(m_stream->backlog_pause_ms(), this, &SignalCli::processBacklog);
 }
 
 void SignalCli::flushBacklog()
@@ -456,8 +416,8 @@ void SignalCli::flushBacklog()
         bool &flag;
         ~Reset() { flag = false; }
     } reset{m_backlogRunning};
-    while (!m_backlog.isEmpty()) {
-        const QByteArray line = m_backlog.takeFirst();
+    while (!m_stream->backlog_empty()) {
+        const QByteArray line = m_stream->take_backlog();
         handleLine(line);
     }
     emit backlogChanged(0);
@@ -465,171 +425,48 @@ void SignalCli::flushBacklog()
 
 QJsonObject SignalCli::envelopeFromNotification(const QJsonObject &notification)
 {
-    const QString method = notification.value(QStringLiteral("method")).toString();
-    const QJsonObject params = notification.value(QStringLiteral("params")).toObject();
-    const QJsonObject result = params.value(QStringLiteral("result")).toObject();
-    const QJsonObject payload = params.value(QStringLiteral("payload")).toObject();
+    // The shape handling moved to the Rust core (crates/corvus-core). It works on JSON
+    // text, because QJsonValue has no mapping across the CXX-Qt bridge; everything this
+    // function used to do — envelopes under params/result/payload, a typingMessage next
+    // to the envelope or renamed to typing, sender metadata supplied beside the
+    // envelope — happens there now.
+    return envelopeFromLine(QJsonDocument(notification).toJson(QJsonDocument::Compact));
+}
 
-    // signal-cli's documented JSON-RPC event is params.envelope. Depending on the
-    // receive mode or a wrapper, the same envelope can be nested under result/payload,
-    // or the parameters can themselves be the envelope. Accept all of these shapes.
-    QJsonObject envelope = params.value(QStringLiteral("envelope")).toObject();
-    if (envelope.isEmpty()) envelope = result.value(QStringLiteral("envelope")).toObject();
-    if (envelope.isEmpty()) envelope = payload.value(QStringLiteral("envelope")).toObject();
-
-    const auto looksLikeEnvelope = [](const QJsonObject &o) {
-        return o.contains(QStringLiteral("source")) || o.contains(QStringLiteral("sourceNumber")) ||
-               o.contains(QStringLiteral("sourceUuid")) || o.contains(QStringLiteral("typingMessage")) ||
-               o.contains(QStringLiteral("typing")) || o.contains(QStringLiteral("action")) ||
-               o.contains(QStringLiteral("type")) || o.contains(QStringLiteral("receiptMessage")) ||
-               o.contains(QStringLiteral("dataMessage")) || o.contains(QStringLiteral("syncMessage"));
-    };
-    if (envelope.isEmpty() && looksLikeEnvelope(result)) envelope = result;
-    if (envelope.isEmpty() && looksLikeEnvelope(payload)) envelope = payload;
-    if (envelope.isEmpty() && looksLikeEnvelope(params)) envelope = params;
-
-    // Regular incoming events should pass through unchanged except for missing sender
-    // metadata supplied alongside the envelope by some wrappers.
-    if (method == QLatin1String("receive")) {
-        if (envelope.isEmpty()) return {};
-
-        // signal-cli's standard form is params.envelope.typingMessage. Some wrappers
-        // place it alongside envelope, or rename it to `typing`; normalize both forms.
-        QJsonObject typing = envelope.value(QStringLiteral("typingMessage")).toObject();
-        if (typing.isEmpty()) typing = envelope.value(QStringLiteral("typing")).toObject();
-        if (typing.isEmpty()) typing = params.value(QStringLiteral("typingMessage")).toObject();
-        if (typing.isEmpty()) typing = result.value(QStringLiteral("typingMessage")).toObject();
-        if (typing.isEmpty()) typing = payload.value(QStringLiteral("typingMessage")).toObject();
-        if (typing.isEmpty()) typing = params.value(QStringLiteral("typing")).toObject();
-        if (typing.isEmpty()) typing = result.value(QStringLiteral("typing")).toObject();
-        if (typing.isEmpty()) typing = payload.value(QStringLiteral("typing")).toObject();
-        if (typing.isEmpty() && (params.contains(QStringLiteral("action")) || params.contains(QStringLiteral("type"))))
-            typing = params;
-        if (!typing.isEmpty()) {
-            if (!typing.contains(QStringLiteral("action")) && typing.contains(QStringLiteral("type")))
-                typing.insert(QStringLiteral("action"), typing.value(QStringLiteral("type")));
-            if (!typing.contains(QStringLiteral("groupId"))) {
-                for (const QJsonObject &container : {envelope, params, result, payload}) {
-                    const QJsonValue group = container.value(QStringLiteral("groupId"));
-                    if (!group.isUndefined() && !group.isNull() && !group.toString().isEmpty()) {
-                        typing.insert(QStringLiteral("groupId"), group);
-                        break;
-                    }
-                }
-            }
-            envelope.remove(QStringLiteral("typing"));
-            envelope.insert(QStringLiteral("typingMessage"), typing);
-        }
-
-        const QStringList metadataKeys = {
-            QStringLiteral("source"), QStringLiteral("sourceNumber"), QStringLiteral("sourceUuid"),
-            QStringLiteral("sourceName"), QStringLiteral("timestamp"), QStringLiteral("groupId")
-        };
-        const QList<QJsonObject> containers = {params, result, payload, notification};
-        for (const QString &key : metadataKeys) {
-            if (envelope.value(key).isUndefined() || envelope.value(key).isNull() ||
-                (envelope.value(key).isString() && envelope.value(key).toString().isEmpty())) {
-                for (const QJsonObject &container : containers) {
-                    const QJsonValue value = container.value(key);
-                    if (!value.isUndefined() && !value.isNull() &&
-                        !(value.isString() && value.toString().isEmpty())) {
-                        envelope.insert(key, value);
-                        break;
-                    }
-                }
-            }
-        }
-        return envelope;
-    }
-
-    if (method != QLatin1String("receiveTyping")) return {};
-
-    // Some adapters expose typing as a separate notification. They variously use
-    // typingMessage, typing, or put action/type directly in params.
-    QJsonObject typing = envelope.value(QStringLiteral("typingMessage")).toObject();
-    if (typing.isEmpty()) typing = params.value(QStringLiteral("typingMessage")).toObject();
-    if (typing.isEmpty()) typing = result.value(QStringLiteral("typingMessage")).toObject();
-    if (typing.isEmpty()) typing = payload.value(QStringLiteral("typingMessage")).toObject();
-    if (typing.isEmpty()) typing = envelope.value(QStringLiteral("typing")).toObject();
-    if (typing.isEmpty()) typing = params.value(QStringLiteral("typing")).toObject();
-    if (typing.isEmpty()) typing = result.value(QStringLiteral("typing")).toObject();
-    if (typing.isEmpty()) typing = payload.value(QStringLiteral("typing")).toObject();
-    if (typing.isEmpty() && (params.contains(QStringLiteral("action")) || params.contains(QStringLiteral("type"))))
-        typing = params;
-    if (typing.isEmpty() && (result.contains(QStringLiteral("action")) || result.contains(QStringLiteral("type"))))
-        typing = result;
-    if (typing.isEmpty()) return {};
-
-    // Start with envelope metadata if present, otherwise take the first event-like
-    // parameter object. Then fill the source fields from sibling JSON-RPC properties.
-    if (envelope.isEmpty()) envelope = params;
-    static const QStringList metadataKeys = {
-        QStringLiteral("source"), QStringLiteral("sourceNumber"), QStringLiteral("sourceUuid"),
-        QStringLiteral("sourceName"), QStringLiteral("timestamp")
-    };
-    const QList<QJsonObject> containers = {params, result, payload, notification};
-    for (const QString &key : metadataKeys) {
-        if (envelope.value(key).isUndefined() || envelope.value(key).isNull() ||
-            (envelope.value(key).isString() && envelope.value(key).toString().isEmpty())) {
-            for (const QJsonObject &container : containers) {
-                const QJsonValue value = container.value(key);
-                if (!value.isUndefined() && !value.isNull() &&
-                    !(value.isString() && value.toString().isEmpty())) {
-                    envelope.insert(key, value);
-                    break;
-                }
-            }
-        }
-    }
-    if (!typing.contains(QStringLiteral("groupId"))) {
-        for (const QJsonObject &container : {envelope, params, result, payload}) {
-            const QJsonValue group = container.value(QStringLiteral("groupId"));
-            if (!group.isUndefined() && !group.isNull() && !group.toString().isEmpty()) {
-                typing.insert(QStringLiteral("groupId"), group);
-                break;
-            }
-        }
-    }
-    envelope.insert(QStringLiteral("typingMessage"), typing);
-    return envelope;
+QJsonObject SignalCli::envelopeFromLine(const QByteArray &line)
+{
+    const QByteArray normalized = core()->normalize_notification(line);
+    if (normalized.isEmpty()) return {};
+    return QJsonDocument::fromJson(normalized).object();
 }
 
 void SignalCli::handleLine(const QByteArray &line)
 {
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+    // Which line is an answer, a notification or a log line is decided by the Rust
+    // core (crates/corvus-core/src/domain/signal_cli.rs); this side only acts on it.
+    const QJsonObject kind = QJsonDocument::fromJson(core()->classify_line(line)).object();
+    const QString type = kind.value(QStringLiteral("kind")).toString();
+    if (type == QLatin1String("log")) {
         emit logLine(QString::fromUtf8(line));
         return;
     }
-    const QJsonObject o = doc.object();
-    const QJsonValue idv = o.value(QStringLiteral("id"));
-
-    // Response to a call
-    if (idv.isDouble() && !o.contains(QStringLiteral("method"))) {
-        const int id = idv.toInt();
-        Callback cb = m_pending.take(id);
+    if (type == QLatin1String("response")) {
+        Callback cb = m_pending.take(kind.value(QStringLiteral("id")).toInt());
         if (!cb) return;
-        if (o.contains(QStringLiteral("error"))) {
-            cb({}, o.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString(
-                       QStringLiteral("Unknown error")));
-        } else {
-            cb(o.value(QStringLiteral("result")), {});
-        }
+        const QString error = kind.value(QStringLiteral("error")).toString();
+        if (!error.isEmpty())
+            cb({}, error);
+        else
+            cb(kind.value(QStringLiteral("result")), {});
         return;
     }
-
-    // Incoming message and typing notifications. Normalize wrapper-specific typing
-    // events before forwarding so the rest of the app has one parsing path.
-    const QString method = o.value(QStringLiteral("method")).toString();
-    if (method == QLatin1String("receive") || method == QLatin1String("receiveTyping")) {
-        const QJsonObject env = envelopeFromNotification(o);
-        if (env.isEmpty()) return;
-        emit envelopeReceived(env);
+    if (type == QLatin1String("envelope")) {
+        const QJsonObject env = kind.value(QStringLiteral("envelope")).toObject();
+        if (!env.isEmpty()) emit envelopeReceived(env);
+        return;
     }
-    if (method == QLatin1String("attachmentDownloaded")) {
-        emit attachmentDownloaded(o.value(QStringLiteral("params")).toObject().value(QStringLiteral("id")).toString());
-    }
+    if (type == QLatin1String("attachment"))
+        emit attachmentDownloaded(kind.value(QStringLiteral("id")).toString());
 }
 
 void SignalCli::failPending(const QString &reason)

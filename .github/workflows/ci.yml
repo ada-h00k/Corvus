@@ -1,0 +1,194 @@
+name: CI
+
+# The release workflow only builds and packages; it never runs the Qt test
+# suite. This workflow is the merge gate: a pull request builds the application
+# together with all tests and runs them headless, once normally and once under
+# AddressSanitizer.
+#
+# Deliberately no push trigger. Commits that land on main have already passed
+# this gate on their pull request, and two full Qt builds per commit would only
+# slow the branches down; run it by hand with workflow_dispatch if needed.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - rust
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.0"
+
+jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+
+      # cxx-qt generates and compiles the bridge against Qt, so the core tests
+      # need a Qt installation just like the application build does.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+
+      - name: Install linker dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libgl1-mesa-dev \
+            libxkbcommon-dev \
+            libegl1 \
+            libopengl0 \
+            libfontconfig1 \
+            libfreetype6 \
+            libdbus-1-3
+
+      - name: Encrypted history store
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path history-store/Cargo.toml
+
+      - name: Application core
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path crates/corvus-core/Cargo.toml
+
+  qt:
+    name: Qt tests${{ matrix.sanitizer == 'address' && ' (ASan)' || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: ""
+          - sanitizer: "address"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            file \
+            dbus \
+            fonts-noto-color-emoji \
+            libgl1-mesa-dev \
+            libxkbcommon-dev \
+            libegl1 \
+            libopengl0 \
+            libdbus-1-3 \
+            libfontconfig1 \
+            libfreetype6 \
+            libqrencode-dev \
+            libhunspell-dev \
+            libsecret-1-0 \
+            libwayland-dev \
+            hunspell-de-de-frami \
+            hunspell-en-us \
+            hunspell-en-gb \
+            hunspell-fr \
+            hunspell-es \
+            hunspell-it \
+            qtkeychain-qt6-dev
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          modules: qtmultimedia
+          cache: true
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          QMAKE_PATH="$(find "$QT_ROOT_DIR" -type f -name qmake -print -quit)"
+          if [ -z "$QMAKE_PATH" ]; then
+            echo "::error::qmake not found in $QT_ROOT_DIR"
+            exit 1
+          fi
+          echo "QMAKE=$QMAKE_PATH" >> "$GITHUB_ENV"
+
+          FLAGS=(-DCORVUS_TESTS=ON -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR")
+          if [ "${{ matrix.sanitizer }}" = "address" ]; then
+            # The Rust core is not instrumented; the Qt/C++ front end, where the
+            # list-lifetime bugs live, is.
+            FLAGS+=(
+              -DCMAKE_BUILD_TYPE=Debug
+              -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer -g"
+              -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+            )
+          else
+            FLAGS+=(-DCMAKE_BUILD_TYPE=Release)
+          fi
+
+          cmake -S . -B build -G Ninja "${FLAGS[@]}"
+
+      - name: Build application and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build --parallel
+
+      - name: Run tests
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          # Qt leaks intentionally at exit; a leak report would drown the run.
+          # Any real memory error aborts the test and fails the gate.
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        # Serial on purpose: some tests measure responsiveness and ordering,
+        # which parallel neighbours on a shared runner would skew.
+        run: python3 tests/run_ctest.py build
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ctest-logs${{ matrix.sanitizer == 'address' && '-asan' || '' }}
+          path: build/Testing/Temporary/
+          if-no-files-found: ignore

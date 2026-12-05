@@ -481,7 +481,7 @@ int main(int argc, char **argv)
     // CTest runs this integration test in dbus-run-session when available.
     // A small in-process portal mock verifies the real D-Bus method and MIME payload.
     FakeFileTransferPortal fakePortal;
-    const QDBusConnection sessionBus = QDBusConnection::sessionBus();
+    QDBusConnection sessionBus = QDBusConnection::sessionBus();
     const bool portalServiceRegistered =
         sessionBus.isConnected()
         && sessionBus.registerService(QStringLiteral("org.freedesktop.portal.Documents"))
@@ -1602,3 +1602,9 @@ int main(int argc, char **argv)
     std::printf(g_failed ? "FAILED (%d checks)\n" : "ALL OK\n", g_failed);
     return g_failed ? 1 : 0;
 }
+
+// The D-Bus portal mock is a QObject with Q_OBJECT in this translation unit, so moc
+// output has to be pulled in here (only present when HAVE_QT_DBUS is defined).
+#ifdef HAVE_QT_DBUS
+#include "gui_integration_test.moc"
+#endif

@@ -48,209 +48,127 @@ int HistoryStore::create(const QString &path, const QString &passphrase)
 {
     close();
     Secret pw(passphrase);
-    int err = SC_OK;
-    m_store = sc_store_create(path.toUtf8().constData(), pw.c(), &err);
-    if (!m_store) return err;
-    startWorker();
-    return SC_OK;
+    int err = SC_ERR_IO; // "could not be read or written" until the store says otherwise
+    m_writer = sc_writer_start(path.toUtf8().constData(), pw.c(), 1, nullptr, &err, &HistoryStore::writerEvent, this);
+    return m_writer ? SC_OK : err;
 }
 
 int HistoryStore::open(const QString &path, const QString &passphrase, QJsonArray *records)
 {
     close();
     Secret pw(passphrase);
-    int err = SC_OK;
+    int err = SC_ERR_IO;
     char *json = nullptr;
-    m_store = sc_store_open(path.toUtf8().constData(), pw.c(), &json, &err);
-    if (!m_store) return err;
+    m_writer = sc_writer_start(path.toUtf8().constData(), pw.c(), 0, &json, &err, &HistoryStore::writerEvent, this);
+    if (!m_writer) return err;
     // Parse straight from the C string: no extra copy of what can be a very large history.
     if (records && json) *records = QJsonDocument::fromJson(QByteArray::fromRawData(json, qsizetype(std::strlen(json)))).array();
     sc_string_free(json);
-    startWorker();
     return SC_OK;
 }
 
 int HistoryStore::append(const QJsonObject &record)
 {
-    if (!m_store) return SC_ERR_ARG;
-    Task t;
-    t.json = QJsonDocument(record).toJson(QJsonDocument::Compact);
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_queue.push_back(std::move(t));
-    }
-    m_wake.notify_one();
-    return SC_OK;
+    if (!m_writer) return SC_ERR_ARG;
+    // The record is serialised here and queued by the core: writing (and failing) happens
+    // on the writer thread and comes back through setAppendErrorHandler().
+    const QByteArray json = QJsonDocument(record).toJson(QJsonDocument::Compact);
+    return sc_writer_append(m_writer, json.constData());
 }
 
 int HistoryStore::rewrite(const QJsonArray &records)
 {
-    if (!m_store) return SC_ERR_ARG;
-    flush();
-    const QByteArray j = QJsonDocument(records).toJson(QJsonDocument::Compact);
-    std::lock_guard<std::mutex> io(m_io);
-    return sc_store_rewrite(m_store, j.constData());
+    if (!m_writer) return SC_ERR_ARG;
+    const QByteArray json = QJsonDocument(records).toJson(QJsonDocument::Compact);
+    const int rc = sc_writer_rewrite(m_writer, json.constData());
+    if (rc == SC_OK) releaseFreeMemory(); // a rewrite doubles the history on the heap while it runs
+    return rc;
 }
 
 void HistoryStore::rewriteAsync(const QJsonArray &records, QObject *context, std::function<void(int)> done)
 {
-    if (!m_store) {
+    if (!m_writer) {
         notify(QPointer<QObject>(context), done, SC_ERR_ARG);
         return;
     }
-    Task t;
-    t.isRewrite = true;
-    t.records = records; // implicitly shared: serialised and encrypted on the worker thread
-    t.context = context;
-    t.done = std::move(done);
+    int token;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_queue.push_back(std::move(t));
+        token = m_nextToken++;
+        m_done.insert(token, Pending{QPointer<QObject>(context), std::move(done)});
     }
-    m_wake.notify_one();
+    const QByteArray json = QJsonDocument(records).toJson(QJsonDocument::Compact);
+    const int rc = sc_writer_rewrite_async(m_writer, json.constData(), token);
+    if (rc == SC_OK) return;
+    Pending rejected;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        rejected = m_done.take(token);
+    }
+    notify(rejected.context, rejected.done, rc);
 }
 
 int HistoryStore::changePassphrase(const QString &oldPass, const QString &newPass)
 {
-    if (!m_store) return SC_ERR_ARG;
-    flush();
-    Secret o(oldPass), n(newPass);
-    std::lock_guard<std::mutex> io(m_io);
-    return sc_store_change_passphrase(m_store, o.c(), n.c());
+    if (!m_writer) return SC_ERR_ARG;
+    Secret oldSecret(oldPass), newSecret(newPass);
+    const int rc = sc_writer_change_passphrase(m_writer, oldSecret.c(), newSecret.c());
+    if (rc == SC_OK) releaseFreeMemory();
+    return rc;
 }
 
 void HistoryStore::close()
 {
-    if (m_worker.joinable()) stopWorker(); // drains the queue first
-    sc_store_close(m_store);
-    m_store = nullptr;
+    if (!m_writer) return;
+    sc_writer_close(m_writer); // writes what is queued, then stops the writer thread
+    m_writer = nullptr;
 }
 
 void HistoryStore::flush()
 {
-    if (!m_worker.joinable()) return;
-    std::unique_lock<std::mutex> lock(m_mutex);
-    m_idle.wait(lock, [this] { return m_queue.empty() && !m_busy; });
+    if (m_writer) sc_writer_flush(m_writer);
 }
 
 void HistoryStore::setAppendErrorHandler(QObject *context, std::function<void(int)> handler)
 {
-    // Only touched from the GUI thread while no worker is writing; the worker reads it per failure.
+    // Read by the writer thread when a write fails; only set from the GUI thread.
     std::lock_guard<std::mutex> lock(m_mutex);
     m_errorContext = context;
     m_errorHandler = std::move(handler);
 }
 
-void HistoryStore::startWorker()
+void HistoryStore::writerEvent(void *user, int kind, int token, int code)
 {
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_stop = false;
-        m_busy = false;
-        m_queue.clear();
-    }
-    m_worker = std::thread([this] { workerLoop(); });
+    static_cast<HistoryStore *>(user)->onWriterEvent(kind, token, code);
 }
 
-void HistoryStore::stopWorker()
+void HistoryStore::onWriterEvent(int kind, int token, int code)
 {
+    // On the writer thread: the handlers and their context objects belong to the GUI
+    // thread, so they are copied here and invoked there.
+    if (kind == WriterRewriteDone) {
+        Pending pending;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (!m_done.contains(token)) return;
+            pending = m_done.take(token);
+        }
+        releaseFreeMemory(); // the rewrite is over: the full copy of the history is gone
+        notify(pending.context, pending.done, code);
+        return;
+    }
+    QPointer<QObject> context;
+    std::function<void(int)> handler;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_stop = true;
+        context = m_errorContext;
+        handler = m_errorHandler;
     }
-    m_wake.notify_all();
-    m_worker.join();
+    notify(context, handler, code);
 }
 
 void HistoryStore::notify(const QPointer<QObject> &context, const std::function<void(int)> &fn, int rc)
 {
     if (!fn || !context) return;
     QMetaObject::invokeMethod(context.data(), [fn, rc] { fn(rc); }, Qt::QueuedConnection);
-}
-
-void HistoryStore::workerLoop()
-{
-    for (;;) {
-        bool rewrote = false;
-        {
-            std::deque<Task> batch;
-            {
-                std::unique_lock<std::mutex> lock(m_mutex);
-                m_wake.wait(lock, [this] { return m_stop || !m_queue.empty(); });
-                if (m_queue.empty()) break; // m_stop and nothing left to write
-                batch.swap(m_queue);
-                m_busy = true;
-            }
-
-            // Consecutive appends go out as one batch; a rewrite is a barrier between batches.
-            size_t i = 0;
-            while (i < batch.size()) {
-                if (batch[i].isRewrite) {
-                    writeRewrite(batch[i]);
-                    rewrote = true;
-                    ++i;
-                    continue;
-                }
-                size_t j = i;
-                while (j < batch.size() && !batch[j].isRewrite) ++j;
-                writeAppends(batch, i, j);
-                i = j;
-            }
-
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_busy = false;
-            }
-            m_idle.notify_all();
-        } // the batch (a rewrite carries a copy of the whole history) is released here
-        // A rewrite serialises and encrypts the entire history, which leaves a lot of freed
-        // but still resident heap behind. Plain appends are tiny and are not worth it.
-        if (rewrote) releaseFreeMemory();
-    }
-    m_idle.notify_all();
-}
-
-void HistoryStore::writeAppends(const std::deque<Task> &tasks, size_t begin, size_t end)
-{
-    QByteArray array;
-    array.append('[');
-    for (size_t k = begin; k < end; ++k) {
-        if (k > begin) array.append(',');
-        array.append(tasks[k].json);
-    }
-    array.append(']');
-
-    int rc;
-    {
-        std::lock_guard<std::mutex> io(m_io);
-        rc = sc_store_append_batch(m_store, array.constData());
-        if (rc == SC_ERR_ARG && end - begin > 1) {
-            // A malformed record must not take its neighbours down: fall back to one by one.
-            rc = SC_OK;
-            for (size_t k = begin; k < end; ++k) {
-                const int one = sc_store_append(m_store, tasks[k].json.constData());
-                if (one != SC_OK) rc = one;
-            }
-        }
-    }
-    if (rc == SC_OK) return;
-    QPointer<QObject> ctx;
-    std::function<void(int)> handler;
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        ctx = m_errorContext;
-        handler = m_errorHandler;
-    }
-    notify(ctx, handler, rc);
-}
-
-void HistoryStore::writeRewrite(const Task &task)
-{
-    const QByteArray j = QJsonDocument(task.records).toJson(QJsonDocument::Compact);
-    int rc;
-    {
-        std::lock_guard<std::mutex> io(m_io);
-        rc = sc_store_rewrite(m_store, j.constData());
-    }
-    notify(task.context, task.done, rc);
 }

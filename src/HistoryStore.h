@@ -1,15 +1,13 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
 #include <QString>
 
-#include <condition_variable>
-#include <deque>
 #include <functional>
 #include <mutex>
-#include <thread>
 
 #include "history_store.h"
 
@@ -23,6 +21,9 @@
 //  - Everything else (rewrite, changePassphrase, close, ...) first waits until the queue is empty,
 //    so the file is always written in the order the calls were made.
 // The queue is drained on close()/destruction, so no accepted record is lost on a normal exit.
+//
+// The queue, the batching and that ordering live in Rust (history-store/src/writer.rs): this
+// class only translates Qt values and routes the writer's events to the GUI thread.
 class HistoryStore
 {
 public:
@@ -54,7 +55,7 @@ public:
     void rewriteAsync(const QJsonArray &records, QObject *context, std::function<void(int)> done);
     int changePassphrase(const QString &oldPass, const QString &newPass);
     void close();
-    bool isOpen() const { return m_store != nullptr; }
+    bool isOpen() const { return m_writer != nullptr; }
 
     // Blocks until everything queued so far has been written.
     void flush();
@@ -62,32 +63,26 @@ public:
     void setAppendErrorHandler(QObject *context, std::function<void(int)> handler);
 
 private:
-    struct Task {
-        bool isRewrite = false;
-        QByteArray json;       // compact JSON of the record (append)
-        QJsonArray records;    // full snapshot (rewrite)
+    // What the writer reports: kind 0 is a failed append, kind 1 a finished rewrite.
+    static constexpr int WriterAppendFailed = 0;
+    static constexpr int WriterRewriteDone = 1;
+
+    struct Pending {
         QPointer<QObject> context;
         std::function<void(int)> done;
     };
 
-    void startWorker();
-    void stopWorker();
-    void workerLoop();
-    void writeAppends(const std::deque<Task> &tasks, size_t begin, size_t end);
-    void writeRewrite(const Task &task);
+    // The event callback handed to the writer; runs on its thread.
+    static void writerEvent(void *user, int kind, int token, int code);
+    void onWriterEvent(int kind, int token, int code);
     static void notify(const QPointer<QObject> &context, const std::function<void(int)> &fn, int rc);
 
-    ScStore *m_store = nullptr;
+    ScWriter *m_writer = nullptr;
 
-    std::thread m_worker;
-    std::mutex m_mutex;                 // guards m_queue, m_busy, m_stop
-    std::condition_variable m_wake;     // worker waits for work here
-    std::condition_variable m_idle;     // flush() waits for an empty, idle worker here
-    std::deque<Task> m_queue;
-    bool m_busy = false;
-    bool m_stop = false;
-    std::mutex m_io;                    // serialises every call into the Rust handle
-
+    // Guards the members below: the writer thread reads them when it reports.
+    std::mutex m_mutex;
     QPointer<QObject> m_errorContext;
     std::function<void(int)> m_errorHandler;
+    QHash<int, Pending> m_done; // queued rewrites by token
+    int m_nextToken = 1;
 };

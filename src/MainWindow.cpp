@@ -1075,7 +1075,7 @@ MainWindow::MainWindow()
             conv(target); // create the chat (title comes from the address book)
             m_showArchived = false;
             switchConversation(target);
-            m_convs[target].unread = 0;
+            m_convs.setField(target, QStringLiteral("unread"), 0);
             refreshList();
             showConversation();
             focusComposer();
@@ -1088,7 +1088,7 @@ MainWindow::MainWindow()
         const QString key = it->data(Qt::UserRole).toString();
         if (!m_convs.contains(key)) return;
         QMenu menu(this);
-        Conversation &conversation = m_convs[key];
+        const Conversation conversation = m_convs.value(key);
         const bool selfChat = isNoteToSelf(key);
         menu.addAction(tr("Media gallery …"), this, [this, key] { openMediaGallery(key); });
         if (conversation.isGroup)
@@ -1109,10 +1109,10 @@ MainWindow::MainWindow()
                 menu.addAction(tr("View safety number …"), this, [this, key] { showSafetyNumber(key); });
             menu.addSeparator();
         }
-        const bool archived = m_convs[key].archived;
+        const bool archived = m_convs.value(key).archived;
         // Note to Self can be archived, but never deleted (like the official client).
         menu.addAction(archived ? tr("Unarchive") : tr("Archive"), this, [this, key, archived] { setArchived(key, !archived); });
-        const bool muted = m_convs[key].muted;
+        const bool muted = m_convs.value(key).muted;
         menu.addAction(muted ? tr("Unmute notifications") : tr("Mute notifications"), this, [this, key, muted] { setMuted(key, !muted); });
         menu.addAction(tr("Disappearing messages …"), this, [this, key] { editExpiration(key); });
         if (!selfChat)
@@ -1432,9 +1432,8 @@ bool MainWindow::event(QEvent *event)
     if (event->type() == QEvent::WindowActivate) {
         m_lastInputMs = QDateTime::currentMSecsSinceEpoch();
         // Messages that arrived in the open chat while the window was covered are read now.
-        const auto cur = m_convs.find(m_current);
-        if (cur != m_convs.end() && cur->unread > 0) {
-            cur->unread = 0;
+        if (m_convs.contains(m_current) && m_convs.value(m_current).unread > 0) {
+            m_convs.setField(m_current, QStringLiteral("unread"), 0);
             m_notifier->close(m_current);
             refreshList();
         }
@@ -1731,9 +1730,8 @@ void MainWindow::showEvent(QShowEvent *e)
     // Mark the selected chat read again when the window is shown from the tray.
     if (!m_current.isEmpty()) {
         startIncomingExpirationTimers(m_current);
-        auto it = m_convs.find(m_current);
-        if (it != m_convs.end() && it->unread > 0) {
-            it->unread = 0;
+        if (m_convs.contains(m_current) && m_convs.value(m_current).unread > 0) {
+            m_convs.setField(m_current, QStringLiteral("unread"), 0);
             refreshList();
         }
     }
@@ -1920,6 +1918,7 @@ void MainWindow::connectAccount()
             if (gen != m_connectGen) return; // reconnect requested while a dialog was open
 
             m_view->setSelfKey(m_account);
+            m_convs.setAccount(m_account);
             // A reconnect while an import was running invalidates the old replay chain.
             m_importActive = false;
             m_importSeen.clear();
@@ -2237,25 +2236,26 @@ void MainWindow::loadContactsAndGroups()
             const bool sig = c.value(QStringLiteral("isArchived")).toBool();
             if (!m_convs.contains(key)) continue;
 
-            Conversation &cv2 = conv(key, key);
+            const Conversation cv2 = conv(key, key);
             if (blocked != cv2.blocked) { // e.g. blocked on the phone: follow signal-cli
-                cv2.blocked = blocked;
+                m_convs.setField(key, QStringLiteral("blocked"), blocked);
                 persist(Records::blocked(key, blocked));
             }
             const int expiration = c.value(QStringLiteral("messageExpirationTime")).toInt();
             if (cv2.expirationSeconds != expiration) {
-                cv2.expirationSeconds = expiration;
+                m_convs.setField(key, QStringLiteral("expirationSeconds"), expiration);
                 persist(Records::expiration(key, expiration));
             }
             if (title.isEmpty()) title = cv2.storedName.isEmpty() ? key : cv2.storedName;
-            cv2.title = cv2.localNickname.isEmpty() ? title : cv2.localNickname;
+            title = cv2.localNickname.isEmpty() ? title : cv2.localNickname;
+            if (cv2.title != title) m_convs.setField(key, QStringLiteral("title"), title);
 
             // Archive state: follow signal-cli only when *it* changed (e.g. archived on the phone);
             // otherwise keep the local state (e.g. auto-unarchived by a new message).
             if (sig != cv2.sigArchived) {
-                cv2.sigArchived = sig;
-                cv2.archived = sig;
-                persist(Records::archive(key, cv2.archived, sig));
+                m_convs.setField(key, QStringLiteral("sigArchived"), sig);
+                m_convs.setField(key, QStringLiteral("archived"), sig);
+                persist(Records::archive(key, sig, sig));
             }
         }
         pruneEmptyChats();
@@ -2336,8 +2336,8 @@ void MainWindow::refreshGroups(std::function<void()> done)
             if (listedValue.isBool() && !listedValue.toBool()) unlisted.insert(QStringLiteral("g:") + id);
             QString title = g.value(QStringLiteral("name")).toString();
             if (title.isEmpty()) title = tr("Group");
-            Conversation &c = conv(QStringLiteral("g:") + id, title, true);
-            c.title = title;
+            const Conversation c = conv(QStringLiteral("g:") + id, title, true);
+            m_convs.setField(c.key, QStringLiteral("title"), title);
             const GroupInfo::Info groupInfo = GroupInfo::parseOne(g);
             m_groupInfos.insert(c.key, groupInfo);
             QStringList memberKeys;
@@ -2350,7 +2350,7 @@ void MainWindow::refreshGroups(std::function<void()> done)
             m_groupMembers.insert(c.key, memberKeys);
             const int expiration = g.value(QStringLiteral("messageExpirationTime")).toInt();
             if (c.expirationSeconds != expiration) {
-                c.expirationSeconds = expiration;
+                m_convs.setField(c.key, QStringLiteral("expirationSeconds"), expiration);
                 persist(Records::expiration(c.key, expiration));
             }
         }
@@ -2875,120 +2875,21 @@ bool MainWindow::unlockHistory()
 
 void MainWindow::loadHistory(const QJsonArray &records)
 {
+    // The meaning of a record lives in the core: it replays the file into the
+    // store, in order, with the same rules it applies to a live message. What
+    // only this side knows — the group and "Note to Self" titles, the saved
+    // contact name, the declined requests — comes along or stays here.
     for (const QJsonValue &v : records) {
         const QJsonObject o = v.toObject();
-        const QString t = o.value(QStringLiteral("t")).toString();
         const QString key = o.value(QStringLiteral("c")).toString();
         if (key.isEmpty()) continue;
-        const bool group = key.startsWith(QLatin1String("g:"));
-
-        if (t == QLatin1String("m")) {
-            Conversation &c = conv(key, group ? tr("Group") : key, group);
-            const Message m = Records::messageFromRecord(o);
-            if (!m.outgoing && !m.sender.isEmpty() && !m.authorKey.isEmpty() && m.sender != m.authorKey)
-                m_profileNames.insert(m.authorKey, m.sender);
-            int at = c.msgs.size();
-            while (at > 0 && c.msgs[at - 1].sortTs() > m.sortTs()) --at;
-            c.msgs.insert(at, m);
-        } else if (t == QLatin1String("n")) {
-            Conversation &c = conv(key, key, group);
-            c.storedName = o.value(QStringLiteral("n")).toString();
-            if (!c.storedName.isEmpty() && c.localNickname.isEmpty()) c.title = c.storedName;
-        } else if (t == QLatin1String("p")) {
-            Conversation &c = conv(key, key, group);
-            c.localNickname = o.value(QStringLiteral("n")).toString();
-            if (!c.localNickname.isEmpty()) c.title = c.localNickname;
-            else c.title = m_contactNames.value(key, c.storedName.isEmpty() ? key : c.storedName);
-        } else if (t == QLatin1String("d")) {
-            m_convs.remove(key);
-        } else if (t == QLatin1String("u") || t == QLatin1String("r")) {
-            auto it = m_convs.find(key);
-            if (it == m_convs.end()) continue;
-            const QString au = o.value(QStringLiteral("au")).toString();
-            const int i = findMessage(it.value(), o.value(QStringLiteral("ts")).toVariant().toLongLong(),
-                                      au.isEmpty() ? QStringList() : QStringList{au});
-            if (i < 0) continue;
-            Message &m = it.value().msgs[i];
-            if (t == QLatin1String("u")) {
-                Records::applyExtras(m, o.value(QStringLiteral("d")).toObject());
-            } else {
-                const QString by = o.value(QStringLiteral("by")).toString();
-                const QString e = o.value(QStringLiteral("e")).toString();
-                if (e.isEmpty()) m.reactions.remove(by); else m.reactions[by] = e;
-            }
-        } else if (t == QLatin1String("pv")) {
-            // A poll vote ("oi" empty = the vote was taken back). The poll message must
-            // already be known; votes are written after their messages, like reactions.
-            auto it = m_convs.find(key);
-            if (it == m_convs.end()) continue;
-            const QString au = o.value(QStringLiteral("au")).toString();
-            const int i = findMessage(it.value(), o.value(QStringLiteral("ts")).toVariant().toLongLong(),
-                                      au.isEmpty() ? QStringList() : QStringList{au});
-            if (i < 0) continue;
-            Message &m = it.value().msgs[i];
-            if (!m.hasPoll) continue;
-            const QString by = o.value(QStringLiteral("by")).toString();
-            if (by.isEmpty()) continue;
-            QList<int> indexes;
-            for (const QJsonValue &v : o.value(QStringLiteral("oi")).toArray()) {
-                const int index = v.toInt(-1);
-                if (index >= 0 && index < m.poll.options.size()) indexes.append(index);
-            }
-            PollVote vote;
-            vote.optionIndexes = indexes;
-            vote.voteCount = o.value(QStringLiteral("vc")).toVariant().toLongLong();
-            vote.voteTs = o.value(QStringLiteral("vt")).toVariant().toLongLong();
-            // Same rule as live: the highest voteCount wins, on a tie the later one.
-            const PollVote existing = m.poll.votes.value(by);
-            if (vote.voteCount > existing.voteCount ||
-                (vote.voteCount == existing.voteCount && vote.voteTs >= existing.voteTs)) {
-                if (indexes.isEmpty()) m.poll.votes.remove(by);
-                else m.poll.votes.insert(by, vote);
-            }
-        } else if (t == QLatin1String("k")) {
-            conv(key, key, group).muted = o.value(QStringLiteral("v")).toBool();
-        } else if (t == QLatin1String("pi")) {
-            // Pin of a message ("rm" = the pin was taken back). The message must already be
-            // known; pins are written after their messages.
-            auto it = m_convs.find(key);
-            if (it == m_convs.end()) continue;
-            const qint64 ts = o.value(QStringLiteral("ts")).toVariant().toLongLong();
-            const QString au = o.value(QStringLiteral("au")).toString();
-            if (o.value(QStringLiteral("rm")).toBool()) {
-                it->pins.erase(std::remove_if(it->pins.begin(), it->pins.end(),
-                                              [ts, &au](const PinInfo &p) {
-                                                  return p.ts == ts && (au.isEmpty() || p.authorKey == au);
-                                              }),
-                               it->pins.end());
-                continue;
-            }
-            if (findMessage(it.value(), ts, au.isEmpty() ? QStringList() : QStringList{au}) < 0) continue;
-            PinInfo pin;
-            pin.ts = ts;
-            pin.authorKey = au;
-            pin.by = o.value(QStringLiteral("by")).toString();
-            pin.pinnedAtMs = o.value(QStringLiteral("at")).toVariant().toLongLong();
-            pin.durationSeconds = o.value(QStringLiteral("d")).toVariant().toLongLong();
-            // Re-applying a pin (duplicate record) replaces instead of showing it twice;
-            // like the official clients, a fourth pin replaces the oldest.
-            it->pins.erase(std::remove_if(it->pins.begin(), it->pins.end(),
-                                          [&pin](const PinInfo &p) {
-                                              return p.ts == pin.ts && (p.authorKey == pin.authorKey || pin.authorKey.isEmpty());
-                                          }),
-                           it->pins.end());
-            while (it->pins.size() >= 3) it->pins.removeFirst();
-            it->pins.append(pin);
-        } else if (t == QLatin1String("e")) {
-            conv(key, key, group).expirationSeconds = o.value(QStringLiteral("v")).toInt();
-        } else if (t == QLatin1String("a")) {
-            Conversation &c = conv(key, key, group);
-            c.archived = o.value(QStringLiteral("v")).toBool();
-            c.sigArchived = o.value(QStringLiteral("s")).toBool();
-        } else if (t == QLatin1String("b")) {
-            conv(key, key, group).blocked = o.value(QStringLiteral("v")).toBool();
-        } else if (t == QLatin1String("j")) {
+        if (o.value(QStringLiteral("t")).toString() == QLatin1String("j")) {
             m_declined.insert(key); // declined message request (no conversation is created)
+            continue;
         }
+        const Conversations::LearntName learnt =
+            m_convs.loadRecord(o, tr("Group"), m_contactNames.value(key), tr("Note to Self"));
+        if (!learnt.key.isEmpty() && !learnt.name.isEmpty()) m_profileNames.insert(learnt.key, learnt.name);
     }
     pruneExpiredPins(); // a pin whose duration ran out while Corvus was closed is not restored
     refreshList();
@@ -3004,7 +2905,7 @@ QJsonArray MainWindow::allRecords() const
     QStringList keys = m_convs.keys();
     keys.sort();
     for (const QString &k : keys) {
-        const Conversation &c = m_convs[k];
+        const Conversation &c = m_convs.value(k);
         if (!c.storedName.isEmpty()) out.append(Records::name(c.key, c.storedName));
         if (!c.localNickname.isEmpty()) out.append(Records::nickname(c.key, c.localNickname));
         if (c.archived || c.sigArchived) out.append(Records::archive(c.key, c.archived, c.sigArchived));
@@ -3056,11 +2957,11 @@ void MainWindow::handleHistoryWriteError(int rc)
 void MainWindow::learnName(const QString &key, const QString &name)
 {
     if (isNoteToSelf(key)) return; // the chat with ourselves keeps its fixed title
-    Conversation &c = conv(key);
+    const Conversation c = conv(key);
     if (!c.storedName.isEmpty() || c.isGroup) return;
     if (c.title != c.key && c.title != name && c.localNickname.isEmpty()) return; // a saved contact name wins
-    c.storedName = name;
-    if (c.localNickname.isEmpty()) c.title = name;
+    m_convs.setField(key, QStringLiteral("storedName"), name);
+    if (c.localNickname.isEmpty()) m_convs.setField(key, QStringLiteral("title"), name);
     persist(Records::name(key, name));
     refreshList();
 }
@@ -3068,12 +2969,13 @@ void MainWindow::learnName(const QString &key, const QString &name)
 void MainWindow::setNickname(const QString &key, const QString &nickname)
 {
     if (isNoteToSelf(key)) return; // nicknames are for contacts, not for ourselves
-    auto it = m_convs.find(key);
-    if (it == m_convs.end() || it->isGroup) return;
-    it->localNickname = nickname;
-    it->title = nickname.isEmpty()
-                    ? m_contactNames.value(key, it->storedName.isEmpty() ? key : it->storedName)
-                    : nickname;
+    if (!m_convs.contains(key) || m_convs.value(key).isGroup) return;
+    const Conversation conversation = m_convs.value(key);
+    m_convs.setField(key, QStringLiteral("localNickname"), nickname);
+    m_convs.setField(key, QStringLiteral("title"),
+                     nickname.isEmpty()
+                         ? m_contactNames.value(key, conversation.storedName.isEmpty() ? key : conversation.storedName)
+                         : nickname);
     persist(Records::nickname(key, nickname));
     refreshList();
     // The name is also shown above the messages of that person in group chats.
@@ -3222,7 +3124,7 @@ void MainWindow::deleteConversation(const QString &key)
     if (!m_convs.contains(key)) return;
     if (isNoteToSelf(key)) return; // Note to Self cannot be deleted (like the official client)
     if (QMessageBox::question(this, tr("Delete conversation"),
-                              tr("Delete “%1” and its stored messages from this computer?").arg(m_convs[key].title))
+                              tr("Delete “%1” and its stored messages from this computer?").arg(m_convs.value(key).title))
         != QMessageBox::Yes)
         return;
     removeConversation(key);
@@ -3234,7 +3136,7 @@ void MainWindow::removeConversation(const QString &key)
     if (!m_convs.contains(key)) return;
     if (key == m_editKey) cancelEdit();
     // The chat is gone: the backend's stored copies of its attachments go too (F1).
-    for (const Message &m : std::as_const(m_convs[key].msgs)) deleteAttachmentFiles(m.attachments);
+    for (const Message &m : m_convs.value(key).msgs) deleteAttachmentFiles(m.attachments);
     m_convs.remove(key);
     m_drafts.remove(key);
     if (key == m_current) {
@@ -3256,8 +3158,8 @@ void MainWindow::removeConversation(const QString &key)
 
 void MainWindow::deleteMessage(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation &conversation = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &conversation = m_convs.value(m_current);
     const Message message = conversation.msgs[idx];
     for (auto it = m_pendingSends.cbegin(); it != m_pendingSends.cend(); ++it) {
         if (it->conversationKey == conversation.key && it->temporaryTimestamp == message.ts()) {
@@ -3304,18 +3206,18 @@ void MainWindow::deleteMessage(int idx)
 
 bool MainWindow::removeMessage(const QString &key, qint64 timestamp)
 {
-    auto conversation = m_convs.find(key);
-    if (conversation == m_convs.end()) return false;
-    const int index = findMessage(conversation.value(), timestamp, {});
+    if (!m_convs.contains(key)) return false;
+    const Conversation conversation = m_convs.value(key);
+    const int index = findMessage(conversation, timestamp, {});
     if (index < 0) return false;
-    const Message removed = conversation->msgs.takeAt(index);
+    const Message removed = conversation.msgs.at(index);
     if (m_editKey == key && m_editTs == removed.ts()) cancelEdit();
 
+    m_convs.removeMessage(key, timestamp, {});
     const int rc = m_store.rewrite(allRecords());
     if (rc != SC_OK) {
-        int at = conversation->msgs.size();
-        while (at > 0 && conversation->msgs[at - 1].sortTs() > removed.sortTs()) --at;
-        conversation->msgs.insert(at, removed);
+        // The file could not be compacted: put the message back where it was.
+        m_convs.insertMessage(key, removed, removed.sortTs());
         handleHistoryWriteError(rc);
         return false;
     }
@@ -3337,19 +3239,13 @@ bool MainWindow::isNoteToSelf(const QString &key) const
     return !m_account.isEmpty() && (key == m_account || resolveKey(key) == m_account);
 }
 
-Conversation &MainWindow::conv(const QString &key, const QString &title, bool group)
+Conversation MainWindow::conv(const QString &key, const QString &title, bool group)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) {
-        Conversation c;
-        c.key = key;
-        c.title = title.isEmpty() ? key : title;
-        if (c.title == key) c.title = m_contactNames.value(key, key); // saved contact name, if known
-        if (!group && isNoteToSelf(key)) c.title = tr("Note to Self"); // never the raw number (like the official client)
-        c.isGroup = group;
-        it = m_convs.insert(key, c);
-    }
-    return it.value();
+    // The core keeps the chat; the title rules (the saved contact name, "Note to
+    // Self" instead of our own number) live there too. What only the widget side
+    // knows — the address book and the translation — arrives as arguments.
+    return m_convs.ensure(key, title, group, m_contactNames.value(key), !group && isNoteToSelf(key),
+                          tr("Note to Self"));
 }
 
 QString MainWindow::effectiveAuthor(const Conversation &c, const Message &m) const
@@ -3365,6 +3261,18 @@ bool MainWindow::authorMatches(const Conversation &c, const Message &m, const QS
     for (const QString &a : authors)
         if (!a.isEmpty() && (mk == a || mk == resolveKey(a))) return true;
     return false;
+}
+
+QStringList MainWindow::resolvedAuthors(const QStringList &authors) const
+{
+    QStringList out;
+    for (const QString &author : authors) {
+        if (author.isEmpty()) continue;
+        if (!out.contains(author)) out << author;
+        const QString resolved = resolveKey(author);
+        if (!resolved.isEmpty() && !out.contains(resolved)) out << resolved;
+    }
+    return out;
 }
 
 // Authors empty => match by timestamp only.
@@ -3542,9 +3450,8 @@ void MainWindow::onHistoryEnvelope(const QJsonObject &env)
         return;
     }
     case ParsedEnvelope::ExpirationUpdate: {
-        auto conversation = m_convs.find(key);
-        if (conversation != m_convs.end() && conversation->expirationSeconds != pe.expirationSeconds) {
-            conversation->expirationSeconds = pe.expirationSeconds;
+        if (m_convs.contains(key) && m_convs.value(key).expirationSeconds != pe.expirationSeconds) {
+            m_convs.setField(key, QStringLiteral("expirationSeconds"), pe.expirationSeconds);
             persist(Records::expiration(key, pe.expirationSeconds));
         }
         return;
@@ -3560,7 +3467,7 @@ void MainWindow::onHistoryEnvelope(const QJsonObject &env)
 void MainWindow::addHistoryMessage(const QString &key, Message m, const QString &title, bool group)
 {
     if (key != m_current) m_view->invalidateConversation(key);
-    Conversation &c = conv(key, title, group);
+    const Conversation c = conv(key, title, group);
     const QString author = effectiveAuthor(c, m);
     if (m_importActive) {
         // Constant-time duplicate check: the backward findMessage scan per message made the
@@ -3576,23 +3483,22 @@ void MainWindow::addHistoryMessage(const QString &key, Message m, const QString 
     } else if (findMessage(c, m.ts(), QStringList{author}) >= 0) {
         return; // duplicate
     }
+    // The replay orders by the original timestamps, not by "now".
     const qint64 previousOrder = c.msgs.isEmpty() ? 0 : c.msgs.last().sortTs();
-    m.orderTs = std::max({m.ts(), previousOrder + 1});
-
-    int at = c.msgs.size();
-    while (at > 0 && c.msgs[at - 1].sortTs() > m.sortTs()) --at;
-    c.msgs.insert(at, m);
+    m.orderTs = std::max(m.ts(), previousOrder + 1);
+    const int at = m_convs.insertMessage(key, m, m.orderTs);
+    m = m_convs.value(key).msgs.at(at); // the message as stored
     persist(Records::message(key, m));
 
     // Like the official client: activity brings an archived chat back.
     if (c.archived) {
-        c.archived = false;
+        m_convs.setField(key, QStringLiteral("archived"), false);
         persist(Records::archive(key, false, c.sigArchived));
     }
     // While the import runs, the window is covered by the progress screen and the list is
     // refreshed once when it finished — no per-message view updates.
     if (!m_importActive && key == m_current) {
-        if (at == c.msgs.size() - 1)
+        if (at == m_convs.value(key).msgs.size() - 1)
             m_view->appendMessage(m);
         else
             showConversation(true);
@@ -3602,38 +3508,31 @@ void MainWindow::addHistoryMessage(const QString &key, Message m, const QString 
 bool MainWindow::addMessage(const QString &key, Message m, const QString &title, bool group)
 {
     if (key != m_current) m_view->invalidateConversation(key);
-    Conversation &c = conv(key, title, group);
+    const Conversation c = conv(key, title, group);
     if (findMessage(c, m.ts(), QStringList{effectiveAuthor(c, m)}) >= 0) return false; // duplicate
-    const qint64 previousOrder = c.msgs.isEmpty() ? 0 : c.msgs.last().sortTs();
-    if (m_envArrivalMs > 0)
-        m.orderTs = std::max(m.orderTs, m_envArrivalMs); // replayed backlog: placed by arrival, whatever the processing order
-    else
-        m.orderTs = std::max({m.orderTs, QDateTime::currentMSecsSinceEpoch(), previousOrder + 1});
     if (!m.outgoing && m.expiresInSeconds > 0 && key == m_current && isVisible() && !isMinimized())
         m.expirationStartMs = QDateTime::currentMSecsSinceEpoch();
 
-    int at = c.msgs.size();
-    while (at > 0 && c.msgs[at - 1].sortTs() > m.sortTs()) --at;
-    c.msgs.insert(at, m);
+    // A message in the selected chat is only read while the window is visible.
+    const bool looking = key == m_current && userIsLooking();
+    const Conversations::Added added =
+        m_convs.addMessage(key, m, m_envArrivalMs, QDateTime::currentMSecsSinceEpoch(), looking, title, group,
+                           m_contactNames.value(key), !group && isNoteToSelf(key), tr("Note to Self"));
+    if (!added.inserted) return false;
+    m = m_convs.value(key).msgs.at(added.index); // the message as stored (it got its local order)
     persist(Records::message(key, m));
 
     // Like the official client: activity brings an archived chat back.
-    if (c.archived) {
-        c.archived = false;
-        persist(Records::archive(key, false, c.sigArchived));
-    }
+    if (added.unarchived) persist(Records::archive(key, false, c.sigArchived));
 
     if (key == m_current) {
-        if (at == c.msgs.size() - 1)
+        if (added.index == m_convs.value(key).msgs.size() - 1)
             m_view->appendMessage(m);
         else if (m_catchingUp)
             scheduleConversationRefresh(key); // older messages land above: one re-render, not one per message
         else
             showConversation(true);
     }
-    // A message in the selected chat is only read while the window is visible.
-    if (!m.outgoing && !(key == m_current && userIsLooking()))
-        c.unread++;
     refreshList();
     if (!m.outgoing && !isActiveWindow() && m_notify.flashTaskbar) QApplication::alert(this);
     return true;
@@ -3670,15 +3569,14 @@ void MainWindow::finalizePendingSend(const QString &id, qint64 timestamp, const 
         }
     }
 
-    auto conversationIt = m_convs.find(pending.conversationKey);
-    if (conversationIt == m_convs.end()) {
+    if (!m_convs.contains(pending.conversationKey)) {
         if (echo) pendingIt->echoReceived = true;
         else m_pendingSends.erase(pendingIt);
         addMessage(pending.conversationKey, confirmed);
         return;
     }
 
-    Conversation &conversation = conversationIt.value();
+    const Conversation conversation = m_convs.value(pending.conversationKey);
     int previewIndex = -1;
     for (int i = 0; i < conversation.msgs.size(); ++i) {
         if (conversation.msgs[i].ts() == pending.temporaryTimestamp &&
@@ -3709,17 +3607,15 @@ void MainWindow::finalizePendingSend(const QString &id, qint64 timestamp, const 
     }
 
     if (duplicateIndex >= 0) {
-        conversation.msgs.removeAt(previewIndex);
+        m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account});
     } else {
-        conversation.msgs[previewIndex] = confirmed;
-        std::stable_sort(conversation.msgs.begin(), conversation.msgs.end(),
-                         [](const Message &a, const Message &b) { return a.sortTs() < b.sortTs(); });
+        m_convs.replaceMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account}, confirmed);
         persist(Records::message(pending.conversationKey, confirmed));
     }
 
     // Sending a message brings an archived conversation back, just like receiving one.
     if (conversation.archived) {
-        conversation.archived = false;
+        m_convs.setField(pending.conversationKey, QStringLiteral("archived"), false);
         persist(Records::archive(pending.conversationKey, false, conversation.sigArchived));
     }
 
@@ -3739,15 +3635,14 @@ void MainWindow::finalizePendingSend(const QString &id, qint64 timestamp, const 
 
 void MainWindow::removePendingPreview(const PendingSend &pending)
 {
-    auto conversationIt = m_convs.find(pending.conversationKey);
-    if (conversationIt == m_convs.end()) return;
+    if (!m_convs.contains(pending.conversationKey)) return;
 
-    Conversation &conversation = conversationIt.value();
+    const Conversation conversation = m_convs.value(pending.conversationKey);
     for (int i = 0; i < conversation.msgs.size(); ++i) {
         const Message &message = conversation.msgs[i];
         if (message.ts() == pending.temporaryTimestamp && message.outgoing &&
             message.authorKey == m_account) {
-            conversation.msgs.removeAt(i);
+            m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account});
             break;
         }
     }
@@ -3759,15 +3654,14 @@ void MainWindow::removePendingPreview(const PendingSend &pending)
 bool MainWindow::applyReaction(const QString &key, qint64 ts, const QStringList &authors, const QString &reactor,
                                const QString &emoji)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, ts, authors);
     if (i < 0) return false;
-    Message &m = c.msgs[i];
+    const Message m = c.msgs.at(i);
     if (m.deleted) return false; // nothing to react to any more
     if (key != m_current) m_view->invalidateConversation(key);
-    if (emoji.isEmpty()) m.reactions.remove(reactor); else m.reactions[reactor] = emoji;
+    if (!m_convs.applyReaction(key, ts, resolvedAuthors(authors), reactor, emoji)) return false;
     persist(Records::reaction(key, m.ts(), effectiveAuthor(c, m), reactor, emoji)); // original ts = stable identity
     if (key == m_current) showConversation(true);
     return true;
@@ -3776,31 +3670,17 @@ bool MainWindow::applyReaction(const QString &key, qint64 ts, const QStringList 
 bool MainWindow::applyPin(const QString &key, qint64 targetTs, const QStringList &authors, const QString &by,
                           qint64 durationSeconds, qint64 pinnedAtMs)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, targetTs, authors);
     if (i < 0) return false; // unknown message: the banner needs the message content
-    const Message &m = c.msgs[i];
+    const Message m = c.msgs.at(i);
     if (m.deleted) return false;
     if (key != m_current) m_view->invalidateConversation(key);
     const QString author = effectiveAuthor(c, m);
-    // Re-pinning the same message replaces the old pin instead of showing it twice.
-    c.pins.erase(std::remove_if(c.pins.begin(), c.pins.end(),
-                                [targetTs, &author](const PinInfo &p) {
-                                    return p.ts == targetTs &&
-                                           (p.authorKey.isEmpty() || author.isEmpty() || p.authorKey == author);
-                                }),
-                 c.pins.end());
-    // Like the official clients: at most three pins per chat; a fourth replaces the oldest.
-    while (c.pins.size() >= 3) c.pins.removeFirst();
-    PinInfo pin;
-    pin.ts = targetTs;
-    pin.authorKey = author;
-    pin.by = by;
-    pin.pinnedAtMs = pinnedAtMs;
-    pin.durationSeconds = durationSeconds;
-    c.pins.append(pin);
+    // Re-pinning the same message replaces the old pin instead of showing it twice;
+    // at most three pins per chat, a fourth replaces the oldest (the core's rule).
+    if (!m_convs.pin(key, targetTs, author, by, pinnedAtMs, durationSeconds)) return false;
     persist(Records::pin(key, targetTs, author, by, pinnedAtMs, durationSeconds, false));
     if (key == m_current) showConversation(true);
     return true;
@@ -3808,9 +3688,8 @@ bool MainWindow::applyPin(const QString &key, qint64 targetTs, const QStringList
 
 void MainWindow::applyUnpin(const QString &key, qint64 targetTs, const QStringList &authors)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return;
+    const Conversation c = m_convs.value(key);
     // The author keys of a remote pin/unpin message are raw numbers/UUIDs; resolve them
     // through the referenced message the same way reactions do (authorMatches).
     const int mi = findMessage(c, targetTs, authors);
@@ -3825,7 +3704,7 @@ void MainWindow::applyUnpin(const QString &key, qint64 targetTs, const QStringLi
     };
     if (std::none_of(c.pins.cbegin(), c.pins.cend(), match)) return;
     if (key != m_current) m_view->invalidateConversation(key);
-    c.pins.erase(std::remove_if(c.pins.begin(), c.pins.end(), match), c.pins.end());
+    m_convs.unpin(key, targetTs);
     persist(Records::pin(key, targetTs, QString(), QString(), 0, -1, true));
     if (key == m_current) showConversation(true);
 }
@@ -3834,47 +3713,25 @@ void MainWindow::applyUnpin(const QString &key, qint64 targetTs, const QStringLi
 // Authors empty => match by timestamp only.
 bool MainWindow::applyDelete(const QString &key, qint64 targetTs, const QStringList &authors)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, targetTs, authors);
     if (i < 0) return false;
-    Message &m = c.msgs[i];
-    if (m.deleted) return false; // redelivery
+    const Message original = c.msgs.at(i);
+    if (original.deleted) return false; // redelivery
     if (key != m_current) m_view->invalidateConversation(key);
-    if (m_editKey == key && m_editTs == m.ts()) cancelEdit();
-    m.deleted = true;
-    m.text.clear();
-    m.textStyles.clear();
-    m.mentions.clear();
-    m.attachments.clear();
-    m.quote = Quote();
-    m.linkPreview = LinkPreview();
-    m.reactions.clear();
-    // A remotely deleted View Once message must render as a deleted-message placeholder,
-    // not as an unopened item that suggests the photo can still be viewed.
-    m.viewOnce = false;
-    m.viewOnceViewed = false;
-    m.viewOnceExpired = false;
-    // Pins may reference the message by its original timestamp or by the timestamp of
-    // the latest revision; capture the identity before the edit state is cleared.
-    const qint64 prevEditTs = m.editTs;
-    m.editTs = 0;
-    m.editCount = 0;
-
-    // Like the official clients: a deleted (or expired) message cannot stay pinned.
-    if (!c.pins.isEmpty()) {
-        c.pins.erase(std::remove_if(c.pins.begin(), c.pins.end(),
-                                    [targetTs, ts = m.ts(), prevEditTs](const PinInfo &p) {
-                                        return p.ts == targetTs || p.ts == ts || (prevEditTs > 0 && p.ts == prevEditTs);
-                                    }),
-                     c.pins.end());
-    }
+    if (m_editKey == key && m_editTs == original.ts()) cancelEdit();
+    // The core turns the message into a placeholder, drops the pins that named it and
+    // clears the edit state — the deletion rules live there, not in a local copy.
+    if (!m_convs.applyDelete(key, targetTs, resolvedAuthors(authors))) return false;
+    const Conversation updated = m_convs.value(key);
+    const int deletedAt = findMessage(updated, original.ts(), {});
+    const Message placeholder = deletedAt >= 0 ? updated.msgs.at(deletedAt) : original;
 
     // Rewrite instead of append: the old ciphertext of the message must not stay in the file.
     const int rc = m_store.rewrite(allRecords());
     if (rc != SC_OK) {
-        persist(Records::deletion(key, m)); // at least keep the placeholder after a restart
+        persist(Records::deletion(key, placeholder)); // at least keep the placeholder after a restart
         handleHistoryWriteError(rc);
     }
     if (key == m_current) showConversation(true);
@@ -3886,22 +3743,19 @@ bool MainWindow::applyEdit(const QString &key, qint64 targetTs, const QStringLis
                            qint64 newTs, const QList<TextStyleRange> &textStyles,
                            const QList<MentionRange> &mentions)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, targetTs, authors);
     if (i < 0) return false;
-    Message &m = c.msgs[i];
+    const Message m = c.msgs.at(i);
     if (newTs <= m.latestTs()) return false; // already applied / outdated revision
     if (key != m_current) m_view->invalidateConversation(key);
-    m.text = text;
-    m.textStyles = textStyles;
-    m.mentions = mentions;
-    // The preview belongs to the old body; edits do not currently regenerate it.
-    m.linkPreview = LinkPreview();
-    m.editTs = newTs;
-    m.editCount++;
-    persist(Records::edit(key, m));
+    // The core applies the edit (text, revision count, and it clears the preview that
+    // belonged to the old body).
+    if (!m_convs.applyEdit(key, targetTs, resolvedAuthors(authors), text, newTs, textStyles, mentions)) return false;
+    const Conversation updated = m_convs.value(key);
+    const int editedAt = findMessage(updated, m.ts(), {});
+    persist(Records::edit(key, editedAt >= 0 ? updated.msgs.at(editedAt) : m));
     if (key == m_current) showConversation(true);
     refreshList();
     return true;
@@ -3909,10 +3763,9 @@ bool MainWindow::applyEdit(const QString &key, qint64 targetTs, const QStringLis
 
 void MainWindow::setArchived(const QString &key, bool archived)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end() || it->archived == archived) return;
-    it->archived = archived;
-    persist(Records::archive(key, archived, it->sigArchived));
+    if (!m_convs.contains(key) || m_convs.value(key).archived == archived) return;
+    m_convs.setField(key, QStringLiteral("archived"), archived);
+    persist(Records::archive(key, archived, m_convs.value(key).sigArchived));
     refreshList();
 }
 
@@ -4096,9 +3949,8 @@ void MainWindow::setExpiration(const QString &key, int seconds)
             if (!err.isEmpty()) {
                 return;
             }
-            auto conversation = m_convs.find(key);
-            if (conversation == m_convs.end()) return;
-            conversation->expirationSeconds = seconds;
+            if (!m_convs.contains(key)) return;
+            m_convs.setField(key, QStringLiteral("expirationSeconds"), seconds);
             persist(Records::expiration(key, seconds));
         });
     } else {
@@ -4108,9 +3960,8 @@ void MainWindow::setExpiration(const QString &key, int seconds)
             if (!err.isEmpty()) {
                 return;
             }
-            auto conversation = m_convs.find(key);
-            if (conversation == m_convs.end()) return;
-            conversation->expirationSeconds = seconds;
+            if (!m_convs.contains(key)) return;
+            m_convs.setField(key, QStringLiteral("expirationSeconds"), seconds);
             persist(Records::expiration(key, seconds));
         });
     }
@@ -4120,45 +3971,23 @@ void MainWindow::setExpiration(const QString &key, int seconds)
 
 void MainWindow::startIncomingExpirationTimers(const QString &key)
 {
-    auto conversation = m_convs.find(key);
-    if (conversation == m_convs.end()) return;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (Message &message : conversation->msgs) {
-        if (message.outgoing || message.expiresInSeconds <= 0 || message.expirationStartMs > 0) continue;
-        message.expirationStartMs = now;
+    if (!m_convs.contains(key)) return;
+    // The core starts the timer of every incoming message that got one while the
+    // chat was not being looked at; the records for them are written here.
+    for (const Message &message : m_convs.startIncomingExpiration(key, QDateTime::currentMSecsSinceEpoch()))
         persist(Records::expirationUpdate(key, message));
-    }
 }
 
 void MainWindow::expireMessages()
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    bool changed = false;
-    for (Conversation &conversation : m_convs) {
-        for (int i = conversation.msgs.size() - 1; i >= 0; --i) {
-            Message &message = conversation.msgs[i];
-            if (message.viewOnce && !message.viewOnceViewed && !message.viewOnceExpired &&
-                now - message.ts() >= 45LL * 24 * 60 * 60 * 1000) {
-                message.viewOnceExpired = true;
-                if (conversation.key != m_current) m_view->invalidateConversation(conversation.key);
-                deleteAttachmentFiles(message.attachments); // the backend's stored copies too (F1)
-                message.attachments.clear();
-                message.text.clear();
-                message.textStyles.clear();
-                message.mentions.clear();
-                message.quote = Quote();
-                changed = true;
-                continue;
-            }
-            if (message.expiresInSeconds <= 0 || message.expirationStartMs <= 0) continue;
-            if (now - message.expirationStartMs < static_cast<qint64>(message.expiresInSeconds) * 1000) continue;
-            if (conversation.key != m_current) m_view->invalidateConversation(conversation.key);
-            deleteAttachmentFiles(message.attachments); // expired: the backend's copies go too (F1)
-            conversation.msgs.removeAt(i);
-            changed = true;
-        }
+    // The sweep itself is the core's rule (View Once age, disappearing-message
+    // timers); the files and the rewrite of the history are this side's.
+    const QList<Conversations::Expired> expired = m_convs.expire(QDateTime::currentMSecsSinceEpoch());
+    if (expired.isEmpty()) return;
+    for (const Conversations::Expired &entry : expired) {
+        if (entry.key != m_current) m_view->invalidateConversation(entry.key);
+        deleteAttachmentFiles(entry.message.attachments); // the backend's stored copies go too (F1)
     }
-    if (!changed) return;
 
     // Serialising and encrypting the whole history happens on the history writer thread.
     m_store.rewriteAsync(allRecords(), this, [this](int rc) {
@@ -4280,8 +4109,8 @@ void MainWindow::rebuildList()
     // Note to Self: exists as soon as the account is known and is always visible,
     // pinned at the top of the list (like the official Signal Desktop client).
     if (!m_account.isEmpty()) {
-        Conversation &self = conv(m_account, tr("Note to Self"));
-        if (self.title != tr("Note to Self")) self.title = tr("Note to Self"); // normalise legacy titles
+        const Conversation self = conv(m_account, tr("Note to Self"));
+        if (self.title != tr("Note to Self")) m_convs.setField(m_account, QStringLiteral("title"), tr("Note to Self"));
     }
 
     // Contact search: non-empty filters the chats and shows address book hits at the end.
@@ -4293,8 +4122,12 @@ void MainWindow::rebuildList()
                || (!key.startsWith(QLatin1String("g:")) && key.contains(needle, Qt::CaseInsensitive));
     };
 
+    // The rows below keep pointers to these snapshots, so the list must outlive the
+    // loop: `m_convs.all()` copies, and a pointer into a temporary dies with it.
+    const QList<Conversation> snapshot = m_convs.all();
+
     int archivedCount = 0, archivedUnread = 0;
-    for (const Conversation &c : std::as_const(m_convs)) {
+    for (const Conversation &c : snapshot) {
         if (isHiddenChat(c)) continue;
         if (c.archived) {
             ++archivedCount;
@@ -4315,7 +4148,7 @@ void MainWindow::rebuildList()
     }
 
     QList<const Conversation *> items;
-    for (const Conversation &c : std::as_const(m_convs)) {
+    for (const Conversation &c : snapshot) {
         if (!c.archived && isNoteToSelf(c.key)) continue; // pinned separately below (an archived one lives in the folder)
         if (isHiddenChat(c)) continue;
         if (c.archived == m_showArchived && matchesNeedle(c.key, c.title)) items.append(&c);
@@ -4693,7 +4526,7 @@ void MainWindow::openConversation(const QString &key)
 {
     if (!m_convs.contains(key)) return;
     switchConversation(key); // stashes the old chat's draft, restores this chat's draft
-    m_convs[m_current].unread = 0;
+    m_convs.setField(m_current, QStringLiteral("unread"), 0);
     showConversation();
     updateConversationRow(key);
     m_notifier->close(key); // the notification for this chat is obsolete now
@@ -4735,14 +4568,14 @@ void MainWindow::showConversation(bool keepScroll)
         updateMessageSearch();
         return;
     }
-    const Conversation &c = m_convs[m_current];
+    const Conversation &c = m_convs.value(m_current);
     m_title->setText(c.title);
     m_view->setReadReceiptsEnabled(m_notify.readReceipts);
     m_view->setDeliveryStatusVisible(m_notify.showDeliveryStatus);
     updateTypingIndicator();
     updateSafetyBar();
     updateGroupActions();
-    m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(c));
+    m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(m_current));
     updateMessageSearch();
     updateAudioPlaybackView();
 }
@@ -5324,14 +5157,15 @@ void MainWindow::fetchLinkPreviewThumbnail(const QString &key, qint64 ts, const 
         if (encoded.isEmpty() && res.isString()) encoded = res.toString();
         decodeThumbnailAsync(encoded, [this, key, ts, author, previewUrl](const DecodedThumb &d) {
         if (!d.ok) return;
-        auto it = m_convs.find(key);
-        if (it == m_convs.end()) return;
-        const int i = findMessage(it.value(), ts, QStringList{author});
-        if (i < 0 || it.value().msgs[i].linkPreview.url != previewUrl) return;
-        Message &m = it.value().msgs[i];
+        if (!m_convs.contains(key)) return;
+        const Conversation conversation = m_convs.value(key);
+        const int i = findMessage(conversation, ts, QStringList{author});
+        if (i < 0 || conversation.msgs[i].linkPreview.url != previewUrl) return;
+        Message m = conversation.msgs[i];
         if (key != m_current) m_view->invalidateConversation(key);
         m.linkPreview.imageThumb = d.thumb;
         if (m.linkPreview.imageThumb.isEmpty()) m.linkPreview.imageThumb = d.raw;
+        if (!m_convs.replaceMessage(key, ts, QStringList{author}, m)) return;
         persist(Records::linkPreviewUpdate(key, m));
         if (key == m_current) scheduleConversationRefresh(key);
         });
@@ -5369,13 +5203,14 @@ void MainWindow::fetchContactAvatar(const QString &key, qint64 ts, const QString
         const QByteArray data = QByteArray::fromBase64(encoded.toLatin1());
         const QImage image = AttachmentUtil::imageFromData(data);
         if (image.isNull()) return;
-        auto it = m_convs.find(key);
-        if (it == m_convs.end()) return;
-        const int i = findMessage(it.value(), ts, QStringList{author});
-        if (i < 0 || !it.value().msgs[i].hasContact) return;
-        Message &m = it.value().msgs[i];
+        if (!m_convs.contains(key)) return;
+        const Conversation conversation = m_convs.value(key);
+        const int i = findMessage(conversation, ts, QStringList{author});
+        if (i < 0 || !conversation.msgs[i].hasContact) return;
+        Message m = conversation.msgs[i];
         if (key != m_current) m_view->invalidateConversation(key);
         m.contactAvatar = QString::fromLatin1(AttachmentUtil::makeThumbnail(image).toBase64());
+        if (!m_convs.replaceMessage(key, ts, QStringList{author}, m)) return;
         if (key == m_current) scheduleConversationRefresh(key);
     });
 }
@@ -5495,7 +5330,7 @@ void MainWindow::newConversation()
                                                  QLineEdit::Normal, QString(), &ok)
                                .trimmed();
     if (!ok || recipient.isEmpty()) return;
-    Conversation &c = conv(recipient);
+    const Conversation c = conv(recipient);
     if (c.archived) setArchived(recipient, false);
     m_showArchived = false;
     switchConversation(recipient);
@@ -5717,9 +5552,8 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
     }
 
     if (pe.kind == ParsedEnvelope::ExpirationUpdate) {
-        auto conversation = m_convs.find(key);
-        if (conversation != m_convs.end() && conversation->expirationSeconds != pe.expirationSeconds) {
-            conversation->expirationSeconds = pe.expirationSeconds;
+        if (m_convs.contains(key) && m_convs.value(key).expirationSeconds != pe.expirationSeconds) {
+            m_convs.setField(key, QStringLiteral("expirationSeconds"), pe.expirationSeconds);
             persist(Records::expiration(key, pe.expirationSeconds));
         }
         return;
@@ -5804,7 +5638,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
 
     if (!pe.outgoing) {
         checkIdentities(srcKey); // a new key becomes known when its first message arrives
-        QString display = m_convs.contains(srcKey) ? m_convs[srcKey].title : QString();
+        QString display = m_convs.contains(srcKey) ? m_convs.value(srcKey).title : QString();
         if (display.isEmpty()) display = pe.srcName.isEmpty() ? pe.src : pe.srcName;
         m.sender = display;
     }
@@ -6040,9 +5874,10 @@ void MainWindow::applyReceipt(const QString &key, qint64 timestamp, int status,
     status = qBound(1, status, 2);
     const QString recipient = resolveKey(recipientKey).isEmpty() ? recipientKey : resolveKey(recipientKey);
     bool changed = false;
-    auto applyToConversation = [&](const QString &conversationKey, Conversation &conversation) {
+    auto applyToConversation = [&](const QString &conversationKey) {
+        const Conversation conversation = m_convs.value(conversationKey);
         for (int messageIndex = 0; messageIndex < conversation.msgs.size(); ++messageIndex) {
-            Message &message = conversation.msgs[messageIndex];
+            Message message = conversation.msgs.at(messageIndex);
             if (!message.outgoing || (message.ts() != timestamp && message.latestTs() != timestamp)) continue;
             RecipientReceipt receipt = message.recipientReceipts.value(recipient);
             const int oldStatus = receipt.status;
@@ -6053,29 +5888,27 @@ void MainWindow::applyReceipt(const QString &key, qint64 timestamp, int status,
             if (status == 2 && receipt.readAtMs <= 0) receipt.readAtMs = receiptTimeMs;
             if (oldStatus == receipt.status && oldDeliveredAt == receipt.deliveredAtMs && oldReadAt == receipt.readAtMs)
                 continue;
+            // The core records the state per recipient; the record keeps the file in step.
+            m_convs.setReceipt(conversationKey, message.ts(), receipt.status, recipient,
+                               status == 1 ? receiptTimeMs : 0, status == 2 ? receiptTimeMs : 0);
             message.recipientReceipts.insert(recipient, receipt);
-            const int previousAggregate = message.receiptStatus;
-            message.receiptStatus = previousAggregate;
-            for (auto it = message.recipientReceipts.cbegin(); it != message.recipientReceipts.cend(); ++it)
-                message.receiptStatus = qMax(message.receiptStatus, it.value().status);
+            message.receiptStatus = qMax(message.receiptStatus, receipt.status);
             m_view->updateMessageReceipt(conversationKey, messageIndex, message.receiptStatus);
             persist(Records::receiptStatusUpdate(conversationKey, message));
             changed = true;
         }
     };
 
-    auto direct = m_convs.find(key);
-    if (direct != m_convs.end()) applyToConversation(key, direct.value());
+    if (m_convs.contains(key)) applyToConversation(key);
     // Group receipts identify the member, while the acknowledged timestamp identifies the sent
     // message. If the direct conversation has no matching outgoing message, search group chats.
     if (!changed) {
-        for (auto conversation = m_convs.begin(); conversation != m_convs.end(); ++conversation)
-            if (conversation.key() != key) applyToConversation(conversation.key(), conversation.value());
+        for (const QString &conversationKey : m_convs.keys())
+            if (conversationKey != key) applyToConversation(conversationKey);
     }
     // Receipt updates only change the two status ticks. The view is updated in place,
     // including cached background conversations; rebuilding the full message layout here
     // made ordinary delivery/read events block the GUI for long histories.
-    Q_UNUSED(changed);
 }
 
 void MainWindow::showMessageDetails(int idx)
@@ -6305,8 +6138,8 @@ void MainWindow::addRecipient(QJsonObject &params, const Conversation &c) const
 
 void MainWindow::startReply(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation &c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &c = m_convs.value(m_current);
     const Message &m = c.msgs[idx];
     if (m.deleted) return;
     m_replyQuote = Quote();
@@ -6323,8 +6156,8 @@ void MainWindow::startReply(int idx)
 
 void MainWindow::forwardMessage(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation &sourceConversation = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &sourceConversation = m_convs.value(m_current);
     const QString sourceKey = sourceConversation.key;
     const Message source = sourceConversation.msgs.at(idx);
     // A consumed or unopened View Once message must never be re-uploaded from the desktop client.
@@ -6348,9 +6181,11 @@ void MainWindow::forwardMessage(int idx)
     auto *list = new QListWidget(&dialog);
     layout->addWidget(list, 1);
 
+    // Same as in rebuildList: the pointers must point into a list that outlives the loop.
+    const QList<Conversation> chats = m_convs.all();
     QList<const Conversation *> destinations;
-    destinations.reserve(m_convs.size());
-    for (const Conversation &c : std::as_const(m_convs)) {
+    destinations.reserve(chats.size());
+    for (const Conversation &c : chats) {
         if (c.blocked || isHiddenChat(c)) continue;
         destinations.append(&c);
     }
@@ -6568,7 +6403,7 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
         }
 
         qint64 temporaryTimestamp = preview.ts();
-        while (findMessage(m_convs[key], temporaryTimestamp, {}) >= 0) {
+        while (findMessage(m_convs.value(key), temporaryTimestamp, {}) >= 0) {
             ++temporaryTimestamp;
             preview.time = QDateTime::fromMSecsSinceEpoch(temporaryTimestamp);
         }
@@ -6579,10 +6414,7 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
         pending.message = preview;
         m_pendingSends.insert(pendingId, pending);
 
-        Conversation &target = m_convs[key];
-        int at = target.msgs.size();
-        while (at > 0 && target.msgs.at(at - 1).sortTs() > preview.sortTs()) --at;
-        target.msgs.insert(at, preview);
+        m_convs.insertMessage(key, preview, preview.orderTs);
         if (key == m_current) showConversation(true);
         refreshList();
         ++started;
@@ -6635,7 +6467,7 @@ void MainWindow::sendMessage()
     const QJsonArray textStyles = prepared.textStyles;
     const QList<MentionRange> mentions = prepared.mentions;
     if (text.isEmpty() && m_pendingFiles.isEmpty()) return;
-    if (m_convs[m_current].blocked) {
+    if (m_convs.value(m_current).blocked) {
         return;
     }
     const QString pendingPreviewUrl = firstHttpsLink(rawText);
@@ -6745,7 +6577,7 @@ void MainWindow::sendMessage()
     preview.time = QDateTime::currentDateTime();
     preview.textStyles = styleRangesFromJson(textStyles);
     qint64 temporaryTimestamp = preview.ts();
-    Conversation &target = m_convs[m_current];
+    const Conversation target = m_convs.value(m_current);
     while (findMessage(target, temporaryTimestamp, {}) >= 0) {
         ++temporaryTimestamp;
         preview.time = QDateTime::fromMSecsSinceEpoch(temporaryTimestamp);
@@ -6769,9 +6601,7 @@ void MainWindow::sendMessage()
     pending.message = preview;
     m_pendingSends.insert(pendingId, pending);
 
-    int at = target.msgs.size();
-    while (at > 0 && target.msgs[at - 1].sortTs() > preview.sortTs()) --at;
-    target.msgs.insert(at, preview);
+    const int at = m_convs.insertMessage(key, preview, preview.orderTs);
 
     m_input->clear();
     m_dismissedPreviewUrl.clear();
@@ -6783,7 +6613,7 @@ void MainWindow::sendMessage()
     if (key == m_current) {
         // The new local echo is always ordered at the end. Append just that item instead
         // of rebuilding the whole chat history after a single outgoing message.
-        if (at == target.msgs.size() - 1 && m_view->messageCount() == at)
+        if (at == m_convs.value(key).msgs.size() - 1 && m_view->messageCount() == at)
             m_view->appendMessage(preview);
         else
             showConversation(true);
@@ -6856,8 +6686,8 @@ void MainWindow::sendMessage()
 
 void MainWindow::startEdit(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation &c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &c = m_convs.value(m_current);
     const Message &m = c.msgs[idx];
     if (!m.canEdit(QDateTime::currentMSecsSinceEpoch())) {
         return;
@@ -6888,7 +6718,7 @@ void MainWindow::editLastMessage()
     if (!m_input->text().isEmpty() || !m_editKey.isEmpty() || !m_pendingFiles.isEmpty() || !m_convs.contains(m_current))
         return;
 
-    const Conversation &conversation = m_convs[m_current];
+    const Conversation &conversation = m_convs.value(m_current);
     for (int i = conversation.msgs.size() - 1; i >= 0; --i) {
         const Message &message = conversation.msgs[i];
         if (!message.outgoing || message.authorKey != m_account) continue;
@@ -6992,8 +6822,8 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
 
 void MainWindow::sendReaction(int idx, const QString &emoji)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
     if (m.deleted) return;
     const QString author = effectiveAuthor(c, m);
@@ -7077,7 +6907,7 @@ void MainWindow::showAttachMenu()
 void MainWindow::sendContactCard()
 {
     if (!m_convs.contains(m_current) || !supportsContacts()) return;
-    const Conversation c = m_convs[m_current];
+    const Conversation c = m_convs.value(m_current);
     if (c.blocked) return;
     if (m_contacts.isEmpty()) return;
 
@@ -7179,10 +7009,7 @@ void MainWindow::sendContactCard()
     pending.message = preview;
     m_pendingSends.insert(pendingId, pending);
 
-    Conversation &target = m_convs[key];
-    int at = target.msgs.size();
-    while (at > 0 && target.msgs[at - 1].sortTs() > preview.sortTs()) --at;
-    target.msgs.insert(at, preview);
+    m_convs.insertMessage(key, preview, preview.orderTs);
     if (key == m_current) showConversation(true);
     refreshList();
 
@@ -7211,8 +7038,8 @@ void MainWindow::sendContactCard()
 // official clients. Cards without a phone number cannot be opened.
 void MainWindow::openContactChat(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Message m = m_convs[m_current].msgs[idx];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Message m = m_convs.value(m_current).msgs[idx];
     if (m.deleted || !m.hasContact) return;
     // Like the official clients: open (or create) the 1:1 chat with the contact on the
     // card. The card may carry only a phone number, only a UUID (Signal hides phone
@@ -7237,7 +7064,7 @@ void MainWindow::openContactChat(int idx)
 void MainWindow::createPoll()
 {
     if (!m_convs.contains(m_current) || !supportsPolls()) return;
-    const Conversation c = m_convs[m_current];
+    const Conversation c = m_convs.value(m_current);
     if (c.blocked) return;
 
     PollDialog dialog(this);
@@ -7274,10 +7101,7 @@ void MainWindow::createPoll()
     pending.message = preview;
     m_pendingSends.insert(pendingId, pending);
 
-    Conversation &target = m_convs[key];
-    int at = target.msgs.size();
-    while (at > 0 && target.msgs[at - 1].sortTs() > preview.sortTs()) --at;
-    target.msgs.insert(at, preview);
+    m_convs.insertMessage(key, preview, preview.orderTs);
     if (key == m_current) showConversation(true);
     refreshList();
 
@@ -7307,8 +7131,8 @@ void MainWindow::createPoll()
 // the chosen option again takes it back), multiple choice toggles the option.
 void MainWindow::sendPollVote(int idx, int optionIndex)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
     if (m.deleted || !m.hasPoll || m.poll.terminated) return;
     if (optionIndex < 0 || optionIndex >= m.poll.options.size()) return;
@@ -7347,8 +7171,8 @@ void MainWindow::sendPollVote(int idx, int optionIndex)
 // "End poll" in the message menu: only the poll's author can do this, like the official clients.
 void MainWindow::sendPollTerminate(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
     if (m.deleted || !m.hasPoll || m.poll.terminated || !m.outgoing) return;
 
@@ -7368,8 +7192,8 @@ void MainWindow::sendPollTerminate(int idx)
 // "View votes…": the poll question and, per option, who voted for it.
 void MainWindow::showPollVotes(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation &c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &c = m_convs.value(m_current);
     const Message &m = c.msgs[idx];
     if (!m.hasPoll) return;
 
@@ -7419,12 +7243,11 @@ bool MainWindow::applyPollVote(const QString &key, qint64 targetTs, const QStrin
                                const QList<int> &optionIndexes, int voteCount, qint64 voteTs)
 {
     if (voter.isEmpty()) return false;
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, targetTs, authors);
     if (i < 0) return false;
-    Message &m = c.msgs[i];
+    const Message m = c.msgs.at(i);
     if (m.deleted || !m.hasPoll) return false;
     const QString author = effectiveAuthor(c, m);
 
@@ -7440,14 +7263,7 @@ bool MainWindow::applyPollVote(const QString &key, qint64 targetTs, const QStrin
     if (!newer) return false;
     if (key != m_current) m_view->invalidateConversation(key);
 
-    PollVote vote;
-    vote.optionIndexes = indexes;
-    vote.voteCount = voteCount;
-    vote.voteTs = voteTs;
-    if (indexes.isEmpty())
-        m.poll.votes.remove(voter);
-    else
-        m.poll.votes.insert(voter, vote);
+    if (!m_convs.applyPollVote(key, targetTs, author, voter, indexes, voteCount, voteTs)) return false;
     persist(Records::pollVote(key, m.ts(), author, voter, indexes, voteCount, voteTs));
 
     // Like the official clients: the poll author is told about new votes on their poll.
@@ -7464,17 +7280,16 @@ bool MainWindow::applyPollVote(const QString &key, qint64 targetTs, const QStrin
 
 bool MainWindow::applyPollTerminate(const QString &key, qint64 targetTs, const QStringList &authors)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end()) return false;
-    Conversation &c = it.value();
+    if (!m_convs.contains(key)) return false;
+    const Conversation c = m_convs.value(key);
     const int i = findMessage(c, targetTs, authors);
     if (i < 0) return false;
-    Message &m = c.msgs[i];
+    const Message m = c.msgs.at(i);
     if (m.deleted || !m.hasPoll || m.poll.terminated) return false;
     if (key != m_current) m_view->invalidateConversation(key);
     // findMessage already matched the poll author: a terminate from someone else's
     // number/UUID never finds the message and is dropped, like the official clients.
-    m.poll.terminated = true;
+    if (!m_convs.terminatePoll(key, targetTs, resolvedAuthors(authors))) return false;
     persist(Records::pollTerminate(key, m));
     if (key == m_current) showConversation(true);
     return true;
@@ -7486,8 +7301,8 @@ bool MainWindow::applyPollTerminate(const QString &key, qint64 targetTs, const Q
 // update before the backend accepts them (see docs).
 void MainWindow::sendPin(int idx, qint64 durationSeconds)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
     if (m.deleted || m.viewOnce) return;
     const QString author = effectiveAuthor(c, m);
@@ -7511,8 +7326,8 @@ void MainWindow::sendPin(int idx, qint64 durationSeconds)
 
 void MainWindow::sendUnpin(int idx)
 {
-    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs[m_current].msgs.size()) return;
-    const Conversation c = m_convs[m_current];
+    if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
     PinInfo pin;
     pin.ts = m.latestTs();
@@ -7523,7 +7338,7 @@ void MainWindow::sendUnpin(int idx)
 void MainWindow::sendUnpinFor(const PinInfo &pin)
 {
     if (!m_convs.contains(m_current)) return;
-    const Conversation c = m_convs[m_current];
+    const Conversation c = m_convs.value(m_current);
 
     QJsonObject p{{QStringLiteral("targetAuthor"), pin.authorKey},
                   {QStringLiteral("targetTimestamp"), QJsonValue(static_cast<qint64>(pin.ts))}};
@@ -7538,37 +7353,28 @@ void MainWindow::sendUnpinFor(const PinInfo &pin)
     });
 }
 
-QList<PinInfo> MainWindow::activePins(const Conversation &c) const
+QList<PinInfo> MainWindow::activePins(const QString &key) const
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    QList<PinInfo> out;
-    for (const PinInfo &pin : c.pins)
-        if (!pin.isExpired(now)) out.append(pin);
-    return out;
+    // Which pins are still alive is the core's rule (a duration counts from the
+    // moment the pin arrived).
+    return m_convs.activePins(key, QDateTime::currentMSecsSinceEpoch());
 }
 
 void MainWindow::pruneExpiredPins()
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    bool currentChanged = false;
-    for (auto it = m_convs.begin(); it != m_convs.end(); ++it) {
-        const int before = it->pins.size();
-        it->pins.erase(std::remove_if(it->pins.begin(), it->pins.end(),
-                                      [now](const PinInfo &p) { return p.isExpired(now); }),
-                       it->pins.end());
-        if (it.key() == m_current && before != it->pins.size()) currentChanged = true;
-    }
+    // The core drops the pins whose duration ran out and names the chats it changed.
+    const QStringList changed = m_convs.prunePins(QDateTime::currentMSecsSinceEpoch());
     // No persist() here: allRecords() is rebuilt from c.pins, so expired pins vanish
     // with the next rewrite, and a crash only resurrects a pin that expires again.
-    if (currentChanged) showConversation(true);
+    if (changed.contains(m_current)) showConversation(true);
 }
 
 // Options menu of the banner "…" button / right-click: show or unpin one of the pins.
 void MainWindow::showPinBannerMenu(const QPoint &globalPos)
 {
     if (!m_convs.contains(m_current)) return;
-    const Conversation c = m_convs[m_current];
-    const QList<PinInfo> pins = activePins(c);
+    const Conversation c = m_convs.value(m_current);
+    const QList<PinInfo> pins = activePins(m_current);
     if (pins.isEmpty()) return;
 
     QMenu menu(this);
@@ -7691,11 +7497,11 @@ void MainWindow::fetchThumbnails(const QString &key, qint64 ts, const QString &a
             if (encoded.isEmpty() && res.isString()) encoded = res.toString();
             // Decoding and scaling a photo takes tens of milliseconds: not on the GUI thread.
             decodeThumbnailAsync(encoded, [this, key, ts, author, a](const DecodedThumb &d) {
-            auto cit = m_convs.find(key);
-            if (!d.ok || cit == m_convs.end()) return;
-            const int i = findMessage(cit.value(), ts, QStringList{author});
-            if (i < 0 || a >= cit.value().msgs[i].attachments.size()) return;
-            Message &mm = cit.value().msgs[i];
+            if (!d.ok || !m_convs.contains(key)) return;
+            const Conversation conversation = m_convs.value(key);
+            const int i = findMessage(conversation, ts, QStringList{author});
+            if (i < 0 || a >= conversation.msgs[i].attachments.size()) return;
+            Message mm = conversation.msgs[i];
             if (key != m_current) m_view->invalidateConversation(key);
             Attachment &at = mm.attachments[a];
             at.width = d.size.width();
@@ -7705,6 +7511,7 @@ void MainWindow::fetchThumbnails(const QString &key, qint64 ts, const QString &a
             // limit and make the whole history file fail to open. A missing
             // thumbnail only means no preview until the image is opened.
             at.thumb = d.thumb;
+            if (!m_convs.replaceMessage(key, ts, QStringList{author}, mm)) return;
             persist(Records::attachmentsUpdate(key, mm));
             if (key == m_current) scheduleConversationRefresh(key);
             });
@@ -7817,8 +7624,8 @@ void MainWindow::deleteAttachmentFiles(const QList<Attachment> &attachments)
 
 void MainWindow::loadAnimatedAttachment(int messageIndex, int attachmentIndex)
 {
-    if (!m_convs.contains(m_current) || messageIndex < 0 || messageIndex >= m_convs[m_current].msgs.size()) return;
-    const Conversation &conversation = m_convs[m_current];
+    if (!m_convs.contains(m_current) || messageIndex < 0 || messageIndex >= m_convs.value(m_current).msgs.size()) return;
+    const Conversation &conversation = m_convs.value(m_current);
     const Message &message = conversation.msgs[messageIndex];
     if (attachmentIndex < 0 || attachmentIndex >= message.attachments.size()) return;
     const Attachment attachment = message.attachments[attachmentIndex];
@@ -7838,7 +7645,7 @@ void MainWindow::loadAnimatedAttachment(int messageIndex, int attachmentIndex)
         if (!error.isEmpty() || data.isEmpty()) return;
         QTimer::singleShot(0, this, [this, key, author, timestamp, attachmentIndex, data] {
             if (m_current != key || !m_convs.contains(key)) return;
-            const int index = findMessage(m_convs[key], timestamp, {author});
+            const int index = findMessage(m_convs.value(key), timestamp, {author});
             if (index >= 0) m_view->setAnimatedAttachment(index, attachmentIndex, data);
         });
     });
@@ -7885,7 +7692,7 @@ void MainWindow::fetchAttachmentData(const QString &key, const Attachment &att,
         return;
     }
     QJsonObject p{{QStringLiteral("id"), att.id}};
-    addRecipient(p, m_convs[key]);
+    addRecipient(p, m_convs.value(key));
     // The image may not be stored under the id (a sticker sent from another device has no
     // local copy, or it was swept): an installed pack serves it instead.
     QJsonObject packFallback;
@@ -7935,11 +7742,11 @@ void MainWindow::downloadParkedAttachment(const QString &key, const QString &id,
 
 void MainWindow::consumeViewOnce(const QString &key, qint64 timestamp, const QString &author, bool expired)
 {
-    auto conversation = m_convs.find(key);
-    if (conversation == m_convs.end()) return;
-    const int index = findMessage(conversation.value(), timestamp, QStringList{author});
+    if (!m_convs.contains(key)) return;
+    const Conversation conversation = m_convs.value(key);
+    const int index = findMessage(conversation, timestamp, QStringList{author});
     if (index < 0) return;
-    Message &message = conversation->msgs[index];
+    Message message = conversation.msgs.at(index);
     if (!message.viewOnce || message.viewOnceViewed || message.viewOnceExpired) return;
     if (key != m_current) m_view->invalidateConversation(key);
 
@@ -7955,6 +7762,7 @@ void MainWindow::consumeViewOnce(const QString &key, qint64 timestamp, const QSt
     message.textStyles.clear();
     message.mentions.clear();
     message.quote = Quote();
+    if (!m_convs.replaceMessage(key, timestamp, QStringList{author}, message)) return;
     persist(Records::viewOnceUpdate(key, message));
 
     if (!expired) {
@@ -7972,7 +7780,7 @@ void MainWindow::consumeViewOnce(const QString &key, qint64 timestamp, const QSt
 void MainWindow::openAttachment(int msgIdx, int attIdx)
 {
     if (!m_convs.contains(m_current)) return;
-    const Conversation &c = m_convs[m_current];
+    const Conversation &c = m_convs.value(m_current);
     if (msgIdx < 0 || msgIdx >= c.msgs.size() || attIdx < 0 || attIdx >= c.msgs[msgIdx].attachments.size()) return;
     const Message selectedMessage = c.msgs[msgIdx];
     const Attachment att = selectedMessage.attachments[attIdx];
@@ -8023,8 +7831,8 @@ void MainWindow::openAttachment(int msgIdx, int attIdx)
         fetchAttachmentData(key, att, [this, key, author, timestamp, attIdx, att]
                             (const QByteArray &data, const QString &error) {
             if (m_current != key || !m_convs.contains(key)) return;
-            const int index = findMessage(m_convs[key], timestamp, {author});
-            if (index < 0 || attIdx >= m_convs[key].msgs[index].attachments.size()) return;
+            const int index = findMessage(m_convs.value(key), timestamp, {author});
+            if (index < 0 || attIdx >= m_convs.value(key).msgs[index].attachments.size()) return;
             m_view->setVideoLoading(index, attIdx, false);
             if (!error.isEmpty() || data.isEmpty()) {
                 return;
@@ -8114,7 +7922,7 @@ void MainWindow::openAttachment(int msgIdx, int attIdx)
 void MainWindow::toggleAudioAttachment(int msgIdx, int attIdx)
 {
     if (!m_convs.contains(m_current)) return;
-    const Conversation &conversation = m_convs[m_current];
+    const Conversation &conversation = m_convs.value(m_current);
     if (msgIdx < 0 || msgIdx >= conversation.msgs.size() || attIdx < 0 ||
         attIdx >= conversation.msgs[msgIdx].attachments.size()) return;
     const Message &message = conversation.msgs[msgIdx];
@@ -8185,8 +7993,8 @@ void MainWindow::updateAudioPlaybackView()
         if (m_view) m_view->setAudioPlayback(-1, -1, false, false, 0, 0);
         return;
     }
-    const int index = findMessage(m_convs[m_current], m_audioMessageTs, {});
-    if (index < 0 || m_audioAttachmentIndex >= m_convs[m_current].msgs[index].attachments.size()) {
+    const int index = findMessage(m_convs.value(m_current), m_audioMessageTs, {});
+    if (index < 0 || m_audioAttachmentIndex >= m_convs.value(m_current).msgs[index].attachments.size()) {
         m_view->setAudioPlayback(-1, -1, false, false, 0, 0);
         return;
     }
@@ -8198,7 +8006,7 @@ void MainWindow::updateAudioPlaybackView()
 void MainWindow::saveAttachment(int msgIdx, int attIdx)
 {
     if (!m_convs.contains(m_current)) return;
-    const Conversation &c = m_convs[m_current];
+    const Conversation &c = m_convs.value(m_current);
     if (msgIdx < 0 || msgIdx >= c.msgs.size() || attIdx < 0 || attIdx >= c.msgs[msgIdx].attachments.size()) return;
     if (c.msgs[msgIdx].viewOnce) return;
     const Attachment att = c.msgs[msgIdx].attachments[attIdx];
@@ -8396,7 +8204,7 @@ void MainWindow::updateTray()
 {
     if (!m_tray) return;
     int unread = 0;
-    for (const Conversation &c : std::as_const(m_convs))
+    for (const Conversation &c : m_convs.all())
         if (!isHiddenChat(c)) unread += c.unread;
     if (unread != m_trayUnread) {
         m_trayUnread = unread;
@@ -8508,7 +8316,7 @@ void MainWindow::activateConversation(const QString &key)
     showNormal();
     raise();
     activateWindow();
-    m_showArchived = m_convs[key].archived;
+    m_showArchived = m_convs.value(key).archived;
     openConversation(key);
 }
 
@@ -8539,13 +8347,13 @@ void MainWindow::openMediaGallery(const QString &key)
         // Let the chat finish loading before scrolling to the message.
         QTimer::singleShot(0, this, [this, key, ts] {
             if (m_current != key || !m_convs.contains(key)) return;
-            const int index = findMessage(m_convs[key], ts, {});
+            const int index = findMessage(m_convs.value(key), ts, {});
             if (index >= 0) m_view->scrollToMessage(index);
         });
     };
 
     m_galleryKey = key;
-    m_gallery = new MediaGalleryDialog(m_convs[key].title, host, this);
+    m_gallery = new MediaGalleryDialog(m_convs.value(key).title, host, this);
     m_gallery->show();
     m_gallery->raise();
     m_gallery->activateWindow();
@@ -8553,9 +8361,8 @@ void MainWindow::openMediaGallery(const QString &key)
 
 void MainWindow::setMuted(const QString &key, bool muted)
 {
-    auto it = m_convs.find(key);
-    if (it == m_convs.end() || it->muted == muted) return;
-    it->muted = muted;
+    if (!m_convs.contains(key) || m_convs.value(key).muted == muted) return;
+    m_convs.setField(key, QStringLiteral("muted"), muted);
     persist(Records::mute(key, muted));
     refreshList();
 }
@@ -8573,12 +8380,11 @@ void MainWindow::setBlocked(const QString &key, bool blocked)
     m_cli.call(blocked ? QStringLiteral("block") : QStringLiteral("unblock"),
                QJsonObject{{QStringLiteral("recipient"), QJsonArray{recipient}}},
                [this, key, blocked](const QJsonValue &, const QString &err) {
-        auto convIt = m_convs.find(key);
         if (!err.isEmpty()) {
             return;
         }
-        if (convIt == m_convs.end() || convIt->blocked == blocked) return;
-        convIt->blocked = blocked;
+        if (!m_convs.contains(key) || m_convs.value(key).blocked == blocked) return;
+        m_convs.setField(key, QStringLiteral("blocked"), blocked);
         persist(Records::blocked(key, blocked));
         refreshList();
     });
@@ -8624,7 +8430,7 @@ void MainWindow::openMessageRequests()
         if (m_convs.contains(key)) {
             m_showArchived = false;
             switchConversation(key);
-            m_convs[key].unread = 0;
+            m_convs.setField(key, QStringLiteral("unread"), 0);
             showConversation();
             focusComposer();
         }
@@ -8640,7 +8446,7 @@ void MainWindow::openMessageRequests()
         m_declined.insert(key);
         persist(Records::requestDeclined(key));
         if (m_convs.contains(key)) {
-            m_convs[key].blocked = true;
+            m_convs.setField(key, QStringLiteral("blocked"), true);
             persist(Records::blocked(key, true));
         }
         refreshList();
@@ -8909,7 +8715,7 @@ void MainWindow::showComposerPicker()
 void MainWindow::sendSticker(const QString &packId, int stickerId, const QByteArray &imageData)
 {
     if (packId.isEmpty() || stickerId < 0 || imageData.isEmpty() || !m_convs.contains(m_current)) return;
-    const Conversation c = m_convs[m_current];
+    const Conversation c = m_convs.value(m_current);
     if (m_editKey.size() > 0) return;
 
     const Quote quote = m_replyQuote;
@@ -8943,7 +8749,7 @@ void MainWindow::sendSticker(const QString &packId, int stickerId, const QByteAr
     preview.expiresInSeconds = c.expirationSeconds;
     preview.quote = quote;
     preview.attachments.append(attachment);
-    Conversation &target = m_convs[m_current];
+    const Conversation target = m_convs.value(m_current);
     qint64 temporaryTimestamp = preview.ts();
     while (findMessage(target, temporaryTimestamp, {}) >= 0) {
         ++temporaryTimestamp;
@@ -8958,9 +8764,7 @@ void MainWindow::sendSticker(const QString &packId, int stickerId, const QByteAr
     pending.temporaryTimestamp = temporaryTimestamp;
     pending.message = preview;
     m_pendingSends.insert(pendingId, pending);
-    int at = target.msgs.size();
-    while (at > 0 && target.msgs[at - 1].sortTs() > preview.sortTs()) --at;
-    target.msgs.insert(at, preview);
+    m_convs.insertMessage(key, preview, preview.orderTs);
     m_replyQuote = Quote();
     updateReplyBar();
     showConversation(true);

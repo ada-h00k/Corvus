@@ -6,6 +6,10 @@
 #include <QString>
 
 // Safety numbers as reported by signal-cli ("listIdentities").
+//
+// The rules live in Rust (`crates/corvus-core/src/domain/safety_number.rs`) and
+// are reached through the CXX-Qt bridge; SafetyNumber.cpp keeps the Qt-side
+// plumbing (JSON parsing, containers, translations) and forwards everything else.
 namespace SafetyNumber {
 
 struct Identity {
@@ -19,8 +23,8 @@ struct Identity {
 
     QString digits() const;
     bool hasSafetyNumber() const;   // exactly 60 digits
-    bool isVerified() const { return trustLevel == QLatin1String("TRUSTED_VERIFIED"); }
-    bool isUntrusted() const { return trustLevel == QLatin1String("UNTRUSTED"); }
+    bool isVerified() const;
+    bool isUntrusted() const;
 };
 
 constexpr int kDigits = 60;

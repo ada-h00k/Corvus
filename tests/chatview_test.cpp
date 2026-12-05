@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QImage>
@@ -480,21 +481,17 @@ int main(int argc, char **argv)
         CHECK(videoRect.width() >= 200);
         CHECK(videoRect.height() >= 100);
         CHECK(videoView.plainText().contains("[video: clip.mp4]"));
-        videoView.playVideoAttachment(0, 0, QStringLiteral("/missing-test-video.mp4"));
-        auto *progress = videoView.findChild<QSlider *>(QStringLiteral("videoProgress"));
-        CHECK(progress != nullptr);
-        if (progress) {
-            CHECK(progress->maximum() == 1000);
-            QTest::mouseClick(progress, Qt::LeftButton, Qt::NoModifier,
-                              QPoint(progress->width() - 5, progress->height() / 2));
-            CHECK(progress->value() > 700);
+        // Playback lives in a standalone viewer dialog now, not inside the bubble view: the
+        // view opens it and hands over the local path.
+        videoView.openVideoAttachment(0, 0, QStringLiteral("/missing-test-video.mp4"));
+        pump();
+        auto *viewer = videoView.findChild<QDialog *>();
+        CHECK(viewer != nullptr);
+        if (viewer) {
+            CHECK(viewer->windowTitle().contains(QStringLiteral("clip.mp4")));
+            viewer->close();
         }
-        CHECK(videoView.findChild<QToolButton *>(QStringLiteral("videoPlayPause")) != nullptr);
-        auto *elapsed = videoView.findChild<QLabel *>(QStringLiteral("videoElapsed"));
-        auto *remaining = videoView.findChild<QLabel *>(QStringLiteral("videoRemaining"));
-        CHECK(elapsed && elapsed->text() == QStringLiteral("00:00"));
-        CHECK(remaining && remaining->text() == QStringLiteral("-00:00"));
-        videoView.stopVideoPlayback();
+        pump();
         QSignalSpy spy(&videoView, &ChatView::attachmentActivated);
         click(videoView.viewport(), videoRect.center());
         CHECK(spy.count() == 1);

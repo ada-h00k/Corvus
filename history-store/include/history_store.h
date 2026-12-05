@@ -50,6 +50,31 @@ int sc_store_change_passphrase(ScStore *s, const char *old_pass, const char *new
 void sc_store_close(ScStore *s);
 void sc_string_free(char *s);
 
+/*
+ * Background writer: the queue, the batching (one write + one fsync per burst)
+ * and the ordering live in Rust (src/writer.rs). The Qt front end only forwards
+ * to it and routes the events to its event loop.
+ *
+ * The event callback runs on the writer thread and must not block.
+ *   kind 0: an append failed                        (token unused, code set)
+ *   kind 1: a queued rewrite finished               (token, code set)
+ */
+typedef struct ScWriter ScWriter;
+typedef void (*ScEventFn)(void *user, int kind, int token, int code);
+
+/* Opens (create = 0) or creates (create = 1) the file and starts the writer.
+ * Returns NULL on error (*err set). On success *records_json holds the decrypted
+ * records when opening (free with sc_string_free); it stays NULL on create. */
+ScWriter *sc_writer_start(const char *path, const char *passphrase, int create,
+                          char **records_json, int *err, ScEventFn on_event, void *user);
+int sc_writer_append(ScWriter *w, const char *record_json);
+int sc_writer_rewrite_async(ScWriter *w, const char *records_json, int token);
+int sc_writer_rewrite(ScWriter *w, const char *records_json);
+int sc_writer_change_passphrase(ScWriter *w, const char *old_pass, const char *new_pass);
+void sc_writer_flush(ScWriter *w);
+/* Writes what is still queued, stops the writer thread and closes the store. */
+void sc_writer_close(ScWriter *w);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,26 @@
+[package]
+name = "corvus-core"
+version = "1.8.8"
+edition = "2021"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+publish = false
+description = "Corvus application core: non-visual logic behind a CXX-Qt bridge"
+
+# Both: the staticlib is what CMake links, the rlib lets `cargo test` build the
+# Qt-independent domain modules without a Qt toolchain.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# The CXX-Qt bridge (KDAB) that exposes the core to the Qt Widgets front end.
+# Keep cxx-qt, cxx-qt-lib and cxx-qt-build on the same minor version.
+cxx = "1.0"
+cxx-qt = "0.7"
+cxx-qt-lib = { version = "0.7", features = ["qt_gui"] }
+# JSON is the boundary to the backend: the core normalizes the JSON-RPC
+# notifications in Rust and only text crosses the bridge.
+serde_json = "1"
+
+[build-dependencies]
+cxx-qt-build = "0.7"

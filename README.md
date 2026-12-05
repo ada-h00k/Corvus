@@ -131,6 +131,8 @@ Corvus stores its chat history in an encrypted `history.corvus` file. By default
 
 The Qt app requires a C++17 compiler, CMake 3.16 or newer, Qt 6 (Widgets, Network, Multimedia, MultimediaWidgets and Svg), QtKeychain 0.14 or newer, and Rust with Cargo.
 
+The application core (`crates/corvus-core`) is written in Rust and reaches the Qt Widgets front end through [CXX-Qt](https://github.com/KDAB/cxx-qt); CMake builds it with Cargo, so Qt's `qmake` has to be available in `PATH` (or named by the `QMAKE` environment variable) for the Rust build to find the same Qt. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
 On Debian/Ubuntu, install the build dependencies and compile:
 
 ```sh
