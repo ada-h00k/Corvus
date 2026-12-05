@@ -2045,6 +2045,8 @@ bool MainWindow::resetForFreshStart()
     m_contacts.clear();
     m_hiddenContacts.clear();
     m_declined.clear(); // persisted as history records; the fresh store starts without any
+    m_leftGroups.clear();
+    m_unlistedGroups.clear();
     m_drafts.clear();
     m_pendingReadReceipts.clear();
     m_typingUntil.clear();
@@ -2215,15 +2217,25 @@ void MainWindow::loadContactsAndGroups()
                 continue;
             }
             m_hiddenContacts.remove(key);
+            // corvus-cli lists everyone it ever saw (old contact syncs, group members, people who
+            // wrote). "isContact" says whether the phone's own contact list has the person, which
+            // is what Signal Desktop and the phone show. Only an explicit false hides the entry
+            // from the search and pickers; a backend without the field, or one that could not
+            // read the phone's list, leaves everything as it was. Existing chats are never hidden.
+            const QJsonValue isContactValue = c.value(QStringLiteral("isContact"));
+            const bool phoneHasContact = !isContactValue.isBool() || isContactValue.toBool();
             // Blocked contacts without a chat are not offered by the search (only a chat with the
             // "🚫" marker offers the unblock action).
-            if (!blocked || m_convs.contains(key)) m_contacts.insert(key, title.isEmpty() ? key : title);
+            if ((!blocked || m_convs.contains(key)) && (phoneHasContact || m_convs.contains(key)))
+                m_contacts.insert(key, title.isEmpty() ? key : title);
 
             // signal-cli lists every known recipient (address book, group members, …), not just
-            // people we have chatted with. Only show a chat once there is one: local history,
-            // a new message, or an archived chat on the phone.
+            // people we have chatted with. Only follow the state of chats that exist here: local
+            // history or a new message creates one. The phone's archive flag alone does not: it
+            // stays set for people whose chat was deleted there, and every start then brought
+            // back an empty chat for them (isEmptyGhost).
             const bool sig = c.value(QStringLiteral("isArchived")).toBool();
-            if (!m_convs.contains(key) && !sig) continue;
+            if (!m_convs.contains(key)) continue;
 
             Conversation &cv2 = conv(key, key);
             if (blocked != cv2.blocked) { // e.g. blocked on the phone: follow signal-cli
@@ -2246,6 +2258,7 @@ void MainWindow::loadContactsAndGroups()
                 persist(Records::archive(key, cv2.archived, sig));
             }
         }
+        pruneEmptyChats();
         refreshList();
         checkIdentities(); // any safety number that changed while Corvus was not running
     });
@@ -2253,14 +2266,59 @@ void MainWindow::loadContactsAndGroups()
     refreshGroups();
 }
 
+// An empty one-to-one chat that nobody is using: no message, no draft, no pending send, not
+// open, no nickname, not blocked, no disappearing-messages timer. Signal Desktop and the phone
+// do not list those, and Corvus ended up with them for contacts that had been removed there (a
+// chat typed in under a username, an archive flag that stayed set, ...).
+bool MainWindow::isEmptyGhost(const Conversation &c) const
+{
+    if (c.isGroup || c.key.startsWith(QLatin1String("g:")) || !c.msgs.isEmpty() || c.blocked) return false;
+    if (isNoteToSelf(c.key) || c.key == m_current || !c.localNickname.isEmpty() || c.expirationSeconds > 0) return false;
+    if (m_drafts.contains(c.key)) return false;
+    for (auto p = m_pendingSends.cbegin(); p != m_pendingSends.cend(); ++p)
+        if (p->conversationKey == c.key) return false;
+    return true;
+}
+
+// What the chat list, the archive counter, the unread badge and the forward dialog leave out: empty
+// ghost chats, and groups we have left (Signal Desktop and the phone no longer list those once
+// the chat is gone there). The history of a left group stays on disk; the open chat is kept.
+bool MainWindow::isHiddenChat(const Conversation &c) const
+{
+    if (isEmptyGhost(c)) return true;
+    if (!c.isGroup || c.key == m_current) return false;
+    // A group the phone does not list is only hidden while it has no messages here.
+    return m_leftGroups.contains(c.key) || (c.msgs.isEmpty() && m_unlistedGroups.contains(c.key));
+}
+
+// Removes those chats for good (the history file is compacted), once per connect.
+void MainWindow::pruneEmptyChats()
+{
+    QStringList stale;
+    for (auto it = m_convs.cbegin(); it != m_convs.cend(); ++it)
+        if (isEmptyGhost(it.value())) stale.append(it.key());
+    if (stale.isEmpty()) return;
+    for (const QString &key : std::as_const(stale)) {
+        qInfo() << "[corvus] removing empty chat:" << key;
+        m_convs.remove(key);
+    }
+    m_store.rewriteAsync(allRecords(), this, [this](int rc) {
+        if (rc != SC_OK) handleHistoryWriteError(rc);
+    });
+}
+
 void MainWindow::refreshGroups(std::function<void()> done)
 {
     m_cli.call(QStringLiteral("listGroups"), {}, [this, done](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) return;
         QList<GroupInfo::Info> invitations;
+        QSet<QString> left; // groups the backend knows and we are no longer a member of
+        QSet<QString> unlisted; // member groups that the phone's own group list does not have
         for (const QJsonValue &gv : res.toArray()) {
             const QJsonObject g = gv.toObject();
             if (g.contains(QStringLiteral("isMember")) && !g.value(QStringLiteral("isMember")).toBool()) {
+                const QString leftId = g.value(QStringLiteral("id")).toString();
+                if (!leftId.isEmpty()) left.insert(QStringLiteral("g:") + leftId);
                 // not a member: an open invitation if we are on the list of invited people
                 const GroupInfo::Info info = GroupInfo::parseOne(g);
                 bool invited = false;
@@ -2271,6 +2329,11 @@ void MainWindow::refreshGroups(std::function<void()> done)
             }
             const QString id = g.value(QStringLiteral("id")).toString();
             if (id.isEmpty()) continue;
+            // corvus-cli's "isListed": the phone's group list has the group. A group that was left
+            // or deleted there can still be a member group here when this device never learned of
+            // it. Only an explicit false counts (absent: older backend or storage not read).
+            const QJsonValue listedValue = g.value(QStringLiteral("isListed"));
+            if (listedValue.isBool() && !listedValue.toBool()) unlisted.insert(QStringLiteral("g:") + id);
             QString title = g.value(QStringLiteral("name")).toString();
             if (title.isEmpty()) title = tr("Group");
             Conversation &c = conv(QStringLiteral("g:") + id, title, true);
@@ -2291,6 +2354,8 @@ void MainWindow::refreshGroups(std::function<void()> done)
                 persist(Records::expiration(c.key, expiration));
             }
         }
+        m_leftGroups = left;
+        m_unlistedGroups = unlisted;
         updateInvitations(invitations);
         refreshList();
         if (m_convs.contains(m_current) && m_convs.value(m_current).isGroup) m_title->setText(m_convs.value(m_current).title);
@@ -2312,7 +2377,7 @@ QList<GroupDialog::Contact> MainWindow::groupContacts() const
     QHash<QString, QString> people; // key -> name
     for (auto it = m_contactNames.cbegin(); it != m_contactNames.cend(); ++it) people.insert(it.key(), it.value());
     for (const Conversation &c : m_convs)
-        if (!c.isGroup) people.insert(c.key, c.title.isEmpty() ? c.key : c.title);
+        if (!c.isGroup && !isEmptyGhost(c)) people.insert(c.key, c.title.isEmpty() ? c.key : c.title);
     QList<GroupDialog::Contact> list;
     for (auto it = people.cbegin(); it != people.cend(); ++it)
         if (it.key() != m_account && resolveKey(it.key()) != m_account) list.append({it.key(), it.value()});
@@ -4230,6 +4295,7 @@ void MainWindow::rebuildList()
 
     int archivedCount = 0, archivedUnread = 0;
     for (const Conversation &c : std::as_const(m_convs)) {
+        if (isHiddenChat(c)) continue;
         if (c.archived) {
             ++archivedCount;
             archivedUnread += c.unread;
@@ -4251,6 +4317,7 @@ void MainWindow::rebuildList()
     QList<const Conversation *> items;
     for (const Conversation &c : std::as_const(m_convs)) {
         if (!c.archived && isNoteToSelf(c.key)) continue; // pinned separately below (an archived one lives in the folder)
+        if (isHiddenChat(c)) continue;
         if (c.archived == m_showArchived && matchesNeedle(c.key, c.title)) items.append(&c);
     }
 
@@ -6284,7 +6351,7 @@ void MainWindow::forwardMessage(int idx)
     QList<const Conversation *> destinations;
     destinations.reserve(m_convs.size());
     for (const Conversation &c : std::as_const(m_convs)) {
-        if (c.blocked) continue;
+        if (c.blocked || isHiddenChat(c)) continue;
         destinations.append(&c);
     }
     std::sort(destinations.begin(), destinations.end(), [](const Conversation *a, const Conversation *b) {
@@ -8329,7 +8396,8 @@ void MainWindow::updateTray()
 {
     if (!m_tray) return;
     int unread = 0;
-    for (const Conversation &c : std::as_const(m_convs)) unread += c.unread;
+    for (const Conversation &c : std::as_const(m_convs))
+        if (!isHiddenChat(c)) unread += c.unread;
     if (unread != m_trayUnread) {
         m_trayUnread = unread;
         m_tray->setIcon(AppIcon::tray(unread));

@@ -158,6 +158,9 @@ private:
     void learnName(const QString &key, const QString &name);
     void setNickname(const QString &key, const QString &nickname);
     void deleteConversation(const QString &key);
+    bool isEmptyGhost(const Conversation &c) const;
+    bool isHiddenChat(const Conversation &c) const;
+    void pruneEmptyChats();
     void deleteMessage(int idx);
     bool removeMessage(const QString &key, qint64 timestamp);
 
@@ -463,6 +466,8 @@ private:
     QHash<QString, QString> m_contacts;      // address book from listContacts: key -> display name
     QHash<QString, QString> m_hiddenContacts; // isHidden contacts from listContacts: key -> name
     QSet<QString> m_declined;                // declined message requests (persisted, outlives the chat)
+    QSet<QString> m_leftGroups;              // "g:<id>" of groups the backend lists and we are not in
+    QSet<QString> m_unlistedGroups;          // member groups that the phone's group list does not have
     QString m_current;
     QString m_localTypingKey;
     bool m_loadingDraft = false;
