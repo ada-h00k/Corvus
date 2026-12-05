@@ -294,6 +294,24 @@ in modules moved, not in screenshots.
 
 ## Verification
 
+How to check a build before merging it:
+
+```
+cargo test --locked --manifest-path history-store/Cargo.toml
+cargo test --locked --manifest-path crates/corvus-core/Cargo.toml
+cmake -S . -B build -G Ninja -DCORVUS_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+QT_QPA_PLATFORM=offscreen python3 tests/run_ctest.py build
+```
+
+For memory errors, configure a second tree with
+`-DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer -g"` and
+`-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address`, then run the same gate; it fails
+on any sanitizer report, whichever test produced it. The `CI` workflow does both
+on every push and pull request. `tests/run_ctest.py` knows the tests that
+already fail on `main` (no audio device, no session portal, few fonts) and only
+fails the build for anything beyond them.
+
 * `cargo test --manifest-path crates/corvus-core/Cargo.toml` — domain rules.
 * `safety_number_test` — the unmodified Qt test that drives the same functions
   through the CXX-Qt bridge, including the dialog's QR code.
@@ -327,7 +345,13 @@ in modules moved, not in screenshots.
   `attachment_safety_test` (1), `media_gallery_test` (2) and `group_window_test`
   (1) fail on exactly the checks they fail on in the original tree, and
   `signalcli_drain_test` reports the same single environment failure.
-  `emoji_font_test` needs a font backend and prints nothing in either tree;
-  `chatview_test` and `gui_integration_test` do not compile in the original tree
-  either (`ChatView` has no `playVideoAttachment`, and the integration test has
-  no `moc` step in this build).
+  `emoji_font_test` needs a font backend and prints nothing in either tree.
+  `chatview_test` and `gui_integration_test` had not compiled for a while (the
+  first still drove the inline video player that moved into its own viewer, the
+  second was missing its `moc` include under Qt D-Bus). Both build again now:
+  `chatview_test` fails the same three checks as the untouched tree,
+  `gui_integration_test` fails 22 of the 61 checks the untouched tree fails
+  (same test file, same machine, offscreen), and the whole suite was run under
+  AddressSanitizer without a single report — the use-after-free in
+  `MainWindow::rebuildList()` (message catch-up while the chat list is rebuilt)
+  is what `catchup_order_test` used to abort on, and it is fixed.

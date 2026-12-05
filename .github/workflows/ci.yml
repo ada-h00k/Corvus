@@ -177,15 +177,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           # Qt leaks intentionally at exit; a leak report would drown the run.
-          # Any real memory error aborts the test and fails ctest.
+          # Any real memory error aborts the test and fails the gate.
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: |
-          set -euo pipefail
-
-          # Serial on purpose: some tests measure responsiveness and ordering,
-          # which parallel neighbours on a shared runner would skew.
-          ctest --test-dir build --output-on-failure -j1
+        # Serial on purpose: some tests measure responsiveness and ordering,
+        # which parallel neighbours on a shared runner would skew.
+        run: python3 tests/run_ctest.py build
 
       - name: Upload test logs
         if: failure()
