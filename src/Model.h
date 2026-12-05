@@ -8,6 +8,21 @@
 #include <QStringList>
 #include <QUrl>
 
+// Classification and validity rules from the Rust core
+// (crates/corvus-core/src/domain/model.rs). Declared here so the struct methods
+// below can stay inline; defined in src/Model.cpp, which owns the bridge object.
+namespace ModelRules {
+bool isImage(const QString &contentType);
+bool isSticker(const QString &filename);
+QString stickerPackId(const QString &filename);
+int stickerId(const QString &filename);
+bool isAudio(const QString &contentType, const QString &filename);
+bool isVideo(const QString &contentType, const QString &filename);
+bool isGif(const QString &contentType, const QString &filename);
+bool linkPreviewValid(const QString &url, const QString &title);
+bool canEdit(bool outgoing, bool deleted, bool textEmpty, int editCount, qint64 nowMs, qint64 ts);
+} // namespace ModelRules
+
 struct Attachment {
     QString id;          // signal-cli attachment id (for getAttachment)
     QString contentType;
@@ -18,51 +33,15 @@ struct Attachment {
     int height = 0;
     QByteArray thumb;    // JPEG/PNG preview (<= 480 px), kept in the encrypted history
 
-    bool isImage() const { return contentType.startsWith(QLatin1String("image/")); }
-    bool isSticker() const { return filename.startsWith(QLatin1String("signal-sticker:")); }
-    QString stickerPackId() const
-    {
-        if (!isSticker()) return {};
-        const QString rest = filename.mid(QStringLiteral("signal-sticker:").size());
-        QString id = rest.section(QLatin1Char(':'), 0, 0);
-        if (id.isEmpty()) return {};
-        return id;
-    }
-    int stickerId() const
-    {
-        if (!isSticker()) return -1;
-        const QString rest = filename.mid(QStringLiteral("signal-sticker:").size());
-        const QString idPart = rest.section(QLatin1Char(':'), 1, 1).section(QLatin1Char('.'), 0, 0);
-        bool ok = false;
-        const int id = idPart.toInt(&ok);
-        return ok && id >= 0 ? id : -1;
-    }
-    // .webm and .ogg are containers for both audio and video. A bare .webm/.ogg
-    // file name must not be classified as audio, otherwise WebM videos end up in
-    // the audio playback path and never play. Only an explicit "audio/*" content
-    // type (or the audio-only extensions) counts as audio.
-    bool isAudio() const
-    {
-        if (contentType.startsWith(QLatin1String("audio/"))) return true;
-        const QString suffix = filename.section(QLatin1Char('.'), -1).toLower();
-        return QStringList{QStringLiteral("aac"), QStringLiteral("flac"), QStringLiteral("m4a"),
-                           QStringLiteral("mp3"), QStringLiteral("oga"), QStringLiteral("opus"),
-                           QStringLiteral("wav"), QStringLiteral("weba")}.contains(suffix);
-    }
-    bool isVideo() const
-    {
-        if (contentType.startsWith(QLatin1String("video/"), Qt::CaseInsensitive)) return true;
-        const QString suffix = filename.section(QLatin1Char('.'), -1).toLower();
-        return QStringList{QStringLiteral("3gp"), QStringLiteral("avi"), QStringLiteral("m4v"),
-                           QStringLiteral("mkv"), QStringLiteral("mov"), QStringLiteral("mp4"),
-                           QStringLiteral("mpeg"), QStringLiteral("mpg"), QStringLiteral("ogv"),
-                           QStringLiteral("webm")}.contains(suffix);
-    }
-    bool isGif() const
-    {
-        return contentType.compare(QLatin1String("image/gif"), Qt::CaseInsensitive) == 0 ||
-               filename.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive);
-    }
+    // Whether this is an image, a sticker, audio, video or a GIF is decided in the
+    // Rust core; see ModelRules above.
+    bool isImage() const { return ModelRules::isImage(contentType); }
+    bool isSticker() const { return ModelRules::isSticker(filename); }
+    QString stickerPackId() const { return ModelRules::stickerPackId(filename); }
+    int stickerId() const { return ModelRules::stickerId(filename); }
+    bool isAudio() const { return ModelRules::isAudio(contentType, filename); }
+    bool isVideo() const { return ModelRules::isVideo(contentType, filename); }
+    bool isGif() const { return ModelRules::isGif(contentType, filename); }
 };
 
 struct Quote {
@@ -96,12 +75,7 @@ struct LinkPreview {
     QString imagePath;        // transient local file used by signal-cli when sending
     QByteArray imageThumb;    // small image cached in the encrypted chat history
 
-    bool isValid() const
-    {
-        const QUrl parsed(url, QUrl::StrictMode);
-        return parsed.isValid() && parsed.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 &&
-               !parsed.host().isEmpty() && !title.trimmed().isEmpty();
-    }
+    bool isValid() const { return ModelRules::linkPreviewValid(url, title); }
 };
 
 struct RecipientReceipt {
@@ -221,7 +195,7 @@ struct Message {
     static constexpr int kMaxEdits = 10;
     bool canEdit(qint64 nowMs) const
     {
-        return outgoing && !deleted && !text.isEmpty() && editCount < kMaxEdits && nowMs - ts() <= kEditWindowMs;
+        return ModelRules::canEdit(outgoing, deleted, text.isEmpty(), editCount, nowMs, ts());
     }
     // cache of ts(): not part of the message, public only to keep Message a plain struct
     mutable QDateTime m_tsKey; // `time` the cached m_ts belongs to

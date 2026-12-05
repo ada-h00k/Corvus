@@ -10,6 +10,10 @@
 #include <QStringList>
 #include <functional>
 
+namespace corvus::core {
+class SignalStream;
+}
+
 // Thin layer around the externally installed corvus-cli.
 // Only the CLI program is invoked (one-shot commands and
 // "corvus-cli -a <account> jsonRpc" as a long-running process). There is no
@@ -85,7 +89,7 @@ public:
     void stop();
     bool isRunning() const { return m_proc != nullptr; }
     // Incoming messages that have arrived but are not processed yet (the backlog after a start).
-    int pendingBacklog() const { return int(m_backlog.size()); }
+    int pendingBacklog() const;
     // Handles all queued incoming messages right now. Call before quitting or replacing the
     // backend: they were already read from it, so they must not be lost.
     void flushBacklog();
@@ -106,27 +110,29 @@ private:
     void onStdout();
     // Handles the buffered lines in slices of a few milliseconds and returns to the event
     // loop in between, so a large backlog (hundreds of messages, big base64 attachment
-    // answers) does not freeze the window.
+    // answers) does not freeze the window. The buffer, the queues and the slice budget live
+    // in the Rust core (m_stream); only the timers that drive them are Qt's.
     void drain();
     // Incoming `receive` notifications are not handled in drain() but queued and worked off in
     // the background with a small time budget. Answers to calls (contacts, groups, attachments,
     // send results) and typing events are handled at once, so they no longer wait behind
     // hundreds of old messages that sit in front of them on the same pipe.
-    static bool isReceiveLine(const QByteArray &line);
     void scheduleBacklog();
     void processBacklog();
     void handleLine(const QByteArray &line);
+    // The same normalization as envelopeFromNotification, on the notification text: the
+    // JSON-RPC layer already holds the line, so it does not have to be re-serialized.
+    static QJsonObject envelopeFromLine(const QByteArray &line);
     void failPending(const QString &reason);
 
     QString m_exe;
     QString m_secret;
     QString m_prevSecret;
     QProcess *m_proc = nullptr;
-    QByteArray m_buf;
-    qsizetype m_searchFrom = 0;   // m_buf holds no '\n' before this offset (do not rescan a long partial line)
+    // Stdout buffer and the two queues of complete lines (corvus-core): the answers of the
+    // current pass, and the queued `receive` lines that survive stop()/start().
+    corvus::core::SignalStream *m_stream = nullptr;
     bool m_drainQueued = false;   // a continuation of drain() is already scheduled
-    QList<QByteArray> m_backlog;  // queued `receive` lines, oldest first; survives stop()/start()
-    QList<QByteArray> m_foreground; // other lines of the current pass, not handled yet
     bool m_backlogQueued = false;
     bool m_backlogRunning = false;
     bool m_draining = false;      // drain() is running (a callback may spin a nested event loop)

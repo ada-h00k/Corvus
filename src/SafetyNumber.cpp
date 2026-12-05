@@ -4,47 +4,49 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include "corvus_core.h"
+
 namespace SafetyNumber {
+namespace {
+
+// One core object for the whole process: it holds no state, and creating it on
+// first use keeps it on the thread that needs it (the GUI thread). It is
+// intentionally never deleted, like the application's other singletons.
+corvus::core::SafetyNumberCore *core()
+{
+    static auto *instance = new corvus::core::SafetyNumberCore;
+    return instance;
+}
+
+} // namespace
 
 QString Identity::digits() const { return digitsOnly(safetyNumber); }
 
-bool Identity::hasSafetyNumber() const { return digits().size() == kDigits; }
+bool Identity::hasSafetyNumber() const { return core()->has_safety_number(safetyNumber); }
 
-QString digitsOnly(const QString &text)
+bool Identity::isVerified() const { return core()->is_verified(trustLevel); }
+
+bool Identity::isUntrusted() const { return core()->is_untrusted(trustLevel); }
+
+QString digitsOnly(const QString &text) { return core()->digits_only(text); }
+
+QString format(const QString &safetyNumber) { return core()->format_safety_number(safetyNumber); }
+
+bool matches(const QString &a, const QString &b) { return core()->safety_numbers_match(a, b); }
+
+QByteArray scannableBytes(const QString &base64) { return core()->scannable_bytes(base64); }
+
+Change evaluate(const QString &storedDigits, const Identity &now)
 {
-    QString out;
-    out.reserve(text.size());
-    for (const QChar c : text)
-        if (c >= QLatin1Char('0') && c <= QLatin1Char('9')) out += c;
-    return out;
+    return core()->safety_number_changed(storedDigits, now.safetyNumber, now.trustLevel)
+               ? Change::Changed
+               : Change::None;
 }
 
-QString format(const QString &safetyNumber)
-{
-    const QString d = digitsOnly(safetyNumber);
-    if (d.size() != kDigits) return safetyNumber;
-    QString out;
-    for (int i = 0; i < kDigits; i += 5) {
-        if (i > 0) out += (i % 20 == 0) ? QLatin1Char('\n') : QLatin1Char(' ');
-        out += d.mid(i, 5);
-    }
-    return out;
-}
+bool isUntrustedIdentityError(const QString &error) { return core()->is_untrusted_identity_error(error); }
 
-bool matches(const QString &a, const QString &b)
-{
-    const QString da = digitsOnly(a);
-    return da.size() == kDigits && da == digitsOnly(b);
-}
-
-QByteArray scannableBytes(const QString &base64)
-{
-    const QByteArray text = base64.trimmed().toLatin1();
-    if (text.isEmpty()) return {};
-    const auto decoded = QByteArray::fromBase64Encoding(text, QByteArray::Base64Encoding | QByteArray::AbortOnBase64DecodingErrors);
-    return decoded ? decoded.decoded : QByteArray();
-}
-
+// The backend's JSON stays on this side of the bridge: QJsonValue has no CXX-Qt
+// counterpart and the record layout is a detail of the corvus-cli contract.
 QList<Identity> parse(const QJsonValue &result)
 {
     QList<Identity> list;
@@ -66,6 +68,7 @@ QList<Identity> parse(const QJsonValue &result)
     return list;
 }
 
+// Selection stays here: it is a scan over the QList the GUI already holds.
 int pick(const QList<Identity> &identities, const QString &recipient)
 {
     int best = -1;
@@ -83,18 +86,7 @@ int pick(const QList<Identity> &identities, const QString &recipient)
     return best;
 }
 
-Change evaluate(const QString &storedDigits, const Identity &now)
-{
-    if (!now.hasSafetyNumber()) return Change::None;
-    if (storedDigits.isEmpty()) return now.isUntrusted() ? Change::Changed : Change::None;
-    return digitsOnly(storedDigits) == now.digits() ? Change::None : Change::Changed;
-}
-
-bool isUntrustedIdentityError(const QString &error)
-{
-    return error.contains(QLatin1String("untrusted identity"), Qt::CaseInsensitive);
-}
-
+// User-visible text, so the translation stays with Qt.
 QString trustLabel(const QString &trustLevel)
 {
     if (trustLevel == QLatin1String("TRUSTED_VERIFIED"))

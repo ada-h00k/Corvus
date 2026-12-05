@@ -143,6 +143,13 @@ jobs:
             --locked \
             --manifest-path history-store/Cargo.toml
 
+          # Domain tests of the Rust application core. QMAKE is exported above,
+          # so the CXX-Qt bridge is built against the same Qt as the app.
+          cargo test \
+            --release \
+            --locked \
+            --manifest-path crates/corvus-core/Cargo.toml
+
       # --------------------------------------------------
       # CMake
       # --------------------------------------------------
@@ -813,8 +820,11 @@ jobs:
           # Also avoid copying read-only .git metadata from Flatpak's source checkout.
           python3 packaging/flatpak/patch-cargo-generator.py "$RUNNER_TEMP/flatpak-cargo-generator.py"
 
+          # Both Rust crates are built offline in the Flatpak: the history store
+          # and the application core behind CXX-Qt.
           "$RUNNER_TEMP/cargo-gen/bin/python" "$RUNNER_TEMP/flatpak-cargo-generator.py" \
             history-store/Cargo.lock \
+            crates/corvus-core/Cargo.lock \
             -o packaging/flatpak/cargo-sources.json
 
           test -s packaging/flatpak/cargo-sources.json
@@ -850,7 +860,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .flatpak-builder/downloads
-          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'history-store/Cargo.lock') }}
+          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
           restore-keys: |
             flatpak-sources-
 

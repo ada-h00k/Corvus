@@ -8,8 +8,9 @@ pub mod json;
 pub mod rng;
 pub mod secret;
 pub mod store;
+pub mod writer;
 
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
@@ -27,7 +28,7 @@ pub const SC_ERR_PANIC: c_int = 7;
 /// Opaque handle exposed to C.
 pub struct ScStore(Store);
 
-fn code(e: &StoreError) -> c_int {
+pub(crate) fn code(e: &StoreError) -> c_int {
     match e {
         StoreError::WrongPassphrase => SC_ERR_WRONG_PASSPHRASE,
         StoreError::Corrupt(_) => SC_ERR_CORRUPT,
@@ -187,6 +188,112 @@ pub unsafe extern "C" fn sc_string_free(s: *mut c_char) {
     }
 }
 
+// ---- background writer ----------------------------------------------------
+//
+// The queue, the batching and the ordering live in `writer.rs`. The Qt front
+// end only forwards to it (see src/HistoryStore.cpp): it hands over a callback
+// for finished work and a context pointer, and the writer calls it from its own
+// thread whenever an append failed or a queued rewrite is done.
+
+/// Called from the writer thread. `kind` 0 = append failed, 1 = rewrite done.
+/// The callback must not block: the Qt side only posts to its event loop.
+pub type ScEventFn = unsafe extern "C" fn(user: *mut c_void, kind: c_int, token: c_int, code: c_int);
+
+/// Opaque handle with an open store and a running writer thread.
+pub struct ScWriter(writer::Writer);
+
+/// Opens (`create` = 0) or creates (`create` = 1) the history file and starts the
+/// background writer. Returns NULL on error (`*err` set).
+/// On success `*records_json` holds the decrypted records when opening (free with
+/// `sc_string_free`); it stays NULL when the file was created.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_start(
+    path: *const c_char,
+    pass: *const c_char,
+    create: c_int,
+    records_json: *mut *mut c_char,
+    err: *mut c_int,
+    on_event: Option<ScEventFn>,
+    user: *mut c_void,
+) -> *mut ScWriter {
+    guard(std::ptr::null_mut(), || {
+        let (Some(path), Some(pass)) = (cstr(path), cstr(pass)) else {
+            set(err, SC_ERR_ARG);
+            return std::ptr::null_mut();
+        };
+        match writer::Writer::start(path, pass, create != 0, writer::Sink::new(on_event, user)) {
+            Ok((w, records)) => {
+                if !records_json.is_null() {
+                    if let Some(records) = records {
+                        *records_json = CString::new(records).map(CString::into_raw).unwrap_or(std::ptr::null_mut());
+                    }
+                }
+                set(err, SC_OK);
+                Box::into_raw(Box::new(ScWriter(w)))
+            }
+            Err(e) => {
+                set(err, e);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+/// Queues one record (a JSON object). Returns 0 or an error code.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_append(w: *mut ScWriter, record_json: *const c_char) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(w), Some(j)) = (w.as_ref(), cstr(record_json)) else { return SC_ERR_ARG };
+        w.0.append(j)
+    })
+}
+
+/// Queues a rewrite of the whole history (a JSON array of records). `token` is
+/// reported back with the result.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_rewrite_async(w: *mut ScWriter, records_json: *const c_char, token: c_int) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(w), Some(j)) = (w.as_ref(), cstr(records_json)) else { return SC_ERR_ARG };
+        w.0.rewrite_async(j, token)
+    })
+}
+
+/// Waits for queued work, then replaces the whole history. Returns 0 or an error code.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_rewrite(w: *mut ScWriter, records_json: *const c_char) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(w), Some(j)) = (w.as_ref(), cstr(records_json)) else { return SC_ERR_ARG };
+        w.0.rewrite(j)
+    })
+}
+
+/// Waits for queued work, then rotates the key. Returns 0 or an error code.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_change_passphrase(w: *mut ScWriter, old: *const c_char, new: *const c_char) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(w), Some(old), Some(new)) = (w.as_ref(), cstr(old), cstr(new)) else {
+            return SC_ERR_ARG;
+        };
+        w.0.change_passphrase(old, new)
+    })
+}
+
+/// Blocks until everything queued so far has been written.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_flush(w: *mut ScWriter) {
+    if let Some(w) = w.as_ref() {
+        w.0.flush();
+    }
+}
+
+/// Writes what is still queued, stops the writer thread and closes the store.
+#[no_mangle]
+pub unsafe extern "C" fn sc_writer_close(w: *mut ScWriter) {
+    if !w.is_null() {
+        drop(Box::from_raw(w)); // Writer::drop closes the store
+    }
+}
+
 #[cfg(test)]
 mod ffi_tests {
     use super::*;
@@ -234,6 +341,72 @@ mod ffi_tests {
             sc_string_free(out);
             assert!(json.contains("only") && !json.contains("one"));
             sc_store_close(s);
+        }
+    }
+
+    #[test]
+    fn writer_abi_queues_writes_and_reports_events() {
+        use std::sync::Mutex;
+
+        // What the Qt front end passes in: a context pointer and a callback.
+        unsafe extern "C" fn collect(user: *mut c_void, kind: c_int, token: c_int, code: c_int) {
+            let events = unsafe { &*(user as *const Mutex<Vec<(c_int, c_int, c_int)>>) };
+            events.lock().unwrap().push((kind, token, code));
+        }
+
+        let dir = std::env::temp_dir().join(format!("sc-writer-abi-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = c(dir.join("h.corvus").to_str().unwrap());
+        let pw = c("correct horse");
+        let rec = |ts: i64| c(&format!(r#"{{"t":"m","c":"+49","ts":{ts},"s":"A","x":"t","o":false}}"#));
+        let events: Mutex<Vec<(c_int, c_int, c_int)>> = Mutex::new(Vec::new());
+        let context = &events as *const Mutex<Vec<(c_int, c_int, c_int)>> as *mut c_void;
+
+        unsafe {
+            let mut err = -1;
+            let mut records: *mut c_char = std::ptr::null_mut();
+            let w = sc_writer_start(
+                path.as_ptr(),
+                pw.as_ptr(),
+                1,
+                &mut records,
+                &mut err,
+                Some(collect),
+                context,
+            );
+            assert!(!w.is_null() && err == SC_OK);
+            assert!(records.is_null(), "creating a file returns no records");
+
+            for ts in 0..100 {
+                assert_eq!(sc_writer_append(w, rec(ts).as_ptr()), SC_OK);
+            }
+            assert_eq!(sc_writer_rewrite_async(w, c("[]").as_ptr(), 42), SC_OK);
+            // Accepted here, rejected by the writer: the handler must hear about it.
+            assert_eq!(sc_writer_append(w, c("not json").as_ptr()), SC_OK);
+            sc_writer_flush(w);
+
+            let collected = events.lock().unwrap().clone();
+            assert!(collected.contains(&(1, 42, SC_OK)), "rewrite done event: {collected:?}");
+            assert!(collected.iter().any(|e| e.0 == 0 && e.2 == SC_ERR_ARG), "append failed event: {collected:?}");
+
+            sc_writer_close(w);
+
+            let mut err = -1;
+            let w = sc_writer_start(
+                path.as_ptr(),
+                pw.as_ptr(),
+                0,
+                &mut records,
+                &mut err,
+                Some(collect),
+                context,
+            );
+            assert!(!w.is_null() && err == SC_OK);
+            let json = CStr::from_ptr(records).to_str().unwrap().to_string();
+            sc_string_free(records);
+            assert_eq!(json, "[]", "the queued rewrite replaced the history");
+            sc_writer_close(w);
         }
     }
 }
