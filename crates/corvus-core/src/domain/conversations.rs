@@ -142,6 +142,21 @@ pub struct Conversation {
     pub expiration_seconds: i32,
 }
 
+/// A message the [`Store::expire`] sweep changed: either removed (its timer ran
+/// out) or kept as a placeholder (an unopened View Once item that got too old).
+pub struct Expired {
+    pub key: String,
+    /// The message as it was, so the caller can delete its files.
+    pub message: Message,
+    pub removed: bool,
+}
+
+/// A display name learnt from a history record (`m`), for the profile-name map.
+pub struct LearntName {
+    pub key: String,
+    pub name: String,
+}
+
 /// What [`Store::add_message`] did, so the caller can update the view.
 pub struct Added {
     /// False for a duplicate, which is ignored (like `addMessage` returning).
@@ -309,6 +324,277 @@ impl Store {
         Added { inserted: true, index: at, unarchived, unread }
     }
 
+    /// Sets our own number: the author of outgoing messages.
+    pub fn set_account(&mut self, account: &str) {
+        self.account = account.to_owned();
+    }
+
+    /// One conversation field, by the name the widget side uses. Booleans arrive
+    /// as `true`/`false`, numbers as decimal text — the only shapes that cross the
+    /// bridge without a type per setter.
+    pub fn set_field(&mut self, key: &str, field: &str, value: &str) -> bool {
+        let Some(conversation) = self.conversation_mut(key) else { return false };
+        match field {
+            "title" => conversation.title = value.to_owned(),
+            "isGroup" => conversation.is_group = value == "true",
+            "unread" => conversation.unread = value.parse().unwrap_or(0),
+            "storedName" => conversation.stored_name = value.to_owned(),
+            "localNickname" => conversation.local_nickname = value.to_owned(),
+            "archived" => conversation.archived = value == "true",
+            "sigArchived" => conversation.sig_archived = value == "true",
+            "muted" => conversation.muted = value == "true",
+            "blocked" => conversation.blocked = value == "true",
+            "expirationSeconds" => conversation.expiration_seconds = value.parse().unwrap_or(0),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A message the caller adds without the receive rules: the local preview of
+    /// a send, a forward or a shared item. `order_ts` > 0 places it explicitly.
+    ///
+    /// It is not a duplicate check and does not touch the unread counter — the
+    /// caller already decided that this message is visible.
+    pub fn insert_message(&mut self, key: &str, order_ts: i64, mut message: Message) -> i32 {
+        let conversation = self.ensure(key, key, false, "", false, "");
+        if order_ts > 0 {
+            message.fields.order_ts = order_ts;
+        }
+        let at = message_order(&conversation.msgs, message.sort_ts());
+        conversation.msgs.insert(at, message);
+        at as i32
+    }
+
+    /// Replaces a message in place: a send that got its real timestamp, an edit of
+    /// the extras, an attachment or a preview that arrived later.
+    ///
+    /// The local timeline position is kept unless the replacement carries one, and
+    /// the chat is re-sorted, because the timestamp may have moved.
+    pub fn replace_message(&mut self, key: &str, ts: i64, authors: &[String], mut message: Message) -> bool {
+        let Some(at) = self.find_message(key, ts, authors) else { return false };
+        let Some(conversation) = self.conversation_mut(key) else { return false };
+        if message.fields.order_ts <= 0 {
+            message.fields.order_ts = conversation.msgs[at].fields.order_ts;
+        }
+        conversation.msgs[at] = message;
+        conversation.msgs.sort_by_key(|m| m.sort_ts());
+        true
+    }
+
+    /// Drops one message (a preview that failed, history the user deleted).
+    pub fn remove_message(&mut self, key: &str, ts: i64, authors: &[String]) -> bool {
+        let Some(at) = self.find_message(key, ts, authors) else { return false };
+        let Some(conversation) = self.conversation_mut(key) else { return false };
+        conversation.msgs.remove(at);
+        true
+    }
+
+    /// Ends a poll early (only its author can, which `authors` enforces).
+    pub fn terminate_poll(&mut self, key: &str, ts: i64, authors: &[String]) -> bool {
+        let Some(at) = self.find_message(key, ts, authors) else { return false };
+        let Some(message) = self.conversation_mut(key).map(|c| &mut c.msgs[at]) else { return false };
+        if message.fields.deleted || !message.fields.has_poll || message.fields.poll.terminated {
+            return false;
+        }
+        message.fields.poll.terminated = true;
+        true
+    }
+
+    /// Starts the timer of every incoming message that got one while we were not
+    /// looking at the chat. Returns the messages that were updated.
+    pub fn start_incoming_expiration(&mut self, key: &str, now_ms: i64) -> Vec<Message> {
+        let Some(conversation) = self.conversation_mut(key) else { return Vec::new() };
+        let mut out = Vec::new();
+        for message in &mut conversation.msgs {
+            if message.fields.outgoing || message.fields.expires_in_seconds <= 0 || message.fields.expiration_start_ms > 0 {
+                continue;
+            }
+            message.fields.expiration_start_ms = now_ms;
+            out.push(message.clone());
+        }
+        out
+    }
+
+    /// The expiry sweep: an unopened View Once item older than 45 days becomes a
+    /// placeholder without media, a message whose timer ran out is dropped.
+    pub fn expire(&mut self, now_ms: i64) -> Vec<Expired> {
+        const VIEW_ONCE_MAX_AGE_MS: i64 = 45 * 24 * 60 * 60 * 1000;
+        let mut out = Vec::new();
+        for conversation in &mut self.conversations {
+            let key = conversation.key.clone();
+            let mut at = conversation.msgs.len();
+            while at > 0 {
+                at -= 1;
+                let message = &mut conversation.msgs[at];
+                if message.fields.view_once
+                    && !message.fields.view_once_viewed
+                    && !message.fields.view_once_expired
+                    && now_ms - message.ts() >= VIEW_ONCE_MAX_AGE_MS
+                {
+                    message.fields.view_once_expired = true;
+                    message.fields.attachments.clear();
+                    message.fields.text.clear();
+                    message.fields.text_styles.clear();
+                    message.fields.mentions.clear();
+                    message.fields.quote = Quote::default();
+                    out.push(Expired { key: key.clone(), message: message.clone(), removed: false });
+                    continue;
+                }
+                if message.fields.expires_in_seconds <= 0 || message.fields.expiration_start_ms <= 0 {
+                    continue;
+                }
+                if now_ms - message.fields.expiration_start_ms < message.fields.expires_in_seconds as i64 * 1000 {
+                    continue;
+                }
+                let removed = conversation.msgs.remove(at);
+                out.push(Expired { key: key.clone(), message: removed, removed: true });
+            }
+        }
+        out
+    }
+
+    /// Applies one record of the history file, in file order.
+    ///
+    /// `group_title`, `contact_name` and `note_to_self_title` are C++-side facts
+    /// (a translation, the saved contact name) the store cannot know itself.
+    pub fn load_record(&mut self, record: &Value, group_title: &str, contact_name: &str, note_to_self_title: &str) -> Option<LearntName> {
+        let o = record.as_object()?;
+        let key = text(o.get("c"));
+        if key.is_empty() {
+            return None;
+        }
+        let tag = text(o.get("t"));
+        let group = key.starts_with("g:");
+        let title = if group { group_title } else { key.as_str() };
+        let note_to_self = is_note_to_self(&key, &self.account);
+        
+        match tag.as_str() {
+            "m" => {
+                let message = super::records::message_from_record(record);
+                let learnt = if !message.outgoing && !message.sender.is_empty() && !message.author_key.is_empty() && message.sender != message.author_key {
+                    Some(LearntName { key: message.author_key.clone(), name: message.sender.clone() })
+                } else {
+                    None
+                };
+                let conversation = self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title);
+                let loaded = Message { fields: message, ..Message::default() };
+                let at = message_order(&conversation.msgs, loaded.sort_ts());
+                conversation.msgs.insert(at, loaded);
+                return learnt;
+            }
+            "n" => {
+                let name = text(o.get("n")).to_owned();
+                let conversation = self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title);
+                conversation.stored_name = name.clone();
+                if !name.is_empty() && conversation.local_nickname.is_empty() {
+                    conversation.title = name;
+                }
+            }
+            "p" => {
+                let nickname = text(o.get("n")).to_owned();
+                let conversation = self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title);
+                conversation.local_nickname = nickname.clone();
+                conversation.title = if !nickname.is_empty() {
+                    nickname
+                } else if !contact_name.is_empty() {
+                    contact_name.to_owned()
+                } else if conversation.stored_name.is_empty() {
+                    key.clone()
+                } else {
+                    conversation.stored_name.clone()
+                };
+            }
+            "d" => self.remove(&key),
+            "u" => {
+                let au = text(o.get("au")).to_owned();
+                let ts = long(o.get("ts"));
+                let authors: Vec<String> = if au.is_empty() { Vec::new() } else { vec![au] };
+                if let Some(at) = self.find_message(&key, ts, &authors) {
+                    if let Some(message) = self.conversation_mut(&key).map(|c| &mut c.msgs[at]) {
+                        super::records::apply_extras(&mut message.fields, o.get("d").unwrap_or(&Value::Null));
+                    }
+                }
+            }
+            "r" => {
+                let au = text(o.get("au")).to_owned();
+                let ts = long(o.get("ts"));
+                let authors: Vec<String> = if au.is_empty() { Vec::new() } else { vec![au] };
+                let by = text(o.get("by"));
+                let emoji = text(o.get("e")).to_owned();
+                self.apply_reaction(&key, ts, &authors, &by, &emoji);
+            }
+            "pv" => {
+                let au = text(o.get("au")).to_owned();
+                let ts = long(o.get("ts"));
+                let authors: Vec<String> = if au.is_empty() { Vec::new() } else { vec![au.clone()] };
+                let by = text(o.get("by"));
+                if by.is_empty() {
+                    return None;
+                }
+                let options = self.conversation(&key).and_then(|c| self.find_message(&key, ts, &authors).map(|at| c.msgs[at].fields.poll.options.len())).unwrap_or(0);
+                let mut indexes: Vec<i32> = Vec::new();
+                for value in array(o.get("oi")) {
+                    if let Some(index) = value.as_i64() {
+                        if index >= 0 && (index as usize) < options {
+                            indexes.push(index as i32);
+                        }
+                    }
+                }
+                self.apply_poll_vote(&key, ts, &au, &by, indexes, long(o.get("vc")), long(o.get("vt")));
+            }
+            "pi" => {
+                let ts = long(o.get("ts"));
+                let au = text(o.get("au"));
+                if boolean(o.get("rm")) {
+                    let conversation = self.conversation_mut(&key);
+                    if let Some(conversation) = conversation {
+                        conversation.pins.retain(|p| !(p.ts == ts && (au.is_empty() || p.author_key == au)));
+                    }
+                    return None;
+                }
+                let authors: Vec<String> = if au.is_empty() { Vec::new() } else { vec![au.to_owned()] };
+                if self.find_message(&key, ts, &authors).is_none() {
+                    return None;
+                }
+                let pin = PinInfo {
+                    ts,
+                    author_key: au.to_owned(),
+                    by: text(o.get("by")).to_owned(),
+                    pinned_at_ms: long(o.get("at")),
+                    duration_seconds: long(o.get("d")),
+                };
+                if let Some(conversation) = self.conversation_mut(&key) {
+                    conversation.pins.retain(|p| !(p.ts == pin.ts && (p.author_key == pin.author_key || pin.author_key.is_empty())));
+                    conversation.pins.push(pin);
+                    while conversation.pins.len() > 3 {
+                        conversation.pins.remove(0);
+                    }
+                }
+            }
+            "k" => {
+                let muted = boolean(o.get("v"));
+                self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title).muted = muted;
+            }
+            "e" => {
+                let seconds = int(o.get("v"));
+                self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title).expiration_seconds = seconds;
+            }
+            "a" => {
+                let archived = boolean(o.get("v"));
+                let sig_archived = boolean(o.get("s"));
+                let conversation = self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title);
+                conversation.archived = archived;
+                conversation.sig_archived = sig_archived;
+            }
+            "b" => {
+                let blocked = boolean(o.get("v"));
+                self.ensure(&key, title, group, contact_name, note_to_self, note_to_self_title).blocked = blocked;
+            }
+            _ => return None,
+        }
+        None
+    }
+
     /// Pins that have not expired yet, oldest first.
     pub fn active_pins(&self, key: &str, now_ms: i64) -> Vec<PinInfo> {
         self.conversation(key)
@@ -382,7 +668,15 @@ impl Store {
     /// attachments, quote, reactions or a poll.
     pub fn apply_delete(&mut self, key: &str, ts: i64, authors: &[String]) -> bool {
         let Some(at) = self.find_message(key, ts, authors) else { return false };
-        let Some(message) = self.conversation_mut(key).map(|c| &mut c.msgs[at]) else { return false };
+        let Some(conversation) = self.conversation_mut(key) else { return false };
+        // A deleted message cannot stay pinned; pins may name it by its original
+        // timestamp or by the timestamp of its latest revision.
+        let message_ts = conversation.msgs[at].ts();
+        let edit_ts = conversation.msgs[at].fields.edit_ts;
+        conversation
+            .pins
+            .retain(|p| !(p.ts == ts || p.ts == message_ts || (edit_ts > 0 && p.ts == edit_ts)));
+        let message = &mut conversation.msgs[at];
         message.fields.deleted = true;
         message.fields.text.clear();
         message.fields.text_styles.clear();
@@ -510,6 +804,16 @@ pub fn effective_author<'a>(account: &'a str, conversation: &'a Conversation, me
     } else {
         &conversation.key
     }
+}
+
+/// Where a message with `sort_ts` belongs in a chat ordered by `sort_ts`: after
+/// everything that arrived no later.
+pub fn message_order(messages: &[Message], sort_ts: i64) -> usize {
+    let mut at = messages.len();
+    while at > 0 && messages[at - 1].sort_ts() > sort_ts {
+        at -= 1;
+    }
+    at
 }
 
 /// `isNoteToSelf`: the chat keyed by our own number.
@@ -918,6 +1222,134 @@ mod tests {
         assert!(store.is_hidden(&group, "", false, true, false, false), "an unlisted group without messages is hidden");
         group.msgs.push(text_message(1, "hi"));
         assert!(!store.is_hidden(&group, "", false, true, false, false), "a chat with history stays");
+    }
+
+    #[test]
+    fn a_message_can_be_inserted_replaced_and_removed() {
+        let mut store = store("+49111");
+        store.ensure("c", "Alice", false, "", false, "Note to Self");
+        assert_eq!(store.insert_message("c", 0, text_message(100, "one")), 0);
+        // An explicit order places the preview at its arrival position.
+        assert_eq!(store.insert_message("c", 500, text_message(90, "two")), 1);
+        assert_eq!(store.insert_message("c", 400, text_message(80, "three")), 1, "an earlier arrival is placed above");
+        let messages = &store.conversation("c").unwrap().msgs;
+        assert_eq!(messages.iter().map(|m| m.ts()).collect::<Vec<_>>(), vec![100, 80, 90]);
+        // Replacing keeps the local timeline position when none is carried.
+        let mut edited = text_message(80, "three (edited)");
+        edited.fields.author_key = "author".into();
+        assert!(store.replace_message("c", 80, &[], edited));
+        let message = &store.conversation("c").unwrap().msgs[1];
+        assert_eq!(message.fields.text, "three (edited)");
+        assert_eq!(message.fields.order_ts, 400);
+        // A replacement with a later timestamp moves the message and re-sorts.
+        let mut moved = text_message(800, "now last");
+        moved.fields.order_ts = 800;
+        assert!(store.replace_message("c", 80, &[], moved));
+        let messages = &store.conversation("c").unwrap().msgs;
+        assert_eq!(messages.last().unwrap().ts(), 800);
+        // Removal is by timestamp and optional author.
+        assert!(store.remove_message("c", 90, &[]));
+        assert!(!store.remove_message("c", 90, &[]));
+        assert_eq!(store.conversation("c").unwrap().msgs.len(), 2);
+        assert!(!store.replace_message("c", 90, &[], text_message(90, "gone")));
+    }
+
+    #[test]
+    fn the_sweep_removes_expiring_messages_and_empties_old_view_once_items() {
+        let mut store = store("+49111");
+        let mut once = text_message(1, "photo");
+        once.fields.view_once = true;
+        once.fields.attachments = vec![Default::default()];
+        store.insert_message("c", 0, once);
+        let mut timer = text_message(2, "bye");
+        timer.fields.expires_in_seconds = 60;
+        timer.fields.expiration_start_ms = 1_000;
+        store.insert_message("c", 0, timer);
+
+        // Nothing expires before its time.
+        assert!(store.expire(1_500).is_empty());
+        // The timer runs out: the message is removed.
+        let expired = store.expire(61_000);
+        assert_eq!(expired.len(), 1);
+        assert!(expired[0].removed);
+        assert_eq!(expired[0].key, "c");
+        assert_eq!(expired[0].message.ts(), 2);
+        assert_eq!(store.conversation("c").unwrap().msgs.len(), 1);
+
+        // An unopened View Once item older than 45 days stays as a placeholder.
+        let day = 24 * 60 * 60 * 1000;
+        let expired = store.expire(1 + 46 * day);
+        assert_eq!(expired.len(), 1);
+        assert!(!expired[0].removed);
+        let kept = &store.conversation("c").unwrap().msgs[0];
+        assert!(kept.fields.view_once_expired);
+        assert!(kept.fields.attachments.is_empty());
+        assert!(kept.fields.text.is_empty());
+        // A second sweep does not report it again.
+        assert!(store.expire(1 + 60 * day).is_empty());
+    }
+
+    #[test]
+    fn history_records_rebuild_a_conversation() {
+        let mut store = store("+49111");
+        let message = super::super::records::message(
+            "c",
+            &super::super::records::Message { ts: 10, text: "hi".into(), sender: "Alice".into(), author_key: "+49222".into(), ..Default::default() },
+        );
+        let learnt = store.load_record(&message, "Group", "", "Note to Self").expect("a sender name is learnt");
+        assert_eq!((learnt.key.as_str(), learnt.name.as_str()), ("+49222", "Alice"));
+        assert_eq!(store.conversation("c").unwrap().msgs.len(), 1);
+
+        // A reaction and a poll vote attach to the message they name.
+        let reaction = super::super::records::reaction("c", 10, "+49222", "+49111", "👍");
+        store.load_record(&reaction, "Group", "", "Note to Self");
+        assert_eq!(store.conversation("c").unwrap().msgs[0].reactions, vec![("+49111".to_string(), "👍".to_string())]);
+
+        // Name, nickname, mute, timer, archive, block.
+        store.load_record(&super::super::records::name("c", "Alice B."), "Group", "", "Note to Self");
+        assert_eq!(store.conversation("c").unwrap().title, "Alice B.");
+        store.load_record(&super::super::records::nickname("c", "Ali"), "Group", "", "Note to Self");
+        assert_eq!(store.conversation("c").unwrap().title, "Ali");
+        store.load_record(&super::super::records::mute("c", true), "Group", "", "Note to Self");
+        store.load_record(&super::super::records::expiration("c", 60), "Group", "", "Note to Self");
+        store.load_record(&super::super::records::archive("c", true, true), "Group", "", "Note to Self");
+        store.load_record(&super::super::records::blocked("c", true), "Group", "", "Note to Self");
+        let conversation = store.conversation("c").unwrap();
+        assert!(conversation.muted && conversation.archived && conversation.sig_archived && conversation.blocked);
+        assert_eq!(conversation.expiration_seconds, 60);
+
+        // A pin and its removal.
+        store.load_record(&super::super::records::pin("c", 10, "+49222", "+49111", 100, -1, false), "Group", "", "Note to Self");
+        assert_eq!(store.conversation("c").unwrap().pins.len(), 1);
+        store.load_record(&super::super::records::pin("c", 10, "+49222", "", 0, -1, true), "Group", "", "Note to Self");
+        assert!(store.conversation("c").unwrap().pins.is_empty());
+
+        // A deletion record drops the conversation.
+        store.load_record(&Value::Object(serde_json::Map::from_iter([
+            ("t".to_string(), json!("d")),
+            ("c".to_string(), json!("c")),
+        ])), "Group", "", "Note to Self");
+        assert!(!store.has("c"));
+    }
+
+    #[test]
+    fn conversation_fields_are_settable_by_name() {
+        let mut store = store("+49111");
+        store.ensure("c", "Alice", false, "", false, "Note to Self");
+        assert!(store.set_field("c", "title", "Alicia"));
+        assert!(store.set_field("c", "unread", "3"));
+        assert!(store.set_field("c", "archived", "true"));
+        assert!(store.set_field("c", "blocked", "true"));
+        assert!(store.set_field("c", "expirationSeconds", "60"));
+        let conversation = store.conversation("c").unwrap();
+        assert_eq!((conversation.title.as_str(), conversation.unread), ("Alicia", 3));
+        assert!(conversation.archived && conversation.blocked);
+        assert_eq!(conversation.expiration_seconds, 60);
+        assert!(!store.set_field("c", "nonsense", "1"));
+        assert!(!store.set_field("unknown", "title", "x"));
+        // Our own number is the author of outgoing messages.
+        store.set_account("+49222");
+        assert_eq!(store.account, "+49222");
     }
 
     #[test]

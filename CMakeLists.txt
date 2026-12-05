@@ -146,6 +146,8 @@ set(APP_SOURCES
     src/Attachments.cpp
     src/Records.h
     src/Records.cpp
+    src/Conversations.h
+    src/Conversations.cpp
     src/Envelope.h
     src/Envelope.cpp
     src/EmojiPicker.h

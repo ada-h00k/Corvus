@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Appearance.h"
+#include "Conversations.h"
 #include "HistoryStore.h"
 #include "MediaGallery.h"
 #include "Model.h"
@@ -173,7 +174,7 @@ private:
     };
     void finalizePendingSend(const QString &id, qint64 timestamp, const Message *echo = nullptr);
     void removePendingPreview(const PendingSend &pending);
-    Conversation &conv(const QString &key, const QString &title = QString(), bool group = false);
+    Conversation conv(const QString &key, const QString &title = QString(), bool group = false);
     QString resolveKey(const QString &id) const;
     bool isNoteToSelf(const QString &key) const; // key is our own account: the "Note to Self" chat
     QString displayName(const QString &key) const;
@@ -181,6 +182,8 @@ private:
     QString effectiveAuthor(const Conversation &c, const Message &m) const;
     bool authorMatches(const Conversation &c, const Message &m, const QStringList &authors) const;
     int findMessage(const Conversation &c, qint64 ts, const QStringList &authors) const;
+    // Author keys with the aliases resolved: the core matches exactly (see authorMatches).
+    QStringList resolvedAuthors(const QStringList &authors) const;
     bool addMessage(const QString &key, Message m, const QString &title = QString(), bool group = false);
     bool applyReaction(const QString &key, qint64 ts, const QStringList &authors, const QString &reactor,
                        const QString &emoji);
@@ -437,7 +440,7 @@ private:
     QAudioOutput *m_audioOutput = nullptr;
     QUrl m_pendingGifAnalyticsUrl;
 
-    QHash<QString, Conversation> m_convs;
+    Conversations m_convs; // the chats; owned by the Rust core, read as snapshots
     QHash<QString, QStringList> m_groupMembers; // group conversation -> current member identities
     QHash<QString, GroupInfo::Info> m_groupInfos; // group conversation -> last listGroups data (admins, permissions)
     QHash<QString, QString> m_knownSafety;         // recipient -> safety number (digits) last seen / accepted

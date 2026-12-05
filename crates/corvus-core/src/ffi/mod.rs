@@ -6,6 +6,7 @@
 //! only Qt vocabulary that crosses the boundary; the conversions live next to
 //! the bridge so the `domain` modules stay Qt-free.
 
+pub mod conversations;
 pub mod envelope;
 pub mod model;
 pub mod safety_number;

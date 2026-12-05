@@ -181,29 +181,51 @@ against 42.5 ms / 2821.7 ms, resize 214–2224 ms against 218–2213 ms), so the
 per-call bridge into the classification rules costs nothing measurable in the
 paint path.
 
-## What has moved (phase 2b, in progress: conversation ownership)
+## What has moved (phase 2b: conversation ownership)
 
-`crates/corvus-core/src/domain/conversations.rs` is the new home of the
-in-memory model `src/Model.h` used to hold, and of the rules `MainWindow.cpp`
-applied to it:
+`crates/corvus-core/src/domain/conversations.rs` is the home of the in-memory
+model `src/Model.h` used to hold, and of the rules `MainWindow.cpp` applied to
+it:
 
-| In Rust | In C++ today |
+| In Rust | In C++ (the adapter, `src/Conversations.cpp`) |
 | --- | --- |
-| `Conversation` (title, unread, stored name, nickname, archive, silence, block, timer, messages, pins) | `Model.h` struct |
-| `Message` — the record fields plus the in-memory reactions and poll votes | `Model.h` struct |
-| `PinInfo` (`isExpired`), `PollVote` | `Model.h` structs |
-| `Store` — `conv`/`ensure`, `findMessage`, `addMessage` (dedupe, timeline, unread, archived reset), receipts per recipient, reactions, edits, deletes, poll votes, pins (three per chat, expiry), `isEmptyGhost`, `isHiddenChat` | `MainWindow.cpp` members |
-| `effectiveAuthor`, `isNoteToSelf` | `MainWindow.cpp` helpers |
+| `Conversation`, `Message` (the record fields plus the reactions and poll votes that only exist in memory), `PinInfo`, `PollVote` | — |
+| `Store` — `ensure`/`remove`/`clear`, `find_message`, `add_message` (dedupe, timeline, unread, un-archiving), `insert_message`, `replace_message`, `remove_message`, `apply_reaction`/`apply_edit`/`apply_delete`/`set_receipt`/`apply_poll_vote`/`terminate_poll`, `pin`/`unpin`/`prune_expired_pins`, `expire`, `start_incoming_expiration`, `set_field`, `load_record` (the whole history file, in order), `isEmptyGhost`, `isHiddenChat`, `effective_author` | the JSON conversion, the snapshot cache, the `Message` ↔ `QJsonObject` adapter |
+| — | `Conversation`/`Message` as the *render-time shape* the widgets read (a `QList<Message>` has no CXX-Qt mapping, exactly as in phase 2), `tr()` titles, the address book, the history writer, the view updates, `QDateTime` |
 
-It is unit tested (14 tests) but **not adopted yet**: `MainWindow` still owns
-`QHash<QString, Conversation> m_convs` (273 uses) and the widgets read it. That
-adoption is one change, not a series: a `Conversation` whose `msgs` field is
-removed must move every write to the store at once, because a write to a local
-copy of a message would otherwise be accepted and silently dropped. The steps
-are: replace `m_convs` with `Store` (reads become snapshots from the bridge,
-writes become `add_message`/`apply_*`), route `save`/history load through
-`conversation_to_json`/`conversation_from_json`, then rewrite the 13 test files
-that build `Conversation`s directly.
+`MainWindow` no longer owns the chats. `m_convs` is a `Conversations`, the C++
+side of `corvus::core::ConversationsCore`:
+
+* a read (`value`, `contains`, `keys`, the iterators) returns a *snapshot*: the
+  store serialises the chat once, the adapter parses it, and the result is
+  cached until the next write touches that key. The old `QHash` read API is
+  kept, so the widget code reads conversations the way it always did;
+* a write is a call on the store. Nothing writes to a local copy of a message,
+  which is what a partial port would have done silently. The message-level
+  changes (`add`, `replace`, the `apply*` rules) return the message as stored,
+  so the cache stays an exact copy instead of re-reading the whole chat;
+* what only the widget side knows comes along as arguments: the translated
+  group and "Note to Self" titles, the saved contact name, whether the user is
+  looking at the chat, and the local clock;
+* the history file is replayed by `Store::load_record`, one record at a time,
+  in file order — the meaning of a record is no longer split between the reader
+  and `MainWindow`;
+* `allRecords()` still builds the records for the writer from the snapshots, so
+  the file format is unchanged.
+
+`Conversations::resolvedAuthors` (in `MainWindow`) hands the store the number
+*and* the UUID of an author, because the widgets accept either for the same
+person while the core matches exactly.
+
+That completes the item phase 2 stopped short of: Rust owns the message and
+conversation values, and the widgets read them through the bridge.
+
+The cost is the same adapter cost phase 2 accepted, paid once per message:
+`catchup_order_test` replays 400 messages in 1685 ms against 1700 ms on the
+untouched tree, and shows the chat after 927 ms against 731 ms. The first read
+of a chat parses it once and then serves the cache, and a write that touches one
+message patches that one message in the cache, so redraws and list refreshes do
+not re-parse a chat. `chatview_bench` renders from the same snapshots as before.
 
 ## Build integration
 
@@ -261,13 +283,11 @@ before it can set up the targets that include them.
 4. **`HistoryStore`** — done. The C ABI wrapper's write path is
    `history-store/src/writer.rs`; the keychain and passphrase dialogs stay in
    C++.
-5. **Widget shells** — nothing left to strip in this plan: the views render only
-   what the core decides and forward user intent, and every rule behind them is
-   in `crates/corvus-core` or `history-store`. The step that would remain is the
-   one phase 2 stopped short of — Rust owning the message and conversation
-   values, so the widgets read `model.messageText(i)` instead of a field. It is a
-   widget-wide change with no behavioural payoff, and it starts with the
-   container FFI described above.
+5. **Widget shells** — done. The views render only what the core decides and
+   forward user intent; every rule behind them is in `crates/corvus-core` or
+   `history-store`, and since phase 2b the messages themselves live there too.
+   What stays in C++ is the rendering, the value shape a widget reads, and the
+   Qt vocabulary (`tr()`, `QDateTime`, dialogs).
 
 Everything the UI renders is unchanged at every step; the migration is measured
 in modules moved, not in screenshots.
@@ -283,12 +303,10 @@ in modules moved, not in screenshots.
   `source` while `parseEnvelope` prefers `sourceUuid`, and it fails identically on
   the untouched tree (verified by running the original `SignalCli.cpp` and
   `Envelope.cpp` from the baseline).
-* `signalcli_drain_test` — the line/backlog scheduler, now driven by
-  `corvus::core::SignalStream`. Six of seven checks pass;
-  `answersDoNotWaitForTheBacklog` fails with "answer came after 3966 of 4000
-  messages" on the untouched tree as well (the fake backend cannot reach its
-  answer loop before the whole backlog has been read through the pipe), so it is
-  an environment result, not a regression.
+* `signalcli_drain_test` — the line/backlog scheduler, driven by
+  `corvus::core::SignalStream`. All seven checks pass (the earlier
+  `answersDoNotWaitForTheBacklog` failure was an environment result of the
+  untouched tree and no longer reproduces).
 * `history_store_test` — the background writer: ordering, batching, async
   rewrite completion, flush on close, malformed-record isolation, stress run.
   Unchanged by phase 4 and green.

@@ -31,7 +31,7 @@ QJsonObject decode(const QByteArray &json)
 }
 
 // The message as the core reads it (see `Message::from_json` there).
-QJsonObject messageToJson(const Message &m)
+QJsonObject jsonMessage(const Message &m)
 {
     QJsonArray styles;
     for (const TextStyleRange &style : m.textStyles)
@@ -109,7 +109,7 @@ QJsonObject messageToJson(const Message &m)
 }
 
 // The message back out of the JSON the core returns.
-void applyMessageJson(Message &m, const QJsonObject &o)
+void applyMessage(Message &m, const QJsonObject &o)
 {
     const QJsonValue ts = o.value(QStringLiteral("ts"));
     m.time = QDateTime::fromMSecsSinceEpoch(ts.toVariant().toLongLong());
@@ -212,6 +212,16 @@ QJsonObject recordWithMessage(const QByteArray &record)
 } // namespace
 
 namespace Records {
+
+QJsonObject messageToJson(const Message &m)
+{
+    return jsonMessage(m);
+}
+
+void applyMessageJson(Message &m, const QJsonObject &o)
+{
+    applyMessage(m, o);
+}
 
 QJsonObject message(const QString &conv, const Message &m)
 {

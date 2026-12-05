@@ -7,6 +7,7 @@
 // (see the "Rust: application core" section in CMakeLists.txt). Only the Qt
 // Widgets front end includes this file — the widgets themselves stay C++.
 
+#include "corvus-core/src/ffi/conversations.cxxqt.h"
 #include "corvus-core/src/ffi/envelope.cxxqt.h"
 #include "corvus-core/src/ffi/model.cxxqt.h"
 #include "corvus-core/src/ffi/records.cxxqt.h"

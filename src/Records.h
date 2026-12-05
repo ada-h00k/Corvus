@@ -9,6 +9,11 @@
 namespace Records {
 
 QJsonObject message(const QString &conv, const Message &m);
+// The message as the core reads it, and back. A `QList<Message>` has no CXX-Qt
+// mapping, so a message crosses the bridge as this JSON — the same shape the
+// records use, which is what keeps one definition of a message.
+QJsonObject messageToJson(const Message &m);
+void applyMessageJson(Message &m, const QJsonObject &o);
 Message messageFromRecord(const QJsonObject &rec);
 // Extras ("d": quote, attachments, edit state) as stored in message / update records.
 void applyExtras(Message &m, const QJsonObject &d);

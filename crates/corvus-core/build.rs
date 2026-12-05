@@ -3,6 +3,7 @@ fn main() {
         .qt_module("Core")
         .file("src/ffi/safety_number.rs")
         .file("src/ffi/envelope.rs")
+        .file("src/ffi/conversations.rs")
         .file("src/ffi/model.rs")
         .file("src/ffi/records.rs")
         .file("src/ffi/signal_cli.rs")
