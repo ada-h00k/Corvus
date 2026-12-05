@@ -4122,8 +4122,12 @@ void MainWindow::rebuildList()
                || (!key.startsWith(QLatin1String("g:")) && key.contains(needle, Qt::CaseInsensitive));
     };
 
+    // The rows below keep pointers to these snapshots, so the list must outlive the
+    // loop: `m_convs.all()` copies, and a pointer into a temporary dies with it.
+    const QList<Conversation> snapshot = m_convs.all();
+
     int archivedCount = 0, archivedUnread = 0;
-    for (const Conversation &c : m_convs.all()) {
+    for (const Conversation &c : snapshot) {
         if (isHiddenChat(c)) continue;
         if (c.archived) {
             ++archivedCount;
@@ -4144,7 +4148,7 @@ void MainWindow::rebuildList()
     }
 
     QList<const Conversation *> items;
-    for (const Conversation &c : m_convs.all()) {
+    for (const Conversation &c : snapshot) {
         if (!c.archived && isNoteToSelf(c.key)) continue; // pinned separately below (an archived one lives in the folder)
         if (isHiddenChat(c)) continue;
         if (c.archived == m_showArchived && matchesNeedle(c.key, c.title)) items.append(&c);
@@ -6177,9 +6181,11 @@ void MainWindow::forwardMessage(int idx)
     auto *list = new QListWidget(&dialog);
     layout->addWidget(list, 1);
 
+    // Same as in rebuildList: the pointers must point into a list that outlives the loop.
+    const QList<Conversation> chats = m_convs.all();
     QList<const Conversation *> destinations;
-    destinations.reserve(m_convs.size());
-    for (const Conversation &c : m_convs.all()) {
+    destinations.reserve(chats.size());
+    for (const Conversation &c : chats) {
         if (c.blocked || isHiddenChat(c)) continue;
         destinations.append(&c);
     }
