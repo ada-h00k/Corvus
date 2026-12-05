@@ -196,6 +196,10 @@ pub mod qobject {
         #[qinvokable]
         fn unpin(self: Pin<&mut ConversationsCore>, key: &QString, ts: i64) -> bool;
 
+        /// The pins of one chat that have not expired yet, oldest first.
+        #[qinvokable]
+        fn active_pins(self: &ConversationsCore, key: &QString, now_ms: i64) -> QByteArray;
+
         /// Drops the pins whose duration ran out; returns the changed keys.
         #[qinvokable]
         fn prune_pins(self: Pin<&mut ConversationsCore>, now_ms: i64) -> QStringList;
@@ -593,6 +597,16 @@ impl qobject::ConversationsCore {
 
     pub fn unpin(self: std::pin::Pin<&mut Self>, key: &qobject::QString, ts: i64) -> bool {
         state(self).store.unpin(&text(key), ts)
+    }
+
+    pub fn active_pins(&self, key: &qobject::QString, now_ms: i64) -> qobject::QByteArray {
+        let pins: Vec<serde_json::Value> = self
+            .store
+            .active_pins(&text(key), now_ms)
+            .iter()
+            .map(crate::domain::conversations::pin_to_json)
+            .collect();
+        bytes(serde_json::Value::Array(pins))
     }
 
     pub fn prune_pins(self: std::pin::Pin<&mut Self>, now_ms: i64) -> qobject::QStringList {

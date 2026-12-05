@@ -4571,7 +4571,7 @@ void MainWindow::showConversation(bool keepScroll)
     updateTypingIndicator();
     updateSafetyBar();
     updateGroupActions();
-    m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(c));
+    m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(m_current));
     updateMessageSearch();
     updateAudioPlaybackView();
 }
@@ -7347,13 +7347,11 @@ void MainWindow::sendUnpinFor(const PinInfo &pin)
     });
 }
 
-QList<PinInfo> MainWindow::activePins(const Conversation &c) const
+QList<PinInfo> MainWindow::activePins(const QString &key) const
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    QList<PinInfo> out;
-    for (const PinInfo &pin : c.pins)
-        if (!pin.isExpired(now)) out.append(pin);
-    return out;
+    // Which pins are still alive is the core's rule (a duration counts from the
+    // moment the pin arrived).
+    return m_convs.activePins(key, QDateTime::currentMSecsSinceEpoch());
 }
 
 void MainWindow::pruneExpiredPins()
@@ -7370,7 +7368,7 @@ void MainWindow::showPinBannerMenu(const QPoint &globalPos)
 {
     if (!m_convs.contains(m_current)) return;
     const Conversation c = m_convs.value(m_current);
-    const QList<PinInfo> pins = activePins(c);
+    const QList<PinInfo> pins = activePins(m_current);
     if (pins.isEmpty()) return;
 
     QMenu menu(this);

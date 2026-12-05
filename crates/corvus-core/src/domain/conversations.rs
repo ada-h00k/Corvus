@@ -844,10 +844,14 @@ pub fn conversation_to_json(conversation: &Conversation) -> Value {
         "blocked": conversation.blocked,
         "expirationSeconds": conversation.expiration_seconds,
         "msgs": conversation.msgs.iter().map(message_to_json).collect::<Vec<_>>(),
-        "pins": conversation.pins.iter().map(|pin| json!({
-            "ts": pin.ts, "authorKey": pin.author_key, "by": pin.by,
-            "pinnedAtMs": pin.pinned_at_ms, "durationSeconds": pin.duration_seconds
-        })).collect::<Vec<_>>(),
+        "pins": conversation.pins.iter().map(pin_to_json).collect::<Vec<_>>(),
+    })
+}
+
+pub fn pin_to_json(pin: &PinInfo) -> Value {
+    json!({
+        "ts": pin.ts, "authorKey": pin.author_key, "by": pin.by,
+        "pinnedAtMs": pin.pinned_at_ms, "durationSeconds": pin.duration_seconds
     })
 }
 

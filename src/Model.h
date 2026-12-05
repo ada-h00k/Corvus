@@ -190,8 +190,7 @@ struct Message {
     qint64 sortTs() const { return orderTs > 0 ? orderTs : ts(); }
     qint64 latestTs() const { return editTs > 0 ? editTs : ts(); }
     bool isEdited() const { return editCount > 0; }
-    // Same limits as the official clients: own text messages, 3 hours after sending, 10 edits.
-    static constexpr qint64 kEditWindowMs = 3LL * 60 * 60 * 1000;
+    // Same limit as the official clients: 10 edits (the window is the core's).
     static constexpr int kMaxEdits = 10;
     bool canEdit(qint64 nowMs) const
     {
@@ -211,10 +210,6 @@ struct PinInfo {
     QString by;                  // who pinned it (number/UUID; own account for own pins)
     qint64 pinnedAtMs = 0;       // when the pin was received/sent (local clock), for expiry
     qint64 durationSeconds = -1; // -1 = forever, else seconds from pinnedAtMs (24 h / 7 d / 30 d)
-    bool isExpired(qint64 nowMs) const
-    {
-        return durationSeconds >= 0 && pinnedAtMs > 0 && nowMs - pinnedAtMs >= durationSeconds * 1000;
-    }
     bool operator==(const PinInfo &o) const
     {
         return ts == o.ts && authorKey == o.authorKey && by == o.by && pinnedAtMs == o.pinnedAtMs &&

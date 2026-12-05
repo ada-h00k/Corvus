@@ -201,7 +201,7 @@ private:
                        const QList<int> &optionIndexes, int voteCount, qint64 voteTs);
     bool applyPollTerminate(const QString &key, qint64 targetTs, const QStringList &authors);
     // --- Pinned messages (banner at the top of the chat, like in the official clients)
-    QList<PinInfo> activePins(const Conversation &c) const; // pins that have not expired yet
+    QList<PinInfo> activePins(const QString &key) const; // pins that have not expired yet
     void sendPin(int idx, qint64 durationSeconds);          // durationSeconds: -1 = forever
     void sendUnpin(int idx);
     void sendUnpinFor(const PinInfo &pin);                  // unpin from the banner menu

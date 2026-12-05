@@ -114,6 +114,9 @@ public:
                        const QList<int> &optionIndexes, qint64 voteCount, qint64 voteTs);
     bool terminatePoll(const QString &key, qint64 ts, const QStringList &authors);
 
+    // The pins of one chat that have not expired yet, oldest first.
+    QList<PinInfo> activePins(const QString &key, qint64 nowMs) const;
+
     bool pin(const QString &key, qint64 ts, const QString &authorKey, const QString &by,
              qint64 pinnedAtMs, qint64 durationSeconds);
     bool unpin(const QString &key, qint64 ts);

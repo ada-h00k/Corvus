@@ -390,6 +390,22 @@ bool Conversations::terminatePoll(const QString &key, qint64 ts, const QStringLi
     return patchMessage(key, core()->terminate_poll(key, ts, encode(authorsJson(authors))));
 }
 
+QList<PinInfo> Conversations::activePins(const QString &key, qint64 nowMs) const
+{
+    QList<PinInfo> out;
+    for (const QJsonValue &value : decodeArray(core()->active_pins(key, nowMs))) {
+        const QJsonObject pin = value.toObject();
+        PinInfo info;
+        info.ts = pin.value(QStringLiteral("ts")).toVariant().toLongLong();
+        info.authorKey = pin.value(QStringLiteral("authorKey")).toString();
+        info.by = pin.value(QStringLiteral("by")).toString();
+        info.pinnedAtMs = pin.value(QStringLiteral("pinnedAtMs")).toVariant().toLongLong();
+        info.durationSeconds = pin.value(QStringLiteral("durationSeconds")).toVariant().toLongLong();
+        out.append(info);
+    }
+    return out;
+}
+
 bool Conversations::pin(const QString &key, qint64 ts, const QString &authorKey, const QString &by, qint64 pinnedAtMs,
                         qint64 durationSeconds)
 {
