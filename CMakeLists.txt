@@ -112,6 +112,10 @@ set_target_properties(corvus_core PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${CORE_INCLUDE_DIRS}"
 )
 add_dependencies(corvus_core corvus_core_cargo)
+# The CXX-Qt bindings inside the archive call into QtGui (QRegion and friends).
+# A static archive needs that library after it on the link line, not only ahead
+# of it through app_core's own Qt dependencies.
+target_link_libraries(corvus_core INTERFACE Qt6::Gui)
 
 # ---- Qt GUI ---------------------------------------------------------------
 set(APP_SOURCES
