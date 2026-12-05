@@ -35,8 +35,9 @@ use crate::crypto::Crypto;
 use crate::store::{e164, open_store, Accounts};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Commit of the build, for Corvus' update check (releases are tagged "commit-<sha>"). Set by CI
-/// (GITHUB_SHA) or by hand (CORVUS_CLI_COMMIT) when building; absent in local builds.
+/// Commit of the build, for Corvus' update check (it compares it with the commit of the latest
+/// Corvus release tag). Set by CI (GITHUB_SHA) or by hand (CORVUS_CLI_COMMIT) when building;
+/// absent in local builds.
 const BUILD_COMMIT: Option<&str> = match option_env!("CORVUS_CLI_COMMIT") {
     Some(c) => Some(c),
     None => option_env!("GITHUB_SHA"),

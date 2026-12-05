@@ -1832,7 +1832,7 @@ bool MainWindow::ensureExecutable()
         box.addButton(QMessageBox::Close);
         box.exec();
         if (box.clickedButton() == dl) {
-            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/corvus-cli/releases/latest")));
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/Corvus/releases/latest")));
         } else if (box.clickedButton() == pick) {
             exe = QFileDialog::getOpenFileName(this, tr("Select corvus-cli"));
         } else {
@@ -1967,7 +1967,7 @@ void MainWindow::showUnsupportedBackend(const QString &reportedVersion)
     box.addButton(QMessageBox::Close);
     box.exec();
     if (box.clickedButton() == dl)
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/corvus-cli/releases/latest")));
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/Corvus/releases/latest")));
     else if (box.clickedButton() == pick)
         QTimer::singleShot(0, this, &MainWindow::chooseExecutable);
 }
@@ -8230,13 +8230,12 @@ QString MainWindow::backendDescription() const
     return d;
 }
 
-// corvus-cli publishes one release per commit (tag "commit-<sha>"), so it is compared by commit:
-// the installed build reports its commit in --version, and GitHub's compare API says whether the
-// latest build is ahead of it.
+// The backend ships with Corvus and is built from this repository, so it is compared with the
+// Corvus releases: the installed build reports the commit it was built from in --version, and
+// GitHub's compare API says whether the commit of the latest release tag (vX.Y.Z) is ahead of it.
 void MainWindow::checkForUpdates()
 {
-    const QString name = QStringLiteral("corvus-cli");
-    const QString repo = QStringLiteral("ada-h00k/corvus-cli");
+    const QString repo = QStringLiteral("ada-h00k/Corvus");
     const QString installedBuild = m_backendBuild;
 
     auto github = [this](const QString &path) {
@@ -8246,28 +8245,29 @@ void MainWindow::checkForUpdates()
         return m_nam.get(req);
     };
 
-    // Shows the result. `unknown`: the installed build cannot tell which build it is.
-    auto show = [this, name](bool newer, bool unknown, const QString &latest, const QString &url,
-                             const QString &installed) {
+    // Shows the result. `comparable` is false when the installed build cannot be matched to a
+    // Corvus release (it reports no commit, or one this repository does not know).
+    auto show = [this](bool newer, bool comparable, const QString &release, const QString &url,
+                       const QString &installed) {
         if (newer) {
             QMessageBox box(this);
             box.setWindowTitle(tr("Update available"));
             const QString how =
-                tr("Update corvus-cli the way you installed it: the Flatpak and the Windows builds bring a "
-                   "new corvus-cli with the next Corvus update; otherwise download it from the release page. "
-                   "Afterwards choose “File → Reconnect”.");
-            box.setText(tr("Installed: %1\nLatest version: %2 %3\n\n%4").arg(installed, name, latest, how));
+                tr("Update Corvus the way you installed it: the AppImage, the Flatpak, the Arch package and the "
+                   "Windows build bring a new corvus-cli with the next Corvus update; otherwise download the "
+                   "latest release. Afterwards choose “File → Reconnect”.");
+            box.setText(tr("Installed: %1\nLatest release: %2\n\n%3").arg(installed, release, how));
             QPushButton *open = box.addButton(tr("Open release page"), QMessageBox::AcceptRole);
             box.addButton(QMessageBox::Close);
             box.exec();
             if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl(url));
-        } else if (unknown) {
+        } else if (!comparable) {
             QMessageBox box(this);
             box.setWindowTitle(tr("Update check"));
-            box.setText(tr("Installed: %1\nLatest build: %2 %3\n\nThis corvus-cli does not report which build it is, so "
-                           "Corvus cannot tell whether it is up to date. Builds that do report it are compared "
-                           "automatically.")
-                            .arg(installed, name, latest));
+            box.setText(tr("Installed: %1\nLatest release: %2\n\nThis corvus-cli was not built from a Corvus "
+                           "release, so Corvus cannot tell whether it is up to date. A backend installed with "
+                           "Corvus reports the build it is from and is compared automatically.")
+                            .arg(installed, release));
             QPushButton *open = box.addButton(tr("Open release page"), QMessageBox::AcceptRole);
             box.addButton(QMessageBox::Close);
             box.exec();
@@ -8278,7 +8278,7 @@ void MainWindow::checkForUpdates()
     };
 
     auto fail = [this](const QString &why) {
-        QMessageBox::warning(this, tr("Update check"), tr("Could not reach GitHub:\n%1").arg(why));
+        QMessageBox::warning(this, tr("Update check"), tr("Could not check for updates:\n%1").arg(why));
     };
 
     QNetworkReply *rep = github(repo + QStringLiteral("/releases/latest"));
@@ -8289,33 +8289,37 @@ void MainWindow::checkForUpdates()
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(rep->readAll()).object();
-        QString latest = o.value(QStringLiteral("tag_name")).toString();
+        const QString tag = o.value(QStringLiteral("tag_name")).toString(); // "v1.8.7"
         const QString url = o.value(QStringLiteral("html_url")).toString();
-
-        // tag "commit-<sha>"
-        if (latest.startsWith(QLatin1String("commit-"))) latest.remove(0, 7);
-        latest = latest.toLower();
+        if (tag.isEmpty()) {
+            fail(tr("the latest Corvus release has no tag"));
+            return;
+        }
+        const QString release = QStringLiteral("Corvus %1").arg(tag);
         const QString installed = backendDescription();
-        const QString latestShort = QStringLiteral("(%1)").arg(latest.left(7));
         if (installedBuild.isEmpty()) {
-            show(false, true, latestShort, url, installed);
+            show(false, false, release, url, installed);
             return;
         }
-        if (latest.startsWith(installedBuild) || installedBuild.startsWith(latest)) {
-            show(false, false, latestShort, url, installed);
-            return;
-        }
-        // Is the latest build ahead of the installed one? (It may also be older or on another branch.)
-        QNetworkReply *cmp = github(repo + QStringLiteral("/compare/") + installedBuild + QStringLiteral("...") + latest);
-        connect(cmp, &QNetworkReply::finished, this, [cmp, latestShort, url, installed, show, fail] {
+        // Is the released build ahead of the installed one? (It may also be older or on another branch.)
+        QNetworkReply *cmp =
+            github(repo + QStringLiteral("/compare/") + installedBuild + QStringLiteral("...") + tag);
+        connect(cmp, &QNetworkReply::finished, this, [cmp, release, url, installed, show, fail] {
             cmp->deleteLater();
+            // 404/422: the installed build's commit is not in this repository (a backend from
+            // the days when corvus-cli had its own releases, or a build from a local checkout).
+            const int http = cmp->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (http == 404 || http == 422) {
+                show(false, false, release, url, installed);
+                return;
+            }
             if (cmp->error() != QNetworkReply::NoError) {
                 fail(cmp->errorString());
                 return;
             }
             const QString status =
                 QJsonDocument::fromJson(cmp->readAll()).object().value(QStringLiteral("status")).toString();
-            show(status == QLatin1String("ahead"), false, latestShort, url, installed);
+            show(status == QLatin1String("ahead"), true, release, url, installed);
         });
     });
 }

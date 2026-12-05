@@ -115,7 +115,7 @@ Corvus starts `corvus-cli`, the backend built from this repository, as a separat
 
 On macOS, install the `corvus-cli` backend with `brew install --cask corvus-cli` as shown above. Elsewhere the packages above include it; a plain source or binary installation needs it on `PATH` too.
 
-**Updates of the backend:** the AppImage, Flatpak, Arch package and Windows setup bring a new `corvus-cli` with the next Corvus update. For a backend you installed yourself, **Help → Check for backend update** (also in Settings → Advanced) compares the build that `corvus-cli --version` reports with the latest [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/latest).
+**Updates of the backend:** the AppImage, Flatpak, Arch package and Windows setup bring a new `corvus-cli` with the next Corvus update. For a backend you installed yourself, **Help → Check for backend update** (also in Settings → Advanced) compares the build that `corvus-cli --version` reports with the latest [Corvus release](https://github.com/ada-h00k/Corvus/releases/latest).
 
 ## Local data and encryption
 
