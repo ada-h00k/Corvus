@@ -1,18 +1,19 @@
 name: CI
 
 # The release workflow only builds and packages; it never runs the Qt test
-# suite. This workflow is the regression gate: every push and pull request
-# builds the application together with all tests and runs them headless, once
-# normally and once under AddressSanitizer.
+# suite. This workflow is the merge gate: a pull request builds the application
+# together with all tests and runs them headless, once normally and once under
+# AddressSanitizer.
+#
+# Deliberately no push trigger. Commits that land on main have already passed
+# this gate on their pull request, and two full Qt builds per commit would only
+# slow the branches down; run it by hand with workflow_dispatch if needed.
 
 on:
-  push:
-    branches:
-      - main
-      - rust
   pull_request:
     branches:
       - main
+      - rust
   workflow_dispatch:
 
 permissions:

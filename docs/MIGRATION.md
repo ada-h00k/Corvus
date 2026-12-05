@@ -308,7 +308,8 @@ For memory errors, configure a second tree with
 `-DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer -g"` and
 `-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address`, then run the same gate; it fails
 on any sanitizer report, whichever test produced it. The `CI` workflow does both
-on every push and pull request. `tests/run_ctest.py` knows the tests that
+for every pull request (not for pushes to `main`, where the changes already
+passed the gate). `tests/run_ctest.py` knows the tests that
 already fail on `main` (no audio device, no session portal, few fonts) and only
 fails the build for anything beyond them.
 
