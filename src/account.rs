@@ -160,6 +160,13 @@ impl Daemon {
         self.storage_state.borrow().blocked_groups.contains(key)
     }
 
+    /// Whether the phone's own group list (the storage service) has this group; `None` while the
+    /// storage service has not been read, so that "unknown" is not mistaken for "not listed".
+    pub(crate) fn is_group_listed(&self, key: &[u8; 32]) -> Option<bool> {
+        let state = self.storage_state.borrow();
+        state.loaded.then(|| state.groups.contains(key))
+    }
+
     pub(crate) async fn update_profile(&self, p: &Params) -> RpcResult {
         let mut m = self.manager.clone();
         // Only the given fields change, like signal-cli: the rest is taken from the current profile.
@@ -217,11 +224,20 @@ impl Daemon {
 
     pub(crate) fn contact_flags(&self, uuid: Uuid) -> Json {
         let state = self.storage_state.borrow();
-        json!({
+        let mut flags = json!({
             "isBlocked": state.blocked.contains(&uuid),
             "isHidden": state.hidden.contains(&uuid),
             "isArchived": state.archived.contains(&uuid),
-        })
+        });
+        // Whether the phone's own contact list (the storage service) has this person, which is
+        // what Signal Desktop and the phone show. listContacts also returns everyone else that is
+        // known (contacts of old syncs, group members, people who wrote), like signal-cli does;
+        // this flag lets a client tell them apart. Left out while the storage service has not
+        // been read, so that "unknown" is not mistaken for "not a contact".
+        if state.loaded {
+            flags["isContact"] = json!(state.people.contains_key(&uuid) && !state.hidden.contains(&uuid));
+        }
+        flags
     }
 }
 

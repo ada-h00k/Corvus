@@ -60,6 +60,10 @@ fn join_name(given: &str, family: &str) -> Option<String> {
 /// What the storage service says about contacts and groups.
 #[derive(Debug, Default, Clone)]
 pub struct State {
+    /// True once the records were read from the storage service. Before that (no access, or the
+    /// read failed or timed out) `people` is empty because nothing is known, not because the
+    /// phone has no contacts.
+    pub loaded: bool,
     pub people: HashMap<Uuid, Person>,
     /// Our username, from the account record.
     pub username: Option<String>,
@@ -69,6 +73,8 @@ pub struct State {
     pub blocked_numbers: HashSet<String>,
     pub blocked_groups: HashSet<[u8; 32]>,
     pub archived_groups: HashSet<[u8; 32]>,
+    /// Master keys of all groups the phone lists (every group record, whatever its flags).
+    pub groups: HashSet<[u8; 32]>,
     /// Installed sticker packs, in the order the phone keeps (position, then pack id).
     pub sticker_packs: Vec<StickerPackSync>,
     /// Packs the storage service explicitly marks uninstalled (deletedAtTimestamp is set).
@@ -259,6 +265,7 @@ pub async fn read_state(service: &StorageService) -> anyhow::Result<State> {
                 }
                 Some(Record::GroupV2(g)) => {
                     let Ok(key) = <[u8; 32]>::try_from(g.master_key.as_slice()) else { continue };
+                    state.groups.insert(key);
                     if g.blocked {
                         state.blocked_groups.insert(key);
                     }
@@ -289,6 +296,7 @@ pub async fn read_state(service: &StorageService) -> anyhow::Result<State> {
     }
     // Signal's display order: ascending position, then pack id.
     state.sticker_packs.sort_by_key(|p| (p.position, p.id));
+    state.loaded = true;
     Ok(state)
 }
 

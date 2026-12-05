@@ -70,6 +70,12 @@ presage-store-sqlite = { path = "../presage/presage-store-sqlite" }
 - Sticker packs are synchronized with the phone. Packs can be installed from a
   `signal.art` link, and stickers can be sent with `sticker: "packId:stickerId"`.
 - Link previews are generated only when requested by Corvus.
+- `listContacts` returns everyone known, like signal-cli: contacts of old syncs, group members and
+  people who wrote. Once the storage service has been read, each entry also carries
+  `"isContact"`: whether the phone's own contact list has the person (and has not hidden them).
+  The field is absent while the storage service is unread. Corvus uses it to offer only those
+  contacts that Signal on the phone shows. `listGroups` likewise carries `"isListed"`: whether the
+  phone's group list has the group.
 
 Data is stored in `$XDG_DATA_HOME/corvus-cli` (or `$CORVUS_CLI_DIR`), with a directory
 per account. Set `CORVUS_CLI_LOG` to configure logging; `-v` and `-vv` increase

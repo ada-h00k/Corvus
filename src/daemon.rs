@@ -1330,6 +1330,12 @@ impl Daemon {
             let pending = group.pending_members.iter().map(|m| self.pending_json(m)).collect();
             let mut entry = groups::to_json(&self.dir.borrow(), &id, key, &group, self.self_aci, &extras, pending);
             entry["isBlocked"] = json!(self.is_group_blocked(&key));
+            // Like listContacts' "isContact": signal-cli lists every group ever seen, including
+            // ones that were left or deleted on the phone and whose state this device never
+            // learned about. Left out while the storage service has not been read.
+            if let Some(listed) = self.is_group_listed(&key) {
+                entry["isListed"] = json!(listed);
+            }
             out.push(entry);
         }
         Ok(Value::Array(out))
