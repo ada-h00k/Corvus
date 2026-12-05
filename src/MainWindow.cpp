@@ -8325,8 +8325,8 @@ void MainWindow::showAbout()
     QMessageBox::about(this, tr("About Corvus"),
                        tr("<b>Corvus</b> %1<br><br>"
                           "Graphical front end for Signal. It uses "
-                          "<a href=\"https://github.com/ada-h00k/corvus-cli\">corvus-cli</a> as a standalone backend, "
-                          "which is not part of this GUI.<br><br>"
+                          "<a href=\"https://github.com/ada-h00k/Corvus/tree/main/corvus-cli\">corvus-cli</a> as its backend, "
+                          "which is built from this repository.<br><br>"
                           "Path: %2<br>Backend: %3<br><br>"
                           "Chat history (encrypted): %4")
                            .arg(QStringLiteral(APP_VERSION), m_cli.executable().toHtmlEscaped(),

@@ -13,6 +13,8 @@ desktop_file="$applications_dir/corvus.desktop"
 icon_file="$icons_dir/corvus.svg"
 binary_file="$app_dir/corvus"
 bin_link="$bin_dir/corvus"
+cli_file="$app_dir/corvus-cli"
+cli_link="$bin_dir/corvus-cli"
 
 # ------------------------------------------------------------
 # Uninstall
@@ -22,9 +24,11 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     printf 'Uninstalling Corvus...\n'
 
     rm -f -- "$bin_link"
+    rm -f -- "$cli_link"
     rm -f -- "$desktop_file"
     rm -f -- "$icon_file"
     rm -f -- "$binary_file"
+    rm -f -- "$cli_file"
 
     # Remove installation directory if it is now empty.
     rmdir -- "$app_dir" 2>/dev/null || true
@@ -57,10 +61,11 @@ fi
 # ------------------------------------------------------------
 
 binary_source="$script_dir/corvus-linux-x86_64"
+cli_source="$script_dir/corvus-cli-linux-x86_64"
 desktop_source="$script_dir/corvus.desktop"
 icon_source="$script_dir/corvus.svg"
 
-for source in "$binary_source" "$desktop_source" "$icon_source"; do
+for source in "$binary_source" "$cli_source" "$desktop_source" "$icon_source"; do
     if [[ ! -f "$source" ]]; then
         printf 'Required release file is missing: %s\n' "$source" >&2
         exit 1
@@ -72,6 +77,9 @@ mkdir -p "$app_dir" "$bin_dir" "$applications_dir" "$icons_dir"
 
 install -m 755 "$binary_source" "$binary_file"
 ln -sfn "$binary_file" "$bin_link"
+# The Signal backend ships in the same tarball; corvus finds it on PATH.
+install -m 755 "$cli_source" "$cli_file"
+ln -sfn "$cli_file" "$cli_link"
 install -m 644 "$icon_source" "$icon_file"
 
 desktop_exec="$binary_file"
@@ -96,5 +104,5 @@ fi
 
 printf 'Installed Corvus for %s\n' "$USER"
 printf 'Application menu entry: %s\n' "$desktop_file"
-printf 'Command-line link: %s\n' "$bin_link"
-printf 'Install corvus-cli (https://github.com/ada-h00k/corvus-cli/releases) and ensure its executable is on PATH before launching.\n'
+printf 'Command-line links: %s, %s\n' "$bin_link" "$cli_link"
+printf 'Make sure %s is on your PATH before launching Corvus.\n' "$bin_dir"

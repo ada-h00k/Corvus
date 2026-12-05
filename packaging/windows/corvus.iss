@@ -4,8 +4,8 @@
 ;   iscc /DAppVersion=0.2.0 /DStageDir=C:\path\to\staged\files packaging\windows\corvus.iss
 ;
 ; The setup is English only. It installs Corvus together with corvus-cli
-; (https://github.com/ada-h00k/corvus-cli, in <app>\corvus-cli\), the Signal backend:
-; no Java and no download at install time. Corvus finds it by itself.
+; (built from this repository's corvus-cli/ directory, installed in <app>\corvus-cli\),
+; the Signal backend: no Java and no download at install time. Corvus finds it by itself.
 
 #ifndef AppVersion
   #define AppVersion "0.2.0"

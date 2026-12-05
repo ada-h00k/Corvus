@@ -22,10 +22,8 @@ env:
   BUILD_TYPE: Release
   QT_VERSION: "6.12.0"
   QT_VERSION_WINDOWS: "6.8"
-  # Windows keeps a separately pinned corvus-cli build and SHA-256. The Flatpak job
-  # resolves the latest published Linux release and calculates its SHA-256 at build time.
-  CORVUS_CLI_COMMIT: "4d76022c8ff0d2e4bc42d8392c0762024dfa1db9"
-  CORVUS_CLI_WINDOWS_SHA256: "124f6021d57ecbfcd8e2a24381aa189a47c558d6e59b1b21b22f0bc394e85001"
+  # The Qt app and the corvus-cli Signal backend are built from this repository
+  # (the backend from corvus-cli/).
 
 jobs:
   build:
@@ -47,9 +45,12 @@ jobs:
         run: |
           set -euxo pipefail
 
+          # clang and protoc are for libsignal's BoringSSL and protobuf, OpenSSL and
+          # SQLite for the backend's encrypted store (corvus-cli/).
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
+            clang \
             cmake \
             desktop-file-utils \
             ninja-build \
@@ -82,6 +83,10 @@ jobs:
             libopengl0 \
             libqrencode-dev \
             libhunspell-dev \
+            libclang-dev \
+            libssl-dev \
+            libsqlite3-dev \
+            protobuf-compiler \
             libsecret-1-0 \
             libwayland-dev \
             libwayland-client0 \
@@ -143,6 +148,13 @@ jobs:
             --locked \
             --manifest-path history-store/Cargo.toml
 
+          # The backend's own tests, into the directory the CMake build below uses, so the
+          # release build reuses these artifacts instead of compiling the tree again.
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/build/cargo-cli" cargo test \
+            --release \
+            --locked \
+            --manifest-path corvus-cli/Cargo.toml
+
       # --------------------------------------------------
       # CMake
       # --------------------------------------------------
@@ -193,6 +205,16 @@ jobs:
           echo "BINARY=$BINARY" >> "$GITHUB_ENV"
           file "$BINARY"
 
+          # The Signal backend from corvus-cli/, built by the same CMake build.
+          CORVUS_CLI_BINARY="$(find "$GITHUB_WORKSPACE/build/cargo-cli/release" \
+            -maxdepth 1 -type f -name corvus-cli -print -quit 2>/dev/null || true)"
+          if [ -z "$CORVUS_CLI_BINARY" ]; then
+            echo "::error::corvus-cli was not built. Is CORVUS_BUILD_CLI off?"
+            exit 1
+          fi
+          echo "CORVUS_CLI_BINARY=$CORVUS_CLI_BINARY" >> "$GITHUB_ENV"
+          "$CORVUS_CLI_BINARY" --version
+
       # --------------------------------------------------
       # Plain Linux binary
       # --------------------------------------------------
@@ -208,6 +230,8 @@ jobs:
 
           mkdir -p "$RUNNER_TEMP/corvus-installer"
           cp dist/corvus-linux-x86_64 "$RUNNER_TEMP/corvus-installer/"
+          # The installer ships the backend next to the app, so nothing else is needed.
+          install -m 755 "$CORVUS_CLI_BINARY" "$RUNNER_TEMP/corvus-installer/corvus-cli-linux-x86_64"
           cp packaging/install.sh packaging/corvus.desktop packaging/corvus.svg \
             "$RUNNER_TEMP/corvus-installer/"
           chmod +x "$RUNNER_TEMP/corvus-installer/install.sh"
@@ -249,45 +273,10 @@ jobs:
           install -m 644 /usr/share/doc/fonts-noto-color-emoji/copyright \
             "$APPDIR/usr/share/licenses/fonts-noto-color-emoji/copyright"
 
-          # The CLI is released separately. Resolve the latest official Linux
-          # asset through the GitHub API and verify the API-published SHA-256.
-          python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-asset.txt"
-          import json
-          import re
-          import urllib.request
-
-          request = urllib.request.Request(
-              "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest",
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "Corvus-AppImage-build",
-              },
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              release = json.load(response)
-
-          asset = next(
-              (item for item in release.get("assets", [])
-               if item.get("name") == "corvus-cli-linux-x86_64"),
-              None,
-          )
-          if asset is None:
-              raise SystemExit("Latest corvus-cli release has no Linux x86_64 binary")
-
-          digest = asset.get("digest", "")
-          if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-              raise SystemExit("GitHub did not provide a valid SHA-256 for corvus-cli")
-
-          print(asset["browser_download_url"])
-          print(digest.removeprefix("sha256:"))
-          PY
-
-          mapfile -t CLI_ASSET < "$RUNNER_TEMP/corvus-cli-asset.txt"
-          test "${#CLI_ASSET[@]}" -eq 2
-          curl --fail --location --retry 3 "${CLI_ASSET[0]}" -o "$APPDIR/usr/bin/corvus-cli"
-          printf '%s  %s\n' "${CLI_ASSET[1]}" "$APPDIR/usr/bin/corvus-cli" | sha256sum --check
-          chmod 755 "$APPDIR/usr/bin/corvus-cli"
+          # The Signal backend from this repository, built by the same CMake build.
+          test -x "$CORVUS_CLI_BINARY"
+          install -m 755 "$CORVUS_CLI_BINARY" "$APPDIR/usr/bin/corvus-cli"
+          "$APPDIR/usr/bin/corvus-cli" --version
 
           # Ship a useful baseline of Hunspell dictionaries. User dictionaries
           # and any additional host dictionaries continue to work as usual.
@@ -575,6 +564,7 @@ jobs:
           files="$(pacman -Qlp dist/*.pkg.tar.zst)"
           for path in \
             /usr/bin/corvus \
+            /usr/bin/corvus-cli \
             /usr/share/applications/corvus.desktop \
             /usr/share/icons/hicolor/scalable/apps/corvus.svg \
             /usr/share/licenses/corvus/LICENSE
@@ -647,132 +637,6 @@ jobs:
           manifest.write_text("\n".join(lines) + "\n")
           PY
 
-      # Resolve the newest published corvus-cli release and pin it in the manifest: releases
-      # are tagged "v<semver>" (legacy releases used "commit-<sha>"). This step resolves the
-      # tag to the commit it points at and refreshes the pinned tag and commit per build.
-      - name: Pin latest corvus-cli commit
-        shell: bash
-        run: |
-          set -euxo pipefail
-
-          python3 - <<'PY'
-          import json
-          import re
-          import subprocess
-          import urllib.error
-          import urllib.request
-          from pathlib import Path
-
-          api = "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest"
-          request = urllib.request.Request(
-              api,
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "Corvus-Flatpak-build",
-              },
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              release = json.load(response)
-
-          tag = release["tag_name"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+|commit-[0-9a-f]{40}", tag):
-              raise SystemExit(
-                  f"Unexpected corvus-cli release tag {tag!r}, "
-                  "expected 'v<semver>' or 'commit-<sha>'"
-              )
-
-          # Resolve the tag to the commit it points at (peeled ref first, so annotated
-          # tags resolve to their commit instead of the tag object).
-          def resolved_commit(ref):
-              out = subprocess.run(
-                  ["git", "ls-remote", "https://github.com/ada-h00k/corvus-cli.git", ref],
-                  capture_output=True,
-                  text=True,
-                  check=True,
-              ).stdout.strip()
-              return out.split()[0] if out else ""
-
-          commit = (
-              resolved_commit(f"refs/tags/{tag}^{{}}")
-              or resolved_commit(f"refs/tags/{tag}")
-          )
-          if not re.fullmatch(r"[0-9a-f]{40}", commit):
-              raise SystemExit(f"Could not resolve the commit for tag {tag!r}")
-
-          # Guard: the Flatpak build runs `cargo build --offline --locked`, so the
-          # Cargo.lock committed at the release tag must already match Cargo.toml.
-          # A release tagged without a lock sync (e.g. a version bump that forgot
-          # `cargo check`) fails only much later, deep inside the flatpak build with
-          # cargo's "cannot update the lock file because --locked was passed".
-          # Validate the cheap-to-check invariants here and fail with a clear message.
-          def fetch_raw(path):
-              url = f"https://raw.githubusercontent.com/ada-h00k/corvus-cli/{commit}/{path}"
-              request = urllib.request.Request(url, headers={"User-Agent": "Corvus-Flatpak-build"})
-              try:
-                  with urllib.request.urlopen(request, timeout=30) as response:
-                      return response.read().decode()
-              except urllib.error.HTTPError as error:
-                  raise SystemExit(f"corvus-cli {tag}: could not fetch {path} at {commit[:12]}: {error}")
-
-          manifest_toml = fetch_raw("Cargo.toml")
-          lock_toml = fetch_raw("Cargo.lock")
-
-          def toml_section(text, section):
-              match = re.search(rf"(?ms)^\[{re.escape(section)}\]\s*$(.*?)(?=^\[|\Z)", text)
-              return match.group(1) if match else ""
-
-          own = re.search(r"(?m)^version = \"([^\"]+)\"", toml_section(manifest_toml, "package"))
-          locked = re.search(
-              r'(?m)^\[\[package\]\]\s*\nname = "corvus-cli"\s*\nversion = "([^"]+)"',
-              lock_toml,
-          )
-          if locked is None or own is None or locked.group(1) != own.group(1):
-              raise SystemExit(
-                  f"corvus-cli {tag}: Cargo.lock is stale - Cargo.toml declares version "
-                  f"{own.group(1) if own else '?'} but the lock file pins "
-                  f"{locked.group(1) if locked else 'nothing'}. Run `cargo check` in the "
-                  "corvus-cli repo, commit the regenerated Cargo.lock and re-tag/release."
-              )
-
-          # every direct dependency and every [patch.*] target must exist in the lock
-          declared = set()
-          for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-              declared |= set(re.findall(r"(?m)^([\w-]+)\s*=", toml_section(manifest_toml, section)))
-          for match in re.finditer(r"(?ms)^\[patch[^]]*\]\s*$(.*?)(?=^\[|\Z)", manifest_toml):
-              declared |= set(re.findall(r"(?m)^([\w-]+)\s*=", match.group(1)))
-          locked_names = set(re.findall(r'(?m)^name = "([\w-]+)"', lock_toml))
-          missing = sorted(declared - locked_names)
-          if missing:
-              raise SystemExit(
-                  f"corvus-cli {tag}: Cargo.lock does not contain {', '.join(missing)} - the "
-                  "lock is out of sync with Cargo.toml. Run `cargo check` in the corvus-cli "
-                  "repo, commit the regenerated Cargo.lock and re-tag/release."
-              )
-
-          manifest = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml")
-          content = manifest.read_text()
-          content, tag_count = re.subn(
-              r"(  - name: corvus-cli\n.*?        tag: )\S+",
-              r"\g<1>" + tag,
-              content,
-              count=1,
-              flags=re.DOTALL,
-          )
-          content, commit_count = re.subn(
-              r"(  - name: corvus-cli\n.*?        commit: )[0-9a-f]{40}",
-              r"\g<1>" + commit,
-              content,
-              count=1,
-              flags=re.DOTALL,
-          )
-          if (tag_count, commit_count) != (1, 1):
-              raise SystemExit("Could not locate the corvus-cli source in the Flatpak manifest")
-          manifest.write_text(content)
-
-          print(f"Building corvus-cli from source at: {tag} ({commit[:12]})")
-          PY
-
       - name: Install Flatpak tooling
         shell: bash
         run: |
@@ -819,29 +683,10 @@ jobs:
 
           test -s packaging/flatpak/cargo-sources.json
 
-          # corvus-cli is built from source: vendor its crates from the Cargo.lock at the
-          # commit pinned in the manifest (refreshed by "Pin latest corvus-cli commit").
-          python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-commit.txt"
-          import re
-          from pathlib import Path
-
-          content = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml").read_text()
-          match = re.search(
-              r"  - name: corvus-cli\n.*?        commit: ([0-9a-f]{40})",
-              content,
-              re.DOTALL,
-          )
-          if match is None:
-              raise SystemExit("Could not locate the corvus-cli commit in the Flatpak manifest")
-          print(match.group(1))
-          PY
-          CORVUS_CLI_COMMIT=$(cat "$RUNNER_TEMP/corvus-cli-commit.txt")
-
-          curl -fsSL -o packaging/flatpak/corvus-cli-Cargo.lock \
-            "https://raw.githubusercontent.com/ada-h00k/corvus-cli/${CORVUS_CLI_COMMIT}/Cargo.lock"
-
+          # The Signal backend is part of this repository (corvus-cli/): vendor its crates
+          # from its own Cargo.lock, so the manifest's dir source builds offline.
           "$RUNNER_TEMP/cargo-gen/bin/python" "$RUNNER_TEMP/flatpak-cargo-generator.py" \
-            packaging/flatpak/corvus-cli-Cargo.lock \
+            corvus-cli/Cargo.lock \
             -o packaging/flatpak/corvus-cli-cargo-sources.json
 
           test -s packaging/flatpak/corvus-cli-cargo-sources.json
@@ -850,7 +695,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .flatpak-builder/downloads
-          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'history-store/Cargo.lock') }}
+          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'corvus-cli/Cargo.lock', 'history-store/Cargo.lock') }}
           restore-keys: |
             flatpak-sources-
 
@@ -1361,6 +1206,28 @@ jobs:
           echo "QRENCODE_EXE=$(cygpath -m "$OUT")/qrencode.exe" >> "$GITHUB_ENV"
           echo "QRENCODE_LICENSE=$(cygpath -m "$OUT")/libqrencode-COPYING.txt" >> "$GITHUB_ENV"
 
+      # corvus-cli (corvus-cli/, built by CMake below) needs protoc and, for SQLCipher,
+      # OpenSSL. Dynamic triplet: a static libcrypto would clash with the BoringSSL symbols
+      # that presage/libsignal link statically.
+      - name: Install corvus-cli build dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          choco install protoc nasm -y --no-progress
+
+          export VCPKG_DEFAULT_BINARY_CACHE="$RUNNER_TEMP/vcpkg-binary-cache"
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          vcpkg install openssl --triplet x64-windows
+
+          VCPKG_INSTALLED="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows"
+          echo "VCPKG_OPENSSL_BIN=$VCPKG_INSTALLED/bin" >> "$GITHUB_ENV"
+          {
+            echo "OPENSSL_DIR=$VCPKG_INSTALLED"
+            echo "OPENSSL_LIB_DIR=$VCPKG_INSTALLED/lib"
+            echo "OPENSSL_INCLUDE_DIR=$VCPKG_INSTALLED/include"
+          } >> "$GITHUB_ENV"
+
       - name: Run Rust tests
         shell: bash
         run: |
@@ -1415,49 +1282,30 @@ jobs:
 
           find stage -maxdepth 1 -type f | sort
 
-      # corvus-cli: a single native exe (no Java) plus the OpenSSL DLL it
-      # links dynamically. Both go to <app>\corvus-cli\, where Corvus looks first
-      # (SignalCli::autodetect). The build fails if the download does not match the pinned hash
-      # or the program does not start.
+      # corvus-cli, the Signal backend, is built from this repository by the CMake build.
+      # A single native exe (no Java) plus the OpenSSL DLL it links dynamically; both go to
+      # <app>\corvus-cli\, where Corvus looks first (SignalCli::autodetect).
       - name: Bundle corvus-cli
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
 
-          $base = "https://github.com/ada-h00k/corvus-cli/releases/download/commit-$env:CORVUS_CLI_COMMIT"
-          $zip  = Join-Path $env:RUNNER_TEMP 'corvus-cli-windows-x86_64.zip'
-
-          $ok = $false
-          foreach ($attempt in 1..4) {
-            try {
-              Invoke-WebRequest -Uri "$base/corvus-cli-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
-              $ok = $true
-              break
-            } catch {
-              Write-Host "Download attempt $attempt failed: $($_.Exception.Message)"
-              Start-Sleep -Seconds (10 * $attempt)
-            }
-          }
-          if (-not $ok) { throw 'corvus-cli could not be downloaded' }
-
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          if ($hash -ne $env:CORVUS_CLI_WINDOWS_SHA256) {
-            throw "corvus-cli SHA-256 mismatch: expected $env:CORVUS_CLI_WINDOWS_SHA256, got $hash"
-          }
+          $exe = 'build\cargo-cli\release\corvus-cli.exe'
+          if (-not (Test-Path $exe)) { throw 'corvus-cli.exe was not built' }
 
           $dest = 'stage\corvus-cli'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Expand-Archive -Path $zip -DestinationPath $dest -Force
-          foreach ($f in 'corvus-cli.exe', 'libcrypto-3-x64.dll') {
-            if (-not (Test-Path (Join-Path $dest $f))) { throw "$f is missing in the corvus-cli archive" }
-          }
+          Copy-Item $exe $dest
 
-          # corvus-cli is AGPL-3.0 (source: github.com/ada-h00k/corvus-cli): ship its license
+          # SQLCipher links OpenSSL dynamically: the DLL has to sit next to the exe.
+          $dlls = @(Get-ChildItem -Path $env:VCPKG_OPENSSL_BIN -Filter 'libcrypto*.dll' `
+            -ErrorAction SilentlyContinue)
+          if ($dlls.Count -eq 0) { throw 'libcrypto was not found in the vcpkg OpenSSL bin directory' }
+          $dlls | Copy-Item -Destination $dest
+
+          # corvus-cli is AGPL-3.0 like the app: ship its license text.
           New-Item -ItemType Directory -Force -Path 'stage\licenses' | Out-Null
-          Invoke-WebRequest -UseBasicParsing `
-            -Uri "https://raw.githubusercontent.com/ada-h00k/corvus-cli/$env:CORVUS_CLI_COMMIT/LICENSE" `
-            -OutFile 'stage\licenses\corvus-cli-LICENSE.txt'
+          Copy-Item 'corvus-cli\LICENSE' 'stage\licenses\corvus-cli-LICENSE.txt'
 
           # Smoke test: starts and finds its DLL
           $out = & (Join-Path $dest 'corvus-cli.exe') --version
@@ -1751,9 +1599,9 @@ jobs:
 
             Files:
             - `corvus-linux-x86_64` — plain executable
-            - `corvus-linux-x86_64-installer.tar.gz` — executable, per-user installer, and menu resources
+            - `corvus-linux-x86_64-installer.tar.gz` — executable, corvus-cli, per-user installer, and menu resources
             - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, qrencode, Hunspell dictionaries, desktop integration and system-theme support
-            - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
+            - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package with corvus-cli (`sudo pacman -U <file>`)
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, qrencode and libraries) used by the FlatPark package; not meant for manual installation
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies
@@ -1761,7 +1609,7 @@ jobs:
             - `corvus-windows-x64-portable.zip` — Windows, no installation (unzip and run `corvus.exe`), includes corvus-cli
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak and the Windows builds include corvus-cli and need nothing else.
+            `corvus-cli`, the Signal backend, is built from this repository and included in the AppImage, Flatpak, Arch package, installer and Windows builds. Only the plain `corvus-linux-x86_64` executable needs it separately; on macOS it comes from `brew install --cask corvus-cli`.
           draft: false
           prerelease: false
           make_latest: true

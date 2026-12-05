@@ -13,7 +13,7 @@
 pkgname=corvus
 pkgver=1.8.7
 pkgrel=1
-pkgdesc='Native Qt 6 GUI for Signal with an encrypted local chat history'
+pkgdesc='Native Qt 6 GUI for Signal with an encrypted local chat history, including the corvus-cli backend'
 arch=('x86_64')
 url='https://github.com/ada-h00k/Corvus'
 license=('AGPL-3.0-only')
@@ -22,6 +22,7 @@ depends=(
   'glibc'
   'hunspell'
   'hicolor-icon-theme'
+  'openssl'
   'qt6-base'
   'qt6-multimedia'
   'qt6-svg'
@@ -29,13 +30,17 @@ depends=(
 )
 makedepends=(
   'cargo'
+  'clang'
   'cmake'
   'ninja'
+  'pkgconf'
+  'protobuf'
 )
-# corvus-cli is not in the official repositories, so it cannot be a hard dependency.
-# The program needs it at runtime, though.
+# The backend used to be packaged separately; this package installs it as /usr/bin/corvus-cli.
+provides=('corvus-cli')
+conflicts=('corvus-cli')
+replaces=('corvus-cli')
 optdepends=(
-  'corvus-cli: required at runtime, download it from https://github.com/ada-h00k/corvus-cli/releases'
   'qrencode: show the QR code when linking a device'
   'hunspell-en_us: spell checking (English); other languages: hunspell-de, hunspell-fr, hunspell-es, …'
   'pipewire: notification sounds via pw-play'
@@ -50,15 +55,18 @@ sha256sums=('SKIP')
 prepare() {
   cd "$pkgname-$pkgver"
   export CARGO_HOME="$srcdir/cargo-home"
-  cargo fetch --locked \
-    --target "$(rustc -vV | sed -n 's/^host: //p')" \
+  target="$(rustc -vV | sed -n 's/^host: //p')"
+  cargo fetch --locked --target "$target" \
     --manifest-path history-store/Cargo.toml
+  # The Signal backend is part of the same source tree and build.
+  cargo fetch --locked --target "$target" \
+    --manifest-path corvus-cli/Cargo.toml
 }
 
 build() {
   cd "$pkgname-$pkgver"
-  # CMake invokes cargo for the Rust history store; keep it offline so it
-  # only uses the crates fetched in prepare().
+  # CMake invokes cargo for the Rust history store and the corvus-cli backend;
+  # keep it offline so it only uses the crates fetched in prepare().
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_NET_OFFLINE=true
 
@@ -70,6 +78,7 @@ build() {
 
 package() {
   cd "$pkgname-$pkgver"
+  # Installs /usr/bin/corvus and /usr/bin/corvus-cli.
   DESTDIR="$pkgdir" cmake --install build
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

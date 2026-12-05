@@ -1,45 +1,31 @@
 # corvus-cli
 
-A Signal backend for Corvus, written in Rust and built on
+The Signal backend for Corvus, written in Rust and built on
 [presage](https://github.com/whisperfish/presage). It implements the command-line interface
-and JSON-RPC API expected by Corvus.
+and JSON-RPC API expected by the Qt app in this repository's `src/` directory.
 
-Build the project, then select `corvus-cli` in Corvus under
-**Settings → Advanced → Choose …**. The backend has its own device link, so the computer
-must be linked with the phone again. Existing chat history in Corvus is kept.
+The backend is part of the Corvus repository. The CMake build (see the top-level
+[README](../README.md)) builds it together with the app, and Corvus finds the installed
+`corvus-cli` on `PATH` (Windows: in `<app>\corvus-cli\`). The backend has its own device link,
+so the computer must be linked with the phone again. Existing chat history in Corvus is kept.
 
 ## Build
 
 Requirements: Rust 1.85+, `protoc`, clang and cmake (for libsignal's BoringSSL).
 
-```sh
-cargo build --release
-```
-
-The binary is `target/release/corvus-cli`.
-
-## Linux binary
-
-Each versioned GitHub release includes a ready-to-use, prebuilt Linux binary. Download it from
-[GitHub Releases](https://github.com/ada-h00k/corvus-cli/releases) and run it without compiling
-from source.
-
-## Arch Linux
-
-Versioned GitHub releases also include an installable Arch Linux package:
+Standalone, without the Qt app:
 
 ```sh
-sudo pacman -U corvus-cli-<version>-1-x86_64.pkg.tar.zst
+cargo build --release --locked --manifest-path corvus-cli/Cargo.toml
 ```
 
-To build it locally, install `base-devel`, `cargo`, `clang`, `cmake`, `git`,
-`openssl`, `protobuf` and `pkgconf`, then run:
+The binary is `corvus-cli/target/release/corvus-cli`. The CMake build puts it in
+`build/cargo-cli/release/` and installs it next to `corvus`.
 
-```sh
-makepkg -si
-```
-
-The PKGBUILD uses the matching version tag and locked Cargo dependencies.
+`sudo pacman -S --needed base-devel cargo clang cmake git openssl protobuf pkgconf` and
+`sudo apt install build-essential cargo clang cmake libclang-dev libssl-dev libsqlite3-dev pkg-config protobuf-compiler`
+cover the native build dependencies on Arch and Debian/Ubuntu. The release packages (AppImage,
+Flatpak, Arch package, installer, Windows setup) bring `corvus-cli` with them.
 
 ## Development dependencies
 
@@ -49,13 +35,13 @@ The project currently uses Corvus integration branches of
 `corvus` branch. They contain functionality not yet available upstream and are pinned
 through the dependency configuration.
 
-For local development, clone both repositories next to this one. The presage dependency
-can be overridden in an uncommitted Cargo config:
+For local development, clone both repositories next to the Corvus repository. The presage
+dependency can be overridden in an uncommitted Cargo config:
 
 ```toml
 [patch."https://github.com/ada-h00k/presage"]
-presage = { path = "../presage/presage" }
-presage-store-sqlite = { path = "../presage/presage-store-sqlite" }
+presage = { path = "../../presage/presage" }
+presage-store-sqlite = { path = "../../presage/presage-store-sqlite" }
 ```
 
 ## Behaviour
@@ -87,14 +73,14 @@ messages are gone.
 ## Tests
 
 ```sh
-cargo test
+cargo test --locked --manifest-path corvus-cli/Cargo.toml
 ```
 
 To regenerate the JSON contract fixture:
 
 ```sh
-CORVUS_UPDATE_CONTRACT=1 cargo test
+CORVUS_UPDATE_CONTRACT=1 cargo test --locked --manifest-path corvus-cli/Cargo.toml
 ```
 
-Copy the updated `tests/data/corvus-cli-contract.json` into the Corvus repository so
-its backend contract test can verify the parser against the new output.
+The updated `corvus-cli/tests/data/corvus-cli-contract.json` is the fixture the backend's
+contract test verifies the parser against.

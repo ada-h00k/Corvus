@@ -56,6 +56,34 @@ set_target_properties(history_store PROPERTIES
 )
 add_dependencies(history_store history_store_cargo)
 
+# ---- Rust: corvus-cli, the Signal backend ---------------------------------
+# The backend lives in this repository (corvus-cli/). Building it here keeps one build and
+# one installation for the app and its backend; the app runs the installed corvus-cli from
+# PATH (Windows: <app>\corvus-cli\corvus-cli.exe). Building it needs protoc, clang and the
+# OpenSSL/SQLite development files in addition to the GUI's dependencies, so a GUI-only
+# build is possible with -DCORVUS_BUILD_CLI=OFF.
+if(APPLE)
+    # macOS installs the backend from the Homebrew cask; the app bundle does not ship it.
+    set(CORVUS_BUILD_CLI_DEFAULT OFF)
+else()
+    set(CORVUS_BUILD_CLI_DEFAULT ON)
+endif()
+option(CORVUS_BUILD_CLI "Build the corvus-cli Signal backend" ${CORVUS_BUILD_CLI_DEFAULT})
+
+if(CORVUS_BUILD_CLI)
+    set(CLI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/corvus-cli)
+    set(CLI_CARGO_TARGET_DIR ${CMAKE_BINARY_DIR}/cargo-cli)
+    set(CLI_BIN ${CLI_CARGO_TARGET_DIR}/release/corvus-cli${CMAKE_EXECUTABLE_SUFFIX})
+
+    add_custom_target(corvus_cli_cargo ALL
+        COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${CLI_CARGO_TARGET_DIR}
+                ${CARGO} build --release --locked --manifest-path ${CLI_DIR}/Cargo.toml
+        BYPRODUCTS ${CLI_BIN}
+        COMMENT "Building Rust Signal backend (corvus-cli)"
+        USES_TERMINAL
+    )
+endif()
+
 # ---- Qt GUI ---------------------------------------------------------------
 set(APP_SOURCES
     resources/sounds.qrc
@@ -547,6 +575,11 @@ install(TARGETS corvus
     # Used for regular executables on Linux and other platforms.
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+if(CORVUS_BUILD_CLI)
+    # Same prefix as the app, so it is on PATH next to it.
+    install(PROGRAMS ${CLI_BIN} DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 if(NOT WIN32)
     install(FILES packaging/corvus.desktop

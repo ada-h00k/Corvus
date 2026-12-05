@@ -219,13 +219,10 @@ modules:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/corvus-cli /app/bin/corvus-cli
     sources:
-      - type: git
-        url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v1.9.1
-        commit: 16c29b2cf591833948a2d7958fa1be5dc565ac54
-        x-checker-data:
-          type: git
-          tag-pattern: ^v(\d+\.\d+\.\d+)$
+      # Part of this repository, built as its own module so its crates stay in their own
+      # Cargo source list.
+      - type: dir
+        path: ../../corvus-cli
       - corvus-cli-cargo-sources.json
 
   - name: corvus
@@ -238,6 +235,8 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      # The backend is the module above; do not build it a second time here.
+      - -DCORVUS_BUILD_CLI=OFF
     post-install:
       - mv /app/share/applications/corvus.desktop /app/share/applications/io.github.ada_h00k.Corvus.desktop
       - sed -i 's|^Icon=.*|Icon=io.github.ada_h00k.Corvus|' /app/share/applications/io.github.ada_h00k.Corvus.desktop

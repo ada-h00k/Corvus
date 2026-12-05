@@ -14,3 +14,5 @@ CMakeUserPresets.json
 /.flatpak-builder/
 /flatpak-build/
 /flatpak-repo/
+/packaging/flatpak/cargo-sources.json
+/packaging/flatpak/corvus-cli-cargo-sources.json

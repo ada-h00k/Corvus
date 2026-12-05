@@ -44,7 +44,7 @@ corvus-cli runs through Contents/Helpers/corvus-signal-cli.app so it does not in
 <true/>
 
 <key>NSHumanReadableCopyright</key>
-<string>AGPL-3.0 licensed. corvus-cli is a separate program.</string>
+<string>AGPL-3.0 licensed. The Signal backend corvus-cli is part of Corvus.</string>
 
 <key>NSPrincipalClass</key>
 <string>NSApplication</string>
