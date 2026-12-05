@@ -8,6 +8,14 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      # Builds the Flatpak bundle of the selected ref and nothing else: no release
+      # is created and the Linux/Arch/macOS/Windows jobs are skipped. Useful for
+      # checking the Flatpak build of a branch before tagging it.
+      flatpak_only:
+        description: "Build only the Flatpak bundle (no release, no other platforms)"
+        type: boolean
+        default: false
 
 # Least privilege: every job is read-only unless it grants itself write below
 # (only the "release" job does).
@@ -30,6 +38,7 @@ env:
 jobs:
   build:
     name: Build Linux x86_64
+    if: inputs.flatpak_only != true
     runs-on: ubuntu-24.04
 
     steps:
@@ -510,6 +519,7 @@ jobs:
   # ------------------------------------------------------
   arch-package:
     name: Build Arch Linux package
+    if: inputs.flatpak_only != true
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base-devel
@@ -606,7 +616,7 @@ jobs:
   # ------------------------------------------------------
   flatpak:
     name: Build Flatpak (x86_64)
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.flatpak_only == true
     runs-on: ubuntu-24.04
     env:
       FLATPAK_APP_ID: io.github.ada_h00k.Corvus
@@ -618,10 +628,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # The app source is this repository's own release tag. A commit SHA cannot
-      # pin the commit containing the manifest itself, so resolve the release tag directly.
-      - name: Pin Corvus source to release tag
-        if: github.ref_type == 'tag'
+      # The app source is this repository's own tag. A commit SHA cannot pin the
+      # commit containing the manifest itself, so a tagged build pins the tag.
+      # A manual run has no tag: pin the branch plus the exact commit that was
+      # dispatched, so the build uses the same source as this checkout.
+      - name: Pin Corvus source to this ref
         shell: bash
         run: |
           set -euo pipefail
@@ -646,9 +657,17 @@ jobs:
               if module[i].startswith("        tag: ")
           )
 
-          module[tag_index] = f"        tag: {os.environ['GITHUB_REF_NAME']}"
-          if tag_index + 1 < len(module) and module[tag_index + 1].startswith("        commit: "):
-              del module[tag_index + 1]
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              module[tag_index] = f"        tag: {os.environ['GITHUB_REF_NAME']}"
+              if tag_index + 1 < len(module) and module[tag_index + 1].startswith("        commit: "):
+                  del module[tag_index + 1]
+          else:
+              module[tag_index] = f"        branch: {os.environ['GITHUB_REF_NAME']}"
+              commit = f"        commit: {os.environ['GITHUB_SHA']}"
+              if tag_index + 1 < len(module) and module[tag_index + 1].startswith("        commit: "):
+                  module[tag_index + 1] = commit
+              else:
+                  module.insert(tag_index + 1, commit)
 
           lines[start:end] = module
           manifest.write_text("\n".join(lines) + "\n")
@@ -1112,6 +1131,7 @@ jobs:
   # ------------------------------------------------------
   macos-qt-app:
     name: Build Qt macOS app (arm64)
+    if: inputs.flatpak_only != true
     runs-on: macos-15
 
     steps:
@@ -1266,6 +1286,7 @@ jobs:
   # ------------------------------------------------------
   windows-app:
     name: Build Windows x86_64 (Qt + setup)
+    if: inputs.flatpak_only != true
     runs-on: windows-2022
 
     steps:
