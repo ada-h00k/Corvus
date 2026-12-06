@@ -88,10 +88,12 @@ endfunction()
 
 corvus_core_cargo_build()
 
-# CXX-Qt writes the bridge headers into cargo's build directory, whose name
-# contains a per-crate hash; collect the include roots once the crate has been
-# built above.
+# CXX-Qt writes the bridge headers into cargo's build directory; collect the
+# include roots once the crate has been built above. The nesting depends on the
+# cargo version - build/<crate>-<hash>/out on older releases and
+# build/<crate>/<hash>/out on newer ones - so accept both layouts.
 file(GLOB CORE_INCLUDE_DIRS
+    "${CORE_TARGET_DIR}/release/build/*/out/cxxqtbuild/include"
     "${CORE_TARGET_DIR}/release/build/*/*/out/cxxqtbuild/include"
 )
 if(NOT CORE_INCLUDE_DIRS)
