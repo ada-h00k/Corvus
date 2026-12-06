@@ -10,6 +10,8 @@ Environment:
   MOCK_INJECT  file: JSON lines appended here are emitted as `receive` envelopes
   MOCK_IDENTITY_FILE  file: JSON list replacing the identities of listIdentities (key changes)
   MOCK_EXTRA_GROUPS   set: also lists a group where we are no admin (permissions only for admins)
+  MOCK_OLD_GROUP      "listed" or "unlisted": also lists "Old group" as a member; "unlisted" also
+                      drops it from the phone's own group list, like a group left on another device
   MOCK_ATTACHMENT_FILE file: served by getAttachment for plain image attachments instead of the generated gradient
 """
 import base64, io, json, os, struct, sys, threading, time, wave, zlib
@@ -272,12 +274,20 @@ if os.environ.get("MOCK_EXTRA_GROUPS"):  # a group where we are a plain member a
     club["permissionAddMember"] = "ONLY_ADMINS"
     club["permissionEditDetails"] = "ONLY_ADMINS"
     GROUPS.append(club)
-    for gid, title in (("Qk9PSw==", "Book club"), ("SElLRQ==", "Hiking")):  # invitations: we are pending, not members
+    for gid, title in (("Qk9PSw==", "Book club"), ("SElLRQ==", "Hiking")):
         invite = group_template(gid, title)
         invite["isMember"] = False
         invite["members"] = [member("+49111", True), member("+49222")]
         invite["pendingMembers"] = [addr(self_account)]
         GROUPS.append(invite)
+
+old_group = os.environ.get("MOCK_OLD_GROUP")  # a history-bearing group the phone may have dropped
+if old_group:
+    old = group_template("T0xE", "Old group")
+    old["members"] = [member(self_account), member("+49111")]
+    if old_group == "unlisted":  # left on another device: the phone's group list no longer has it
+        old["isListed"] = False
+    GROUPS.append(old)
 
 ADMIN_ONLY = ("removeMember", "admin", "removeAdmin", "ban", "unban", "link", "resetLink", "setPermissionAddMember",
               "setPermissionEditDetails", "setPermissionSendMessages")
