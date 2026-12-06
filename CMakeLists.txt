@@ -591,6 +591,10 @@ if(CORVUS_TESTS)
     add_executable(chatview_bench tests/chatview_bench.cpp)
     target_link_libraries(chatview_bench PRIVATE app_core)
 
+    # Chat-switch benchmark (run by hand: ./conversations_bench [messages]); not part of ctest.
+    add_executable(conversations_bench tests/conversations_bench.cpp)
+    target_link_libraries(conversations_bench PRIVATE app_core)
+
     add_executable(chatview_test tests/chatview_test.cpp)
     target_link_libraries(chatview_test PRIVATE app_core Qt6::Test)
     add_test(NAME chatview COMMAND chatview_test)

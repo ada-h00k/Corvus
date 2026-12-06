@@ -102,9 +102,10 @@ Message messageFromJson(const QJsonObject &object)
     return m;
 }
 
-Conversation conversationFromJson(const QJsonObject &object)
+// The fields of a conversation, without its messages and pins: the part a field
+// write can change.
+void applyHeader(Conversation &c, const QJsonObject &object)
 {
-    Conversation c;
     c.key = object.value(QStringLiteral("key")).toString();
     c.title = object.value(QStringLiteral("title")).toString();
     c.isGroup = object.value(QStringLiteral("isGroup")).toBool();
@@ -116,6 +117,12 @@ Conversation conversationFromJson(const QJsonObject &object)
     c.muted = object.value(QStringLiteral("muted")).toBool();
     c.blocked = object.value(QStringLiteral("blocked")).toBool();
     c.expirationSeconds = object.value(QStringLiteral("expirationSeconds")).toInt();
+}
+
+Conversation conversationFromJson(const QJsonObject &object)
+{
+    Conversation c;
+    applyHeader(c, object);
     c.msgs.clear();
     for (const QJsonValue &value : object.value(QStringLiteral("msgs")).toArray())
         c.msgs.append(messageFromJson(value.toObject()));
@@ -291,9 +298,16 @@ Conversation Conversations::ensure(const QString &key, const QString &title, boo
 
 bool Conversations::setField(const QString &key, const QString &field, const QString &value)
 {
-    const bool changed = core()->set_field(key, field, value);
-    if (changed) forget(key);
-    return changed;
+    // A field write cannot touch the messages, and the core answers with the new
+    // header: patching the cached snapshot keeps the chat readable without
+    // serialising (and re-parsing) its whole history on the next switch.
+    const QJsonObject header = decodeObject(core()->set_field(key, field, value));
+    if (header.isEmpty()) return false;
+    if (m_loaded.contains(key)) {
+        auto cached = m_cache.find(key);
+        if (cached != m_cache.end()) applyHeader(cached.value(), header);
+    }
+    return true;
 }
 
 Conversations::Added Conversations::addMessage(const QString &key, const Message &message, qint64 arrivalMs,
