@@ -2281,14 +2281,16 @@ bool MainWindow::isEmptyGhost(const Conversation &c) const
 }
 
 // What the chat list, the archive counter, the unread badge and the forward dialog leave out: empty
-// ghost chats, and groups we have left (Signal Desktop and the phone no longer list those once
-// the chat is gone there). The history of a left group stays on disk; the open chat is kept.
+// ghost chats, and groups that are gone from the account: the backend reports them as not a member,
+// or they are missing from the phone's own group list (a group left or deleted on the phone or in
+// Signal Desktop, where this device never learned about it). Signal Desktop and the phone show only
+// that list, so a group left elsewhere disappears here as well; its history stays on disk and it is
+// listed again if the phone's list has it again. The open chat is always kept.
 bool MainWindow::isHiddenChat(const Conversation &c) const
 {
     if (isEmptyGhost(c)) return true;
     if (!c.isGroup || c.key == m_current) return false;
-    // A group the phone does not list is only hidden while it has no messages here.
-    return m_leftGroups.contains(c.key) || (c.msgs.isEmpty() && m_unlistedGroups.contains(c.key));
+    return m_leftGroups.contains(c.key) || m_unlistedGroups.contains(c.key);
 }
 
 // Removes those chats for good (the history file is compacted), once per connect.

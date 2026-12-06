@@ -8,6 +8,10 @@
 #include <QAbstractButton>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QLineEdit>
 #include <QPushButton>
@@ -79,16 +83,27 @@ static bool composerEnabled(MainWindow &w)
     return input && input->isEnabled();
 }
 
+static bool listHas(QListWidget *l, const QString &needle)
+{
+    for (int i = 0; i < l->count(); ++i)
+        if (l->item(i)->text().contains(needle)) return true;
+    return false;
+}
+
 // Runs a MainWindow with a fresh data directory and the given mock behaviour.
 struct Run {
     QTemporaryDir tmp;
     std::unique_ptr<MainWindow> w;
-    explicit Run(const QByteArray &accounts, const QByteArray &sleep = "0")
+    explicit Run(const QByteArray &accounts, const QByteArray &sleep = "0",
+                 const QList<QPair<QByteArray, QByteArray>> &env = {})
     {
         g_box.clear();
         g_boxSeen = false;
         qputenv("MOCK_ACCOUNTS", accounts);
         qputenv("MOCK_SLEEP", sleep);
+        qunsetenv("MOCK_INJECT");
+        qunsetenv("MOCK_OLD_GROUP");
+        for (const auto &entry : env) qputenv(entry.first, entry.second);
         qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, tmp.path() + "/config");
         QSettings().setValue("executable", QStringLiteral(MOCK_CLI));
@@ -196,6 +211,50 @@ int main(int argc, char **argv)
         std::printf("  longest event-loop gap while connecting: %lld ms\n", static_cast<long long>(maxGap));
         CHECK(maxGap < 400);
         CHECK(!g_boxSeen);
+    }
+
+    std::printf("a group the phone no longer lists is not shown, also with history\n");
+    {
+        QTemporaryDir injectDir;
+        CHECK(injectDir.isValid());
+        const QString injectFile = injectDir.path() + QStringLiteral("/inject.jsonl");
+        {
+            QFile f(injectFile);
+            CHECK(f.open(QIODevice::WriteOnly));
+            auto put = [&](const QJsonObject &envelope) {
+                f.write(QJsonDocument(envelope).toJson(QJsonDocument::Compact) + "\n");
+            };
+            const qint64 ts = 1700000000000LL;
+            // The group message comes first, the contact message after it: the mock emits the file
+            // in order, so Erin's chat proves the group envelope has been processed as well.
+            put({{"sourceNumber", "+49111"}, {"sourceName", "Alice"}, {"timestamp", ts},
+                 {"dataMessage", QJsonObject{{"timestamp", ts}, {"message", "before I left"},
+                                              {"groupInfo", QJsonObject{{"groupId", "T0xE"}}}}}});
+            put({{"sourceNumber", "+49555"}, {"sourceName", "Erin"}, {"timestamp", ts + 1},
+                 {"dataMessage", QJsonObject{{"timestamp", ts + 1}, {"message", "hi"}}}});
+        }
+        const QByteArray inject = injectFile.toUtf8();
+
+        // The same group as a member group the phone lists: its injected message creates the chat,
+        // so the run below tests the hiding and not an envelope the app never handled.
+        {
+            Run r("ok", "0", {{"MOCK_INJECT", inject}, {"MOCK_OLD_GROUP", "listed"}});
+            auto *list = r.w->findChild<QListWidget *>(QStringLiteral("conversationList"));
+            CHECK(list);
+            if (list) CHECK(waitFor([&] { return listHas(list, "Old group"); }));
+        }
+
+        // Left on another device: the phone's group list no longer has the group, so it is not
+        // listed here either. Its history stays on disk.
+        {
+            Run r("ok", "0", {{"MOCK_INJECT", inject}, {"MOCK_OLD_GROUP", "unlisted"}});
+            auto *list = r.w->findChild<QListWidget *>(QStringLiteral("conversationList"));
+            CHECK(list);
+            if (list) {
+                CHECK(waitFor([&] { return listHas(list, "Erin"); }));
+                CHECK(!listHas(list, "Old group"));
+            }
+        }
     }
 
     std::printf(g_failed ? "FAILED (%d checks)\n" : "ALL OK\n", g_failed);

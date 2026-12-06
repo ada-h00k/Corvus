@@ -769,8 +769,9 @@ impl Store {
         !(has_draft || has_pending_send)
     }
 
-    /// `isHiddenChat`: ghost chats, and groups we left (or that the phone no
-    /// longer lists and that have no messages here). The open chat is kept.
+    /// `isHiddenChat`: ghost chats, and groups that are gone from the account:
+    /// we left them, or the phone's group list no longer has them. The history
+    /// stays, the open chat is kept.
     pub fn is_hidden(
         &self,
         conversation: &Conversation,
@@ -786,7 +787,7 @@ impl Store {
         if !conversation.is_group || conversation.key == current {
             return false;
         }
-        left_group || (conversation.msgs.is_empty() && unlisted_group)
+        left_group || unlisted_group
     }
 }
 
@@ -1237,9 +1238,11 @@ mod tests {
         assert!(!store.is_empty_ghost(&group, "", false, false));
         assert!(store.is_hidden(&group, "", true, false, false, false), "a left group is hidden");
         assert!(store.is_hidden(&group, "g:1", true, false, false, false) == false, "the open chat is kept");
-        assert!(store.is_hidden(&group, "", false, true, false, false), "an unlisted group without messages is hidden");
+        assert!(store.is_hidden(&group, "", false, true, false, false), "an unlisted group is hidden");
         group.msgs.push(text_message(1, "hi"));
-        assert!(!store.is_hidden(&group, "", false, true, false, false), "a chat with history stays");
+        assert!(store.is_hidden(&group, "", false, true, false, false), "a group left elsewhere stays hidden with its history");
+        assert!(!store.is_hidden(&group, "g:1", false, true, false, false), "the open chat is kept");
+        assert!(!store.is_hidden(&group, "", false, false, false, false), "a group the phone lists is kept");
     }
 
     #[test]
