@@ -830,7 +830,9 @@ impl Message {
 
 // ---- JSON, for the bridge and the history ---------------------------------
 
-pub fn conversation_to_json(conversation: &Conversation) -> Value {
+/// The fields of a conversation without its messages and pins: all a field
+/// write (`set_field`) can change, and small enough to answer with.
+pub fn header_to_json(conversation: &Conversation) -> Value {
     json!({
         "key": conversation.key,
         "title": conversation.title,
@@ -843,9 +845,21 @@ pub fn conversation_to_json(conversation: &Conversation) -> Value {
         "muted": conversation.muted,
         "blocked": conversation.blocked,
         "expirationSeconds": conversation.expiration_seconds,
-        "msgs": conversation.msgs.iter().map(message_to_json).collect::<Vec<_>>(),
-        "pins": conversation.pins.iter().map(pin_to_json).collect::<Vec<_>>(),
     })
+}
+
+pub fn conversation_to_json(conversation: &Conversation) -> Value {
+    let mut value = header_to_json(conversation);
+    let object = value.as_object_mut().expect("a conversation is an object");
+    object.insert(
+        "msgs".into(),
+        Value::Array(conversation.msgs.iter().map(message_to_json).collect()),
+    );
+    object.insert(
+        "pins".into(),
+        Value::Array(conversation.pins.iter().map(pin_to_json).collect()),
+    );
+    value
 }
 
 pub fn pin_to_json(pin: &PinInfo) -> Value {

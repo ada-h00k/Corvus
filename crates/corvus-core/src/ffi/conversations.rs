@@ -81,9 +81,17 @@ pub mod qobject {
         #[qinvokable]
         fn clear(self: Pin<&mut ConversationsCore>);
 
-        /// One conversation field, by name; see `Store::set_field`.
+        /// One conversation field, by name; see `Store::set_field`. Returns the
+        /// fields of the conversation afterwards (no messages, no pins), or `{}`
+        /// when the write did not happen, so the caller can keep its snapshot
+        /// without reading the whole chat back.
         #[qinvokable]
-        fn set_field(self: Pin<&mut ConversationsCore>, key: &QString, field: &QString, value: &QString) -> bool;
+        fn set_field(
+            self: Pin<&mut ConversationsCore>,
+            key: &QString,
+            field: &QString,
+            value: &QString,
+        ) -> QByteArray;
 
         /// A received message with the receive rules (dedupe, timeline, unread,
         /// un-archiving). Returns `{inserted, index, unarchived, unread}`.
@@ -385,8 +393,16 @@ impl qobject::ConversationsCore {
         key: &qobject::QString,
         field: &qobject::QString,
         value: &qobject::QString,
-    ) -> bool {
-        state(self).store.set_field(&text(key), &text(field), &text(value))
+    ) -> qobject::QByteArray {
+        let key = text(key);
+        let store = &mut state(self).store;
+        if !store.set_field(&key, &text(field), &text(value)) {
+            return qobject::QByteArray::from(b"{}" as &[u8]);
+        }
+        match store.conversation(&key) {
+            Some(conversation) => bytes(crate::domain::conversations::header_to_json(conversation)),
+            None => qobject::QByteArray::from(b"{}" as &[u8]),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
