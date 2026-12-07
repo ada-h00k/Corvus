@@ -1,0 +1,46 @@
+#!/bin/sh
+# Reject commits that credit an AI coding agent, as author/committer or in the
+# message (Co-Authored-By, "Generated with ...", etc.).
+#
+# Activate it in a clone with:
+#   git config core.hooksPath .githooks
+#
+# Local hooks can still be bypassed with `git commit --no-verify`; this guards
+# against the accidental trailers coding agents add, not against a determined
+# author. Extend the list below when new agents show up.
+
+set -eu
+
+msg_file=$1
+
+# Agent names and their attribution addresses, matched case-insensitively.
+agents='claude|anthropic|codebuff|freebuff|openai|chatgpt|codex|copilot|cursor|windsurf|aider|devin|gemini|cline'
+
+fail() {
+    printf 'error: %s\n' "$1" >&2
+    printf 'AI coding agents must not be credited as authors or co-authors in this repository.\n' >&2
+    printf 'Remove the attribution and commit under a human author.\n' >&2
+    exit 1
+}
+
+# The author/committer Git will record for this commit. `git var` also works
+# for merge commits, where the environment variables may not be set.
+idents="$(git var GIT_AUTHOR_IDENT 2>/dev/null || true)
+$(git var GIT_COMMITTER_IDENT 2>/dev/null || true)
+${GIT_AUTHOR_NAME:-} <${GIT_AUTHOR_EMAIL:-}>
+${GIT_COMMITTER_NAME:-} <${GIT_COMMITTER_EMAIL:-}>"
+
+identity_re="(^|[^[:alnum:]_])($agents)([^[:alnum:]_]|$)"
+if printf '%s\n' "$idents" | grep -Eiq "$identity_re"; then
+    fail "the author or committer looks like an AI coding agent: $(printf '%s' "$idents" | head -n 1)"
+fi
+
+# Trailer lines such as "Co-Authored-By: Claude <noreply@anthropic.com>" and
+# prose such as "Generated with Codebuff" / "Made with Cursor".
+trailer_re="^[[:space:]]*[A-Za-z][A-Za-z-]*-by[[:space:]]*:.*($agents)"
+generated_re="(generated[[:space:]]+(with|by)|made[[:space:]]+with|created[[:space:]]+(with|by)).*($agents)"
+if grep -Eiq "$trailer_re" "$msg_file" || grep -Eiq "$generated_re" "$msg_file"; then
+    fail "the commit message credits an AI coding agent: $(grep -Ein "$trailer_re|$generated_re" "$msg_file" | head -n 1)"
+fi
+
+exit 0
