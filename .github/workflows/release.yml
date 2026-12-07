@@ -30,10 +30,13 @@ env:
   BUILD_TYPE: Release
   QT_VERSION: "6.12.0"
   QT_VERSION_WINDOWS: "6.8"
-  # Windows keeps a separately pinned corvus-cli build and SHA-256. The Flatpak job
-  # resolves the latest published Linux release and calculates its SHA-256 at build time.
-  CORVUS_CLI_COMMIT: "4d76022c8ff0d2e4bc42d8392c0762024dfa1db9"
-  CORVUS_CLI_WINDOWS_SHA256: "124f6021d57ecbfcd8e2a24381aa189a47c558d6e59b1b21b22f0bc394e85001"
+  # Windows keeps a separately pinned corvus-cli release with its own SHA-256 values. The
+  # Flatpak job resolves the latest published Linux release and calculates its SHA-256 at
+  # build time.
+  CORVUS_CLI_VERSION: "1.9.3"
+  CORVUS_CLI_COMMIT: "a9f6e79a138152c9c01fb6ea1b06b03abc00732d"
+  CORVUS_CLI_WINDOWS_EXE_SHA256: "27ba1743bdfa65767c4b06140026c5fa30a06271b0a266fb5636c5b10343631a"
+  CORVUS_CLI_WINDOWS_DLL_SHA256: "adca0666d469c322f1e9affe510ad250c38fe6e1020b02dc619b34072db48764"
 
 jobs:
   build:
@@ -1454,7 +1457,7 @@ jobs:
 
       # corvus-cli: a single native exe (no Java) plus the OpenSSL DLL it
       # links dynamically. Both go to <app>\corvus-cli\, where Corvus looks first
-      # (SignalCli::autodetect). The build fails if the download does not match the pinned hash
+      # (SignalCli::autodetect). The build fails if a download does not match the pinned hash
       # or the program does not start.
       - name: Bundle corvus-cli
         shell: pwsh
@@ -1462,32 +1465,33 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
 
-          $base = "https://github.com/ada-h00k/corvus-cli/releases/download/commit-$env:CORVUS_CLI_COMMIT"
-          $zip  = Join-Path $env:RUNNER_TEMP 'corvus-cli-windows-x86_64.zip'
-
-          $ok = $false
-          foreach ($attempt in 1..4) {
-            try {
-              Invoke-WebRequest -Uri "$base/corvus-cli-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
-              $ok = $true
-              break
-            } catch {
-              Write-Host "Download attempt $attempt failed: $($_.Exception.Message)"
-              Start-Sleep -Seconds (10 * $attempt)
-            }
-          }
-          if (-not $ok) { throw 'corvus-cli could not be downloaded' }
-
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          if ($hash -ne $env:CORVUS_CLI_WINDOWS_SHA256) {
-            throw "corvus-cli SHA-256 mismatch: expected $env:CORVUS_CLI_WINDOWS_SHA256, got $hash"
-          }
-
+          $base = "https://github.com/ada-h00k/corvus-cli/releases/download/v$env:CORVUS_CLI_VERSION"
           $dest = 'stage\corvus-cli'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Expand-Archive -Path $zip -DestinationPath $dest -Force
-          foreach ($f in 'corvus-cli.exe', 'libcrypto-3-x64.dll') {
-            if (-not (Test-Path (Join-Path $dest $f))) { throw "$f is missing in the corvus-cli archive" }
+
+          $assets = @(
+            @{ Name = 'corvus-cli.exe'; Sha256 = $env:CORVUS_CLI_WINDOWS_EXE_SHA256 },
+            @{ Name = 'libcrypto-3-x64.dll'; Sha256 = $env:CORVUS_CLI_WINDOWS_DLL_SHA256 }
+          )
+          foreach ($asset in $assets) {
+            $out = Join-Path $dest $asset.Name
+            $ok = $false
+            foreach ($attempt in 1..4) {
+              try {
+                Invoke-WebRequest -Uri "$base/$($asset.Name)" -OutFile $out -UseBasicParsing
+                $ok = $true
+                break
+              } catch {
+                Write-Host "Download attempt $attempt for $($asset.Name) failed: $($_.Exception.Message)"
+                Start-Sleep -Seconds (10 * $attempt)
+              }
+            }
+            if (-not $ok) { throw "$($asset.Name) could not be downloaded" }
+
+            $hash = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
+            if ($hash -ne $asset.Sha256) {
+              throw "$($asset.Name) SHA-256 mismatch: expected $($asset.Sha256), got $hash"
+            }
           }
 
           # corvus-cli is AGPL-3.0 (source: github.com/ada-h00k/corvus-cli): ship its license
