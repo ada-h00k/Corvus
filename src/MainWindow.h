@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Appearance.h"
+#include "AppLockSettings.h"
 #include "Conversations.h"
 #include "HistoryStore.h"
 #include "MediaGallery.h"
@@ -29,6 +30,7 @@
 #include <memory>
 
 class ChatView;
+class LockDialog;
 class QFrame;
 class EmojiPicker;
 class GiphyPicker;
@@ -41,6 +43,7 @@ class QAction;
 class QMenu;
 class QSystemTrayIcon;
 class QCloseEvent;
+class QKeyEvent;
 class QDragEnterEvent;
 class QDropEvent;
 class QEvent;
@@ -84,6 +87,7 @@ protected:
     void closeEvent(QCloseEvent *e) override;
     void showEvent(QShowEvent *e) override;
     bool event(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *e) override;
     void dragEnterEvent(QDragEnterEvent *e) override;
     void dropEvent(QDropEvent *e) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -265,6 +269,19 @@ private:
     void startIncomingExpirationTimers(const QString &key);
     void expireMessages();
 
+    // --- app lock (Settings → Privacy → App lock)
+    void setAppLockEnabled(bool enabled);
+    void setAppLockTimeout(int seconds);
+    void changeAppLockPassword();
+    void setDuressPassword();
+    void removeDuressPassword();
+    void armAutoLock();
+    void lockOnEscape(); // Shift+Esc in the focused window locks at once
+    void lockNow();
+    bool promptUnlock();
+    void performDuressWipe();
+    static QString corvusCliDataDir();
+
     // --- notifications, sound, tray
     void applyNotificationSettings();
     void updateTray();
@@ -425,6 +442,12 @@ private:
     // has been re-wrapped under the new one.
     QString m_historySecret;
     QString m_prevCliSecret;
+    AppLockSettings m_appLock;
+    QTimer m_lockTimer; // single shot: locks after the chosen time in the background
+    bool m_locked = false;
+    bool m_lockPromptOpen = false;
+    bool m_wiping = false;
+    bool m_initialisePending = false; // startup was deferred until the app is unlocked
     QNetworkAccessManager m_nam;
     QPointer<QNetworkReply> m_linkPreviewReply;
     QPointer<QNetworkReply> m_linkPreviewImageReply;

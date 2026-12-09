@@ -558,7 +558,9 @@ void MessageInput::keyPressEvent(QKeyEvent *e)
         return;
     }
     if (e->key() == Qt::Key_Escape) {
-        emit escapePressed();
+        // Shift+Esc is the app lock shortcut, so it must not cancel an edit first.
+        if (e->modifiers() == Qt::ShiftModifier) emit lockRequested();
+        else emit escapePressed();
         e->accept();
         return;
     }

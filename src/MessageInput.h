@@ -52,6 +52,7 @@ public:
 
 signals:
     void escapePressed(); // used to cancel editing
+    void lockRequested(); // Shift+Esc, the app lock shortcut
     void upPressed();
     void returnPressed(); // Enter in compact mode
     void expandedChanged(bool expanded);

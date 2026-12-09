@@ -178,6 +178,12 @@ set(APP_SOURCES
     src/HistoryKeychain.cpp
     src/PassphraseDialog.h
     src/PassphraseDialog.cpp
+    src/AppLockSettings.h
+    src/AppLockSettings.cpp
+    src/AppLockPasswordDialog.h
+    src/AppLockPasswordDialog.cpp
+    src/LockDialog.h
+    src/LockDialog.cpp
     src/GroupInfo.h
     src/GroupInfo.cpp
     src/GroupDialog.h
