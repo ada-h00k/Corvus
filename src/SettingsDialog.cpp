@@ -263,9 +263,6 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     bl->addWidget(hint(tr("A forgotten passphrase cannot be recovered.")));
     lay->addWidget(box);
 
-    lay->addWidget(hint(tr("Corvus only encrypts its own chat history. The data of corvus-cli itself (account, "
-                           "sessions, contacts, attachments) is not encrypted by Corvus – use your system's disk "
-                           "encryption to protect it.")));
     lay->addStretch(1);
     connect(m_change, &QPushButton::clicked, this, &PrivacyPage::changeProtectionRequested);
     connect(m_appLockEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
