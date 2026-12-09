@@ -174,8 +174,8 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     auto *al = new QVBoxLayout(lockBox);
     m_appLockEnabled = new QCheckBox(tr("Require a password to open Corvus"));
     m_appLockEnabled->setObjectName(QStringLiteral("appLockEnabled"));
-    m_appLockEnabled->setToolTip(tr("The lock screen appears when Corvus starts and when it is "
-                                    "opened again after the chosen delay."));
+    m_appLockEnabled->setToolTip(tr("The lock screen appears when Corvus starts; with a delay it "
+                                    "also appears when Corvus is opened again after that time."));
     al->addWidget(m_appLockEnabled);
 
     auto *delayRow = new QHBoxLayout;
@@ -189,6 +189,7 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     m_appLockTimeout->addItem(tr("1 minute"), 60);
     m_appLockTimeout->addItem(tr("3 minutes"), 180);
     m_appLockTimeout->addItem(tr("10 minutes"), 600);
+    m_appLockTimeout->addItem(tr("Never"), AppLockSettings::Never);
     delayRow->addWidget(m_appLockTimeout, 1);
     al->addLayout(delayRow);
 
@@ -215,7 +216,8 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     duressRow->addWidget(m_duressRemove);
     al->addLayout(duressRow);
 
-    al->addWidget(hint(tr("The timer starts when the main window is minimized or hidden to the tray. "
+    al->addWidget(hint(tr("The timer starts when the main window is minimized or hidden to the tray; "
+                            "with Never the password is only asked for when Corvus starts. "
                             "Press Shift+Esc while the window is in front to lock right away. "
                             "Entering the duress password on the lock screen deletes the chat history "
                             "and the stored Signal accounts on this computer. It must differ from the "

@@ -98,8 +98,9 @@ AppLockSettings AppLockSettings::load()
     settings.endGroup();
 
     // Only the values the settings page offers; a stale or edited value falls back to 1 minute.
-    if (s.timeoutSeconds != OnMinimize && s.timeoutSeconds != 10 && s.timeoutSeconds != 30 &&
-        s.timeoutSeconds != 60 && s.timeoutSeconds != 180 && s.timeoutSeconds != 600)
+    if (s.timeoutSeconds != Never && s.timeoutSeconds != OnMinimize && s.timeoutSeconds != 10 &&
+        s.timeoutSeconds != 30 && s.timeoutSeconds != 60 && s.timeoutSeconds != 180 &&
+        s.timeoutSeconds != 600)
         s.timeoutSeconds = DefaultTimeoutSeconds;
 
     // A lock without a password could never be opened; treat it as off.

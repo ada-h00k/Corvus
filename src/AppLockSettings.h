@@ -11,11 +11,14 @@
 struct AppLockSettings {
     // Lock as soon as the window is minimized or hidden to the tray.
     static constexpr int OnMinimize = -1;
+    // No automatic lock. The password is still asked for when Corvus starts, and Shift+Esc
+    // still locks while the window is in front.
+    static constexpr int Never = 0;
     static constexpr int DefaultTimeoutSeconds = 60;
     static constexpr int MinPasswordLength = 4;
 
     bool enabled = false;
-    int timeoutSeconds = DefaultTimeoutSeconds; // OnMinimize, or seconds after minimizing / hiding
+    int timeoutSeconds = DefaultTimeoutSeconds; // Never, OnMinimize, or seconds after minimizing / hiding
     QString passwordSalt;  // hex
     QString passwordHash;  // hex (PBKDF2-HMAC-SHA256)
     QString duressSalt;    // hex

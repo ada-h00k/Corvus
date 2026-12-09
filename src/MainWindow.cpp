@@ -8289,6 +8289,11 @@ QString MainWindow::corvusCliDataDir()
 void MainWindow::armAutoLock()
 {
     if (!m_appLock.enabled || m_locked || m_wiping) return;
+    // "Never" only turns off the automatic lock: startup and Shift+Esc still ask for a password.
+    if (m_appLock.timeoutSeconds == AppLockSettings::Never) {
+        m_lockTimer.stop();
+        return;
+    }
     if (m_appLock.timeoutSeconds == AppLockSettings::OnMinimize) {
         m_locked = true;
         closeTransientDialogs(this);

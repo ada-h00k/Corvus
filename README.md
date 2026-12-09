@@ -15,7 +15,7 @@ Corvus is a desktop client for Signal with an encrypted local chat history. It u
 - Desktop notifications, notification sounds and a tray/menu-bar icon.
 - Spell checking in the message field (Linux, with Hunspell dictionaries).
 - Encrypted local chat history, protected by the system keychain or a passphrase.
-- Optional app lock with a password, lock after 10 seconds to 10 minutes (or immediately on minimize, or with Shift+Esc while the window is in front), and an optional duress password that deletes the local history and stored accounts when entered.
+- Optional app lock with a password, asked for when Corvus starts, on Shift+Esc, and after an inactivity delay of 10 seconds to 10 minutes (or immediately on minimize, or never); plus an optional duress password that deletes the local history and stored accounts when entered.
 - View a contact's safety number and mark the contact as verified (Qt version; right-click a chat → *View safety number …*).
 - Record and send voice messages (Qt version; 🎤 button next to the ➕ button; requires `corvus-cli` to arrive as a voice note).
 - Send and receive Signal View Once photos (Qt version; select exactly one image and press **1×**; requires `corvus-cli`).
