@@ -1202,7 +1202,11 @@ MainWindow::MainWindow()
 
     // Input actions
     connect(m_input, &MessageInput::returnPressed, this, &MainWindow::sendMessage);
-    connect(m_input, &MessageInput::escapePressed, this, [this] { cancelEdit(); });
+    // The field swallows Esc, so it hands it over here: cancel an edit if there is one.
+    connect(m_input, &MessageInput::escapePressed, this, [this] {
+        if (!m_editKey.isEmpty()) cancelEdit();
+    });
+    connect(m_input, &MessageInput::lockRequested, this, &MainWindow::lockOnEscape);
     connect(m_sendBtn, &QPushButton::clicked, this, &MainWindow::sendMessage);
     connect(m_expandInputBtn, &QToolButton::clicked, this, [this] {
         m_input->setExpanded(!m_input->isExpanded());
@@ -1514,6 +1518,19 @@ bool MainWindow::event(QEvent *event)
         });
     }
     return result;
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *e)
+{
+    // Shift+Esc locks Corvus at once while the main window is in front. Plain Esc keeps its
+    // usual meaning (closing search fields, cancelling an edit), and widgets that handle it
+    // themselves accept the key before it gets here.
+    if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::ShiftModifier) {
+        e->accept();
+        lockOnEscape();
+        return;
+    }
+    QMainWindow::keyPressEvent(e);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -8278,6 +8295,13 @@ void MainWindow::armAutoLock()
         return;
     }
     m_lockTimer.start(qMax(1, m_appLock.timeoutSeconds) * 1000);
+}
+
+void MainWindow::lockOnEscape()
+{
+    if (!m_appLock.enabled || m_locked || m_wiping) return;
+    // Deferred: the lock prompt must not open inside the key event that asked for the lock.
+    QTimer::singleShot(0, this, &MainWindow::lockNow);
 }
 
 void MainWindow::lockNow()

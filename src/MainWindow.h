@@ -43,6 +43,7 @@ class QAction;
 class QMenu;
 class QSystemTrayIcon;
 class QCloseEvent;
+class QKeyEvent;
 class QDragEnterEvent;
 class QDropEvent;
 class QEvent;
@@ -86,6 +87,7 @@ protected:
     void closeEvent(QCloseEvent *e) override;
     void showEvent(QShowEvent *e) override;
     bool event(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *e) override;
     void dragEnterEvent(QDragEnterEvent *e) override;
     void dropEvent(QDropEvent *e) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -274,6 +276,7 @@ private:
     void setDuressPassword();
     void removeDuressPassword();
     void armAutoLock();
+    void lockOnEscape(); // Shift+Esc in the focused window locks at once
     void lockNow();
     bool promptUnlock();
     void performDuressWipe();

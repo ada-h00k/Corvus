@@ -216,6 +216,7 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     al->addLayout(duressRow);
 
     al->addWidget(hint(tr("The timer starts when the main window is minimized or hidden to the tray. "
+                            "Press Shift+Esc while the window is in front to lock right away. "
                             "Entering the duress password on the lock screen deletes the chat history "
                             "and the stored Signal accounts on this computer. It must differ from the "
                             "app lock password and cannot be recovered.")));
