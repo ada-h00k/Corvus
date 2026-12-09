@@ -57,6 +57,12 @@
   </content_rating>
 
   <releases>
+    <release version="1.9.0" date="2026-12-09">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v1.9.0</url>
+      <description>
+        <p>Release 1.9.0.</p>
+      </description>
+    </release>
     <release version="1.8.9" date="2026-12-07">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v1.8.9</url>
       <description>
