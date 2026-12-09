@@ -10,6 +10,7 @@ class NotificationPage;
 class ProfilePage;
 class Notifier;
 class SoundPlayer;
+struct AppLockSettings;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -23,7 +24,7 @@ class QStackedWidget;
 //   Appearance     bubble colours, corner radius, app icon (with live preview)
 //   Notifications  desktop notifications and sound
 //   Profile        Signal username, display name, avatar
-//   Privacy        protection of the local chat history
+//   Privacy        protection of the local chat history and the app lock
 //   Advanced       corvus-cli and the GIPHY API key
 //
 // General, Appearance and Notifications are applied with OK / Apply (and can be cancelled).
@@ -66,17 +67,30 @@ public:
     explicit PrivacyPage(const NotificationSettings &settings, QWidget *parent = nullptr);
     void applyTo(NotificationSettings &settings) const;
     void setHistory(const QString &path, const QString &protectionMode, bool ready);
+    void setAppLock(const AppLockSettings &appLock);
 signals:
     void changeProtectionRequested();
+    void appLockEnabledChanged(bool enabled);
+    void appLockTimeoutChanged(int seconds);
+    void appLockPasswordRequested();
+    void duressPasswordRequested();
+    void duressPasswordRemoveRequested();
     void changed();
 
 private:
+    void refreshAppLockEnabled();
     QLabel *m_path;
     QLabel *m_mode;
     QPushButton *m_change;
     QCheckBox *m_readReceipts;
     QCheckBox *m_typingIndicators;
     QCheckBox *m_showDeliveryStatus;
+    QCheckBox *m_appLockEnabled;
+    QComboBox *m_appLockTimeout;
+    QPushButton *m_appLockPassword;
+    QLabel *m_duressState;
+    QPushButton *m_duressSet;
+    QPushButton *m_duressRemove;
 };
 
 // --- Advanced -------------------------------------------------------------------------------

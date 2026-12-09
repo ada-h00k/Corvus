@@ -4,6 +4,7 @@
 
 #include "AppearancePage.h"
 #include "AppIcon.h"
+#include "AppLockPasswordDialog.h"
 #include "Attachments.h"
 #include "ChatView.h"
 #include "ConversationOrder.h"
@@ -18,6 +19,7 @@
 #include "HistoryKeychain.h"
 #include "ImageViewer.h"
 #include "LinkDialog.h"
+#include "LockDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
 #include "SpellChecker.h"
@@ -120,6 +122,39 @@ static bool isSpecialKey(const QString &key)
     return key == kFolderKey || key == kBackKey || key == kInvitesKey || key == kRequestsKey
            || key.startsWith(kContactPrefix);
 }
+
+// A lock must not leave a settings page, photo viewer or message box visible next to it.
+static void closeTransientDialogs(QWidget *owner)
+{
+    const QList<QWidget *> windows = QApplication::topLevelWidgets();
+    for (QWidget *window : windows) {
+        if (window == owner || !window->isVisible()) continue;
+        if (qobject_cast<QDialog *>(window)) window->close();
+    }
+}
+
+// The exact set corvus-cli's Accounts::wipe_previous_accounts removes. Keeping the list
+// local avoids deleting unrelated files when CORVUS_CLI_DIR points at a broader folder.
+static void wipeCorvusCliAccounts(const QString &dir)
+{
+    const QDir data(dir);
+    const QStringList targets = {
+        QStringLiteral("accounts"),
+        QStringLiteral("accounts.json"),
+        QStringLiteral("accounts.json.enc"),
+        QStringLiteral("trust.json"),
+        QStringLiteral("trust.json.enc"),
+        QStringLiteral("keyring.enc"),
+    };
+    for (const QString &name : targets) {
+        const QString path = data.filePath(name);
+        const QFileInfo info(path);
+        if (!info.exists() && !info.isSymLink()) continue;
+        if (info.isDir() && !info.isSymLink()) QDir(path).removeRecursively();
+        else QFile::remove(path);
+    }
+}
+
 static const qint64 kMaxThumbSource = 30LL * 1024 * 1024;
 static constexpr int kCatchUpFirstMs = 8000; // wait for the first envelope of the backlog this long
 static constexpr int kCatchUpInlineAlerts = 3; // notifications shown one by one before the rest is summarised
@@ -1353,6 +1388,10 @@ MainWindow::MainWindow()
     connect(&m_expandHoverTimer, &QTimer::timeout, this, &MainWindow::positionExpandButton);
 
     setConnected(false);
+    m_appLock = AppLockSettings::load();
+    m_locked = m_appLock.enabled; // the first unlock happens before the window is shown
+    m_lockTimer.setSingleShot(true);
+    connect(&m_lockTimer, &QTimer::timeout, this, &MainWindow::lockNow);
     QSettings s;
     restoreGeometry(s.value(QStringLiteral("geometry")).toByteArray());
     // Keep the maximized state separately: on Wayland restoring the saved geometry
@@ -1425,11 +1464,33 @@ bool MainWindow::event(QEvent *event)
     const bool result = QMainWindow::event(event);
     // The chat colours follow the palette (and so does the icon with an unknown colour scheme).
     if (event->type() == QEvent::ApplicationPaletteChange) applyTheme();
-    if (event->type() == QEvent::WindowStateChange && !isMinimized()) {
-        m_restoreMaximized = isMaximized();
-        m_restoreFullScreen = isFullScreen();
+    if (event->type() == QEvent::WindowStateChange) {
+        if (isMinimized()) {
+            // The lock countdown starts when the window leaves the screen; the immediate
+            // option locks right now and asks for the password on the next restore.
+            if (m_appLock.enabled && !m_locked) armAutoLock();
+        } else {
+            m_restoreMaximized = isMaximized();
+            m_restoreFullScreen = isFullScreen();
+            if (m_locked) {
+                // Do not paint the chat for a moment before the lock screen appears.
+                hide();
+                QTimer::singleShot(0, this, [this] {
+                    if (m_locked && promptUnlock()) showAndActivate();
+                });
+            } else {
+                m_lockTimer.stop(); // back in use before the timeout elapsed
+            }
+        }
     }
     if (event->type() == QEvent::WindowActivate) {
+        if (m_locked) {
+            hide();
+            QTimer::singleShot(0, this, [this] {
+                if (m_locked && promptUnlock()) showAndActivate();
+            });
+            return result;
+        }
         m_lastInputMs = QDateTime::currentMSecsSinceEpoch();
         // Messages that arrived in the open chat while the window was covered are read now.
         if (m_convs.contains(m_current) && m_convs.value(m_current).unread > 0) {
@@ -1673,6 +1734,10 @@ void MainWindow::showAtStartup()
 
 void MainWindow::showAndActivate()
 {
+    if (m_wiping) return;
+    // Every path that brings the window back goes through the lock screen first.
+    if (m_locked && !promptUnlock()) return;
+    m_lockTimer.stop();
     // Request maximization explicitly instead of relying on show() to infer it from
     // restoreGeometry(); this is important for Qt windows running on Wayland.
     if (m_restoreFullScreen)
@@ -1702,6 +1767,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
         // dialog closes, so "quit on last window closed" is off while hidden (see showEvent).
         QApplication::setQuitOnLastWindowClosed(false);
         e->ignore();
+        armAutoLock();
         hide();
         QSettings s;
         if (!s.value(QStringLiteral("trayHintShown")).toBool()) {
@@ -1726,6 +1792,14 @@ void MainWindow::closeEvent(QCloseEvent *e)
 void MainWindow::showEvent(QShowEvent *e)
 {
     QMainWindow::showEvent(e);
+    if (m_locked && !m_wiping) {
+        // Another path tried to show the window (task bar, desktop, tray) while locked.
+        hide();
+        QTimer::singleShot(0, this, [this] {
+            if (m_locked && promptUnlock()) showAndActivate();
+        });
+        return;
+    }
     QApplication::setQuitOnLastWindowClosed(true);
     // Mark the selected chat read again when the window is shown from the tray.
     if (!m_current.isEmpty()) {
@@ -1743,6 +1817,9 @@ void MainWindow::quitApplication()
     if (isVisible()) close(); // closeEvent accepts instead of hiding to the tray
     if (m_tray) m_tray->hide();
     QCoreApplication::quit(); // signal-cli is stopped when MainWindow is destroyed
+    // A lock prompt at startup runs before main() enters the event loop, where quit()
+    // would be a no-op. Repeat it once the loop is running.
+    QTimer::singleShot(0, qApp, [] { QCoreApplication::quit(); });
 }
 
 void MainWindow::toggleWindow()
@@ -1802,6 +1879,13 @@ void MainWindow::openMentionChat(const QString &id)
 
 void MainWindow::initialise()
 {
+    // The startup lock prompt runs a nested event loop; do not open the history or start
+    // the backend behind it. promptUnlock() runs this again after a successful unlock.
+    if (m_locked && !m_wiping) {
+        m_initialisePending = true;
+        return;
+    }
+    m_initialisePending = false;
     if (!unlockHistory()) {
         close();
         return;
@@ -8170,6 +8254,235 @@ void MainWindow::applyAppearance(const Appearance &appearance)
     refreshList(); // shows or hides the avatars (and fetches them if needed), re-sorts the list
 }
 
+// ------------------------------------------------------------- App lock
+
+QString MainWindow::corvusCliDataDir()
+{
+    // Same lookup as corvus-cli's store (store.rs): CORVUS_CLI_DIR wins, then
+    // $XDG_DATA_HOME/corvus-cli, then ~/.local/share/corvus-cli. In a Flatpak
+    // XDG_DATA_HOME already points below the sandbox's data directory.
+    const QString configured = qEnvironmentVariable("CORVUS_CLI_DIR");
+    if (!configured.isEmpty()) return configured;
+    QString base = qEnvironmentVariable("XDG_DATA_HOME");
+    if (base.isEmpty() || !QDir::isAbsolutePath(base))
+        base = QDir::homePath() + QStringLiteral("/.local/share");
+    return QDir(base).filePath(QStringLiteral("corvus-cli"));
+}
+
+void MainWindow::armAutoLock()
+{
+    if (!m_appLock.enabled || m_locked || m_wiping) return;
+    if (m_appLock.timeoutSeconds == AppLockSettings::OnMinimize) {
+        m_locked = true;
+        closeTransientDialogs(this);
+        return;
+    }
+    m_lockTimer.start(qMax(1, m_appLock.timeoutSeconds) * 1000);
+}
+
+void MainWindow::lockNow()
+{
+    if (!m_appLock.enabled || m_locked || m_wiping) return;
+    m_locked = true;
+    m_lockTimer.stop();
+    closeTransientDialogs(this);
+    if (isVisible() && !isMinimized()) {
+        hide();
+        if (promptUnlock()) showAndActivate();
+    }
+}
+
+bool MainWindow::promptUnlock()
+{
+    if (!m_appLock.enabled) {
+        m_locked = false;
+        return true;
+    }
+    if (!m_locked) return true;
+    if (m_lockPromptOpen) {
+        if (QWidget *modal = QApplication::activeModalWidget()) {
+            modal->raise();
+            modal->activateWindow();
+        }
+        return false;
+    }
+
+    m_lockPromptOpen = true;
+    const bool quitOnLastWindow = QApplication::quitOnLastWindowClosed();
+    QApplication::setQuitOnLastWindowClosed(false);
+    closeTransientDialogs(this);
+    if (isVisible()) hide();
+
+    LockDialog dialog(this);
+    bool unlocked = false;
+    for (;;) {
+        if (dialog.exec() != QDialog::Accepted) break;
+        const QString entered = dialog.password();
+        if (m_appLock.checkDuressPassword(entered)) {
+            m_lockPromptOpen = false;
+            performDuressWipe();
+            return false;
+        }
+        if (m_appLock.checkPassword(entered)) {
+            unlocked = true;
+            break;
+        }
+        dialog.setError(tr("Wrong password."));
+        dialog.clearPassword();
+    }
+
+    m_lockPromptOpen = false;
+    QApplication::setQuitOnLastWindowClosed(quitOnLastWindow);
+    if (!unlocked) {
+        quitApplication();
+        return false;
+    }
+    m_locked = false;
+    m_lockTimer.stop();
+    if (m_initialisePending) QTimer::singleShot(0, this, &MainWindow::initialise);
+    return true;
+}
+
+void MainWindow::setAppLockEnabled(bool enabled)
+{
+    if (enabled == m_appLock.enabled) return;
+    if (enabled && !m_appLock.hasPassword()) {
+        // Turning the lock on always starts with a password; cancelling leaves it off.
+        changeAppLockPassword();
+        if (!m_appLock.hasPassword()) {
+            syncSettingsDialog();
+            return;
+        }
+    }
+    m_appLock.enabled = enabled;
+    m_appLock.save();
+    if (!enabled) {
+        m_locked = false;
+        m_lockTimer.stop();
+    }
+    syncSettingsDialog();
+}
+
+void MainWindow::setAppLockTimeout(int seconds)
+{
+    if (seconds == m_appLock.timeoutSeconds) return;
+    m_appLock.timeoutSeconds = seconds;
+    m_appLock.save();
+    if (m_locked) return;
+    if (!isVisible() || isMinimized()) armAutoLock();
+    else m_lockTimer.stop();
+    syncSettingsDialog();
+}
+
+void MainWindow::changeAppLockPassword()
+{
+    QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
+    const AppLockPasswordDialog::Mode mode =
+        m_appLock.hasPassword() ? AppLockPasswordDialog::Change : AppLockPasswordDialog::Create;
+    AppLockPasswordDialog dialog(mode, parent);
+    for (;;) {
+        if (dialog.exec() != QDialog::Accepted) return;
+        if (mode == AppLockPasswordDialog::Change && !m_appLock.checkPassword(dialog.currentPassword())) {
+            dialog.setError(tr("The current password is wrong."));
+            continue;
+        }
+        const QString password = dialog.password();
+        if (m_appLock.checkDuressPassword(password)) {
+            dialog.setError(tr("The app lock password must differ from the duress password."));
+            continue;
+        }
+        m_appLock.setPassword(password);
+        m_appLock.save();
+        syncSettingsDialog();
+        return;
+    }
+}
+
+void MainWindow::setDuressPassword()
+{
+    if (!m_appLock.enabled) return;
+    QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
+    AppLockPasswordDialog dialog(AppLockPasswordDialog::Duress, parent);
+    for (;;) {
+        if (dialog.exec() != QDialog::Accepted) return;
+        const QString password = dialog.password();
+        if (m_appLock.checkPassword(password)) {
+            dialog.setError(tr("The duress password must differ from the app lock password."));
+            continue;
+        }
+        m_appLock.setDuressPassword(password);
+        m_appLock.save();
+        syncSettingsDialog();
+        return;
+    }
+}
+
+void MainWindow::removeDuressPassword()
+{
+    if (!m_appLock.hasDuressPassword()) return;
+    QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
+    if (QMessageBox::question(parent, tr("Duress password"),
+                              tr("Remove the duress password? Entering it will then be treated like "
+                                 "any other wrong password."))
+        != QMessageBox::Yes)
+        return;
+    m_appLock.clearDuressPassword();
+    m_appLock.save();
+    syncSettingsDialog();
+}
+
+void MainWindow::performDuressWipe()
+{
+    if (m_wiping) return;
+    m_wiping = true;
+    m_lockTimer.stop();
+    m_locked = true;
+
+    // Do not replay staged envelopes (or flush the backend) while quitting: the store is
+    // closed below and an error while handling one of them would open a message box.
+    disconnect(qApp, &QCoreApplication::aboutToQuit, this, nullptr);
+    m_stagedMessages.clear();
+    m_stagedOther.clear();
+    m_stageTimer.stop();
+    m_stageRunning = false;
+
+    // Stop the backend before its data is removed; stop() waits for the process to end.
+    m_cli.stop();
+    setConnected(false);
+    if (m_recorder && m_recorder->isRecording()) stopVoiceRecording(false);
+
+    m_store.close();
+    const QString path = historyPath();
+    QFile::remove(path);
+    const QFileInfo history(path);
+    QFile::remove(history.dir().filePath(history.completeBaseName() + QStringLiteral(".tmp")));
+
+    // The backend's accounts, sessions, contacts and attachments live in its own data
+    // directory. Remove that together with the key that opens it.
+    QString error;
+    HistoryKeychain::clear(error);
+    wipeCorvusCliAccounts(corvusCliDataDir());
+
+    // Leave no account or lock state behind: the next start looks like a fresh installation.
+    QSettings settings;
+    settings.remove(QStringLiteral("account"));
+    settings.remove(QStringLiteral("knownSafetyNumbers"));
+    settings.remove(QStringLiteral("historyProtectionMode"));
+    settings.remove(QStringLiteral("appLock"));
+    settings.sync();
+    m_historySecret.clear();
+    m_prevCliSecret.clear();
+    m_appLock = AppLockSettings();
+
+    if (m_tray) m_tray->hide();
+    m_quitting = true;
+    QApplication::setQuitOnLastWindowClosed(true);
+    QCoreApplication::quit();
+    // The first unlock happens before main() enters the event loop. quit() has no
+    // effect then, so ask for it again once the loop is actually running.
+    QTimer::singleShot(0, qApp, [] { QCoreApplication::quit(); });
+}
+
 // ----------------------------------------- Tray, notifications, sound
 
 void MainWindow::applyNotificationSettings()
@@ -8264,6 +8577,8 @@ void MainWindow::alertIncoming(const QString &key, const Message &m)
 
 void MainWindow::alertIncomingNow(const QString &key, const Message &m)
 {
+    // A lock screen must not be undermined by a notification that shows the message text.
+    if (m_locked || m_wiping) return;
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || it->muted) return;
     // Nothing to announce while the user is looking at this very conversation.
@@ -8535,6 +8850,11 @@ void MainWindow::openSettings(int page)
         changeHistoryProtection();
         syncSettingsDialog();
     });
+    connect(dlg.privacyPage(), &PrivacyPage::appLockEnabledChanged, this, &MainWindow::setAppLockEnabled);
+    connect(dlg.privacyPage(), &PrivacyPage::appLockTimeoutChanged, this, &MainWindow::setAppLockTimeout);
+    connect(dlg.privacyPage(), &PrivacyPage::appLockPasswordRequested, this, &MainWindow::changeAppLockPassword);
+    connect(dlg.privacyPage(), &PrivacyPage::duressPasswordRequested, this, &MainWindow::setDuressPassword);
+    connect(dlg.privacyPage(), &PrivacyPage::duressPasswordRemoveRequested, this, &MainWindow::removeDuressPassword);
     AdvancedPage *adv = dlg.advancedPage();
     connect(adv, &AdvancedPage::chooseExecutableRequested, this, [this] {
         chooseExecutable();
@@ -8567,6 +8887,7 @@ void MainWindow::syncSettingsDialog()
     if (!m_settings) return;
     m_settings->profilePage()->setConnected(!m_account.isEmpty() && m_cli.isRunning());
     m_settings->privacyPage()->setHistory(historyPath(), m_historyProtectionMode, m_store.isOpen());
+    m_settings->privacyPage()->setAppLock(m_appLock);
     m_settings->advancedPage()->setSignalCli(m_cli.executable(), backendDescription());
     QString key, error;
     const bool known = GiphyApiKeyStore::load(key, error);

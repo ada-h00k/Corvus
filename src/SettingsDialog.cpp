@@ -12,10 +12,12 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include "AppearancePage.h"
+#include "AppLockSettings.h"
 #include "NotificationPage.h"
 #include "ProfilePage.h"
 #include "SpellChecker.h"
@@ -168,6 +170,57 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
 
+    auto *lockBox = new QGroupBox(tr("App lock"));
+    auto *al = new QVBoxLayout(lockBox);
+    m_appLockEnabled = new QCheckBox(tr("Require a password to open Corvus"));
+    m_appLockEnabled->setObjectName(QStringLiteral("appLockEnabled"));
+    m_appLockEnabled->setToolTip(tr("The lock screen appears when Corvus starts and when it is "
+                                    "opened again after the chosen delay."));
+    al->addWidget(m_appLockEnabled);
+
+    auto *delayRow = new QHBoxLayout;
+    delayRow->setContentsMargins(24, 0, 0, 0);
+    delayRow->addWidget(new QLabel(tr("Lock after:")));
+    m_appLockTimeout = new QComboBox;
+    m_appLockTimeout->setObjectName(QStringLiteral("appLockTimeout"));
+    m_appLockTimeout->addItem(tr("Immediately when minimized"), AppLockSettings::OnMinimize);
+    m_appLockTimeout->addItem(tr("10 seconds"), 10);
+    m_appLockTimeout->addItem(tr("30 seconds"), 30);
+    m_appLockTimeout->addItem(tr("1 minute"), 60);
+    m_appLockTimeout->addItem(tr("3 minutes"), 180);
+    m_appLockTimeout->addItem(tr("10 minutes"), 600);
+    delayRow->addWidget(m_appLockTimeout, 1);
+    al->addLayout(delayRow);
+
+    auto *passwordRow = new QHBoxLayout;
+    passwordRow->setContentsMargins(24, 0, 0, 0);
+    m_appLockPassword = new QPushButton(tr("Set password …"));
+    m_appLockPassword->setObjectName(QStringLiteral("appLockSetPassword"));
+    passwordRow->addWidget(m_appLockPassword);
+    passwordRow->addStretch(1);
+    al->addLayout(passwordRow);
+
+    auto *duressRow = new QHBoxLayout;
+    duressRow->setContentsMargins(24, 0, 0, 0);
+    duressRow->addWidget(new QLabel(tr("Duress password:")));
+    m_duressState = new QLabel(tr("Not set"));
+    m_duressState->setObjectName(QStringLiteral("duressState"));
+    duressRow->addWidget(m_duressState, 1);
+    m_duressSet = new QPushButton(tr("Set …"));
+    m_duressSet->setObjectName(QStringLiteral("duressSet"));
+    m_duressRemove = new QPushButton(tr("Remove"));
+    m_duressRemove->setObjectName(QStringLiteral("duressRemove"));
+    m_duressRemove->hide();
+    duressRow->addWidget(m_duressSet);
+    duressRow->addWidget(m_duressRemove);
+    al->addLayout(duressRow);
+
+    al->addWidget(hint(tr("The timer starts when the main window is minimized or hidden to the tray. "
+                            "Entering the duress password on the lock screen deletes the chat history "
+                            "and the stored Signal accounts on this computer. It must differ from the "
+                            "app lock password and cannot be recovered.")));
+    lay->addWidget(lockBox);
+
     auto *messagingBox = new QGroupBox(tr("Messaging privacy"));
     auto *ml = new QVBoxLayout(messagingBox);
     m_readReceipts = new QCheckBox(tr("Read receipts"));
@@ -212,9 +265,19 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
                            "encryption to protect it.")));
     lay->addStretch(1);
     connect(m_change, &QPushButton::clicked, this, &PrivacyPage::changeProtectionRequested);
+    connect(m_appLockEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
+        refreshAppLockEnabled();
+        emit appLockEnabledChanged(enabled);
+    });
+    connect(m_appLockTimeout, &QComboBox::currentIndexChanged, this,
+            [this] { emit appLockTimeoutChanged(m_appLockTimeout->currentData().toInt()); });
+    connect(m_appLockPassword, &QPushButton::clicked, this, &PrivacyPage::appLockPasswordRequested);
+    connect(m_duressSet, &QPushButton::clicked, this, &PrivacyPage::duressPasswordRequested);
+    connect(m_duressRemove, &QPushButton::clicked, this, &PrivacyPage::duressPasswordRemoveRequested);
     connect(m_readReceipts, &QCheckBox::toggled, this, &PrivacyPage::changed);
     connect(m_typingIndicators, &QCheckBox::toggled, this, &PrivacyPage::changed);
     connect(m_showDeliveryStatus, &QCheckBox::toggled, this, &PrivacyPage::changed);
+    refreshAppLockEnabled();
 }
 
 void PrivacyPage::applyTo(NotificationSettings &settings) const
@@ -229,6 +292,28 @@ void PrivacyPage::setHistory(const QString &path, const QString &mode, bool read
     m_path->setText(path);
     m_mode->setText(mode == QLatin1String("keychain") ? tr("System keychain") : tr("Passphrase"));
     m_change->setEnabled(ready);
+}
+
+void PrivacyPage::setAppLock(const AppLockSettings &appLock)
+{
+    const QSignalBlocker blockEnabled(m_appLockEnabled), blockTimeout(m_appLockTimeout);
+    m_appLockEnabled->setChecked(appLock.enabled);
+    int index = m_appLockTimeout->findData(appLock.timeoutSeconds);
+    if (index < 0) index = m_appLockTimeout->findData(AppLockSettings::DefaultTimeoutSeconds);
+    m_appLockTimeout->setCurrentIndex(index);
+    m_appLockPassword->setText(appLock.hasPassword() ? tr("Change password …") : tr("Set password …"));
+    m_duressState->setText(appLock.hasDuressPassword() ? tr("Set") : tr("Not set"));
+    m_duressRemove->setVisible(appLock.hasDuressPassword());
+    refreshAppLockEnabled();
+}
+
+void PrivacyPage::refreshAppLockEnabled()
+{
+    const bool on = m_appLockEnabled->isChecked();
+    m_appLockTimeout->setEnabled(on);
+    m_appLockPassword->setEnabled(on);
+    m_duressSet->setEnabled(on);
+    m_duressRemove->setEnabled(on);
 }
 
 // ===================================================================================== Advanced
