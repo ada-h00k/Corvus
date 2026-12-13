@@ -42,11 +42,12 @@
   .badges { margin-top: 1.1rem; color: var(--muted); font-size: .9rem; }
   section { padding: 2.5rem 0; }
   h2 { font-size: 1.6rem; margin: 0 0 1.2rem; letter-spacing: -.01em; }
-  .shots { display: grid; gap: 1.5rem; }
-  figure { margin: 0; }
+  .shots { display: grid; gap: 1.5rem; justify-items: center; }
+  figure { margin: 0 auto; max-width: 48rem; width: 100%; }
   figure img { width: 100%; height: auto; display: block; border-radius: var(--radius); border: 1px solid var(--line); }
   figcaption { color: var(--muted); font-size: .9rem; margin-top: .5rem; text-align: center; }
   .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  @media (min-width: 52rem) { .grid.install { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.2rem; }
   .card h3 { margin: 0 0 .35rem; font-size: 1.05rem; }
   .card p { margin: 0; color: var(--muted); font-size: .96rem; }
@@ -60,7 +61,6 @@
   .flatpark-badge img { display: block; width: auto; max-width: 100%; height: 44px; }
   footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.8rem 0 2.5rem; color: var(--muted); font-size: .9rem; }
   footer a { color: var(--muted); }
-  @media (min-width: 52rem) { .shots { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -95,7 +95,7 @@
             <source srcset="screenshots/Corvus_BreezeDark.png" media="(prefers-color-scheme: dark)">
             <img src="screenshots/Corvus_BreezeLight.png" alt="Corvus on Linux and Windows" loading="lazy">
           </picture>
-          <figcaption>Linux and Windows (Qt)</figcaption>
+          <figcaption>Corvus on Linux and Windows</figcaption>
         </figure>
       </div>
     </section>
@@ -114,7 +114,7 @@
 
     <section id="install">
       <h2>Install</h2>
-      <div class="grid">
+      <div class="grid install">
 
         <div class="card rec">
           <h3>Flatpak <span class="tag">Linux · recommended</span></h3>
@@ -128,28 +128,25 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus</pre>
         </div>
 
         <div class="card">
-          <h3>Arch Linux</h3>
-          <p>Download the package from the latest release.</p>
-          <pre>sudo pacman -U ./corvus-*.pkg.tar.zst</pre>
-          <p class="note">Install <a href="https://github.com/ada-h00k/corvus-cli/releases/latest">corvus-cli</a> separately.</p>
-        </div>
-
-        <div class="card">
-          <h3>Other Linux</h3>
-          <p>Per-user installer, no <code>sudo</code> needed.</p>
-          <pre>tar -xzf corvus-linux-x86_64-installer.tar.gz
-./install.sh</pre>
-          <p class="note">Needs Qt 6, QtKeychain and corvus-cli on your <code>PATH</code>.</p>
+          <h3>AppImage <span class="tag">Linux · alternative</span></h3>
+          <p>The AppImage is a single file. It includes corvus-cli, qrencode, the Qt runtime and Hunspell dictionaries.</p>
+          <p class="note"><a href="https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage">Download corvus-linux-x86_64.AppImage</a></p>
+          <pre>chmod +x corvus-linux-x86_64.AppImage
+./corvus-linux-x86_64.AppImage --install</pre>
         </div>
 
         <div class="card">
           <h3>Windows</h3>
-          <p>Use <code>corvus-windows-x64-setup.exe</code>. It includes corvus-cli, the Signal backend, so nothing else is needed. A portable ZIP is available too.</p>
+          <p>The setup includes corvus-cli, the Signal backend, so nothing else is needed. A portable ZIP is available too.</p>
+          <p class="note"><a href="https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-windows-x64-setup.exe">Download corvus-windows-x64-setup.exe</a></p>
         </div>
 
         <div class="card">
           <h3>macOS</h3>
-          <p>Use <code>corvus-qt-macos-arm64.zip</code> (Apple silicon).</p>
+          <p>Use the Homebrew tap. Install corvus-cli first, then Corvus. Both casks are for Apple silicon.</p>
+          <pre>brew tap ada-h00k/corvus
+brew install --cask corvus-cli
+brew install --cask corvus-qt</pre>
         </div>
 
       </div>
