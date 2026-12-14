@@ -5,7 +5,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QUrl>
 #include <QVBoxLayout>
 
 MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
@@ -20,15 +19,21 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     lay->addWidget(intro);
 
     auto *form = new QFormLayout;
-    m_homeserver = new QLineEdit(QStringLiteral("https://matrix.org"));
+    // The domain is enough: `example.org` becomes `https://example.org`.
+    m_homeserver = new QLineEdit(QStringLiteral("matrix.org"));
     m_homeserver->setObjectName(QStringLiteral("matrixHomeserver"));
-    m_homeserver->setPlaceholderText(QStringLiteral("https://matrix.example.org"));
+    m_homeserver->setPlaceholderText(QStringLiteral("example.org"));
+    m_homeserver->setToolTip(tr("The domain is enough: example.org. A full address such as "
+                               "https://example.org works too."));
     form->addRow(tr("Homeserver:"), m_homeserver);
 
     // Only the name, like in Element: the server part comes from the homeserver.
+    // A full id is accepted as well and fills the homeserver field.
     m_user = new QLineEdit;
     m_user->setObjectName(QStringLiteral("matrixUser"));
-    m_user->setPlaceholderText(tr("your name, e.g. ada1312"));
+    m_user->setPlaceholderText(tr("your name, e.g. alice"));
+    m_user->setToolTip(tr("The name is enough. You can also paste your full id, for example "
+                          "@alice:example.org: the homeserver is then filled in for you."));
     form->addRow(tr("User name:"), m_user);
 
     m_password = new QLineEdit;
@@ -43,8 +48,8 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     form->addRow(tr("Recovery key:"), m_recovery);
     lay->addLayout(form);
 
-    auto *keyHint = new QLabel(tr("The recovery key is in Element under Settings → Encryption → Recovery key. "
-                                 "Without it, only messages that arrive from now on are shown."));
+    auto *keyHint = new QLabel(tr("Optional: the recovery key is in Element under Settings → Encryption → "
+                                 "Recovery key. Without it, only messages that arrive from now on are shown."));
     keyHint->setWordWrap(true);
     lay->addWidget(keyHint);
 
@@ -62,6 +67,8 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     connect(m_homeserver, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
+    // The server comes first, so the hint below shows the right address.
+    connect(m_user, &QLineEdit::textChanged, this, &MatrixAccountDialog::takeServerFromUser);
     connect(m_user, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
     connect(m_password, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
     refreshOk();
@@ -102,6 +109,31 @@ QString MatrixAccountDialog::homeserver() const
     return text;
 }
 
+// QUrl drops the port of a host, but a Matrix id may keep it, so the address is read
+// from the text: scheme and path go, the server stays.
+QString MatrixAccountDialog::serverOf(const QString &homeserver)
+{
+    QString text = homeserver.trimmed();
+    const int scheme = text.indexOf(QLatin1String("://"));
+    if (scheme >= 0) text = text.mid(scheme + 3);
+    const int slash = text.indexOf(QLatin1Char('/'));
+    if (slash >= 0) text = text.left(slash);
+    return text;
+}
+
+// A full id typed into the user field names its server, so the homeserver field
+// follows it: `@alice:example.org` fills in `https://example.org`.
+void MatrixAccountDialog::takeServerFromUser()
+{
+    const QString text = m_user->text().trimmed();
+    if (!text.startsWith(QLatin1Char('@'))) return;
+    const QString server = serverOf(text.section(QLatin1Char(':'), 1));
+    if (server.isEmpty()) return;
+    const QString address = QStringLiteral("https://") + server;
+    // Only write when it differs, so typing does not fight the user's own edits.
+    if (homeserver() != address) m_homeserver->setText(address);
+}
+
 QString MatrixAccountDialog::userId() const
 {
     QString text = m_user->text().trimmed();
@@ -109,8 +141,8 @@ QString MatrixAccountDialog::userId() const
     if (!text.startsWith(QLatin1Char('@'))) text.prepend(QLatin1Char('@'));
     if (!text.contains(QLatin1Char(':'))) {
         // A bare name uses the homeserver it signs in to: `alice` -> `@alice:matrix.org`.
-        const QString host = QUrl(homeserver()).host();
-        if (!host.isEmpty()) text += QLatin1Char(':') + host;
+        const QString server = serverOf(homeserver());
+        if (!server.isEmpty()) text += QLatin1Char(':') + server;
     }
     return text;
 }

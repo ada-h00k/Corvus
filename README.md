@@ -44,7 +44,11 @@ logging in, encrypted rooms, direct and group chats, text, replies, files,
 avatars, read receipts and device verification; reactions, edits and polls are
 not there yet. The history of an encrypted account needs the recovery key of the
 key backup (Element → Settings → Encryption), or a verified device; without
-either only new messages show up. **Accounts → Matrix → Verify this device …**
+either only new messages show up. Signing in asks for the homeserver, the user
+name and the password. The domain is enough in the homeserver field
+(`example.org`), and the user name needs no server (`alice`). A full id pasted
+into the user field (`@alice:example.org`) fills the homeserver in. The recovery
+key stays optional. **Accounts → Matrix → Verify this device …**
 compares seven emojis with another device of the account and verifies this one.
 A right click on a Matrix group offers **Invite …**: pick people from the contacts
 or type user ids and plain user names such as `alice`.

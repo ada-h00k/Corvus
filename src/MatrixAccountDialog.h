@@ -19,8 +19,11 @@ public:
 
     // `matrix.org` becomes `https://matrix.org`, and a trailing slash is dropped.
     QString homeserver() const;
-    // `alice` becomes `@alice:matrix.org`, taken from the homeserver.
+    // `alice` becomes `@alice:matrix.org`, taken from the homeserver. A full id
+    // typed by the user is kept as it is.
     QString userId() const;
+    // The server part of a homeserver address: `matrix.org`, `matrix.org:8448`.
+    static QString serverOf(const QString &homeserver);
     QString password() const;
     // The key backup's recovery key. Empty when the user has none or does not want
     // to give it; without it only new messages show up.
@@ -30,6 +33,9 @@ public:
 
 private:
     void refreshOk();
+    // A full id in the user field, `@alice:example.org`, says which server to use,
+    // so the homeserver field follows it.
+    void takeServerFromUser();
 
     QLineEdit *m_homeserver;
     QLineEdit *m_user;
