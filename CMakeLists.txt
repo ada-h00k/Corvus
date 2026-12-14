@@ -605,6 +605,14 @@ if(CORVUS_TESTS)
     add_executable(conversations_bench tests/conversations_bench.cpp)
     target_link_libraries(conversations_bench PRIVATE app_core)
 
+    add_executable(backends_test tests/backends_test.cpp)
+    target_link_libraries(backends_test PRIVATE app_core)
+    add_test(NAME backends COMMAND backends_test)
+    set_tests_properties(backends PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+    )
+
     add_executable(chatview_test tests/chatview_test.cpp)
     target_link_libraries(chatview_test PRIVATE app_core Qt6::Test)
     add_test(NAME chatview COMMAND chatview_test)

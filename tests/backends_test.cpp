@@ -1,0 +1,117 @@
+// Headless test of the backend list: which program belongs to which messenger,
+// which one is switched on, where its path and its account are kept, and how a
+// version line is attributed.
+#include "Backends.h"
+#include "SignalCli.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <cstdio>
+
+static int g_failed = 0;
+#define CHECK(cond)                                                                                     \
+    do {                                                                                                \
+        if (!(cond)) {                                                                                  \
+            std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                \
+            ++g_failed;                                                                                 \
+        }                                                                                               \
+    } while (0)
+
+using Kind = Backends::Kind;
+
+// An executable file on disk, which is what a chosen backend program is.
+static QString fakeProgram(const QDir &dir, const QString &name)
+{
+    const QString path = dir.filePath(name);
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return QString();
+    file.write("#!/bin/sh\nexit 0\n");
+    file.close();
+    file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ReadOwner);
+    return path;
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("CorvusBackendsTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("CorvusBackendsTest"));
+    // Keep the test away from the real settings of the user.
+    QTemporaryDir config;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
+    QSettings().clear();
+
+    // The names the rest of the program and the settings file rely on.
+    CHECK(Backends::all().size() == 2);
+    CHECK(Backends::id(Kind::Signal) == "signal");
+    CHECK(Backends::id(Kind::Matrix) == "matrix");
+    CHECK(Backends::name(Kind::Signal) == "Signal");
+    CHECK(Backends::name(Kind::Matrix) == "Matrix");
+    CHECK(Backends::program(Kind::Signal) == "corvus-cli");
+    CHECK(Backends::program(Kind::Matrix) == "corvus-matrix");
+
+    // Both are on until the user turns one off: a missing program decides anyway.
+    CHECK(Backends::enabled(Kind::Signal));
+    CHECK(Backends::enabled(Kind::Matrix));
+    Backends::setEnabled(Kind::Matrix, false);
+    CHECK(!Backends::enabled(Kind::Matrix));
+    CHECK(Backends::enabled(Kind::Signal));
+    Backends::setEnabled(Kind::Matrix, true);
+    CHECK(Backends::enabled(Kind::Matrix));
+
+    // A chosen path is remembered and used as long as the file is there.
+    QTemporaryDir programs;
+    const QDir programDir(programs.path());
+    const QString signal = fakeProgram(programDir, QStringLiteral("corvus-cli"));
+    const QString matrix = fakeProgram(programDir, QStringLiteral("corvus-matrix"));
+    CHECK(!signal.isEmpty() && !matrix.isEmpty());
+    Backends::setPath(Kind::Signal, signal);
+    Backends::setPath(Kind::Matrix, matrix);
+    CHECK(Backends::storedPath(Kind::Signal) == signal);
+    CHECK(Backends::storedPath(Kind::Matrix) == matrix);
+    CHECK(Backends::resolve(Kind::Signal) == signal);
+    CHECK(Backends::resolve(Kind::Matrix) == matrix);
+
+    // The Signal path also stays in the old key, so an update keeps the choice.
+    CHECK(QSettings().value(QStringLiteral("executable")).toString() == signal);
+
+    // A chosen file that is gone falls back to the lookup on PATH instead of
+    // running something that does not exist.
+    QFile::remove(matrix);
+    CHECK(Backends::resolve(Kind::Matrix) != matrix);
+    CHECK(Backends::storedPath(Kind::Matrix) == matrix);
+
+    // Which backend is connected right now.
+    CHECK(Backends::active() == Kind::Signal);
+    Backends::setActive(Kind::Matrix);
+    CHECK(Backends::active() == Kind::Matrix);
+    Backends::setActive(Kind::Signal);
+    CHECK(Backends::active() == Kind::Signal);
+
+    // The account of each backend has its own key.
+    CHECK(Backends::accountKey(Kind::Signal) != Backends::accountKey(Kind::Matrix));
+
+    // The version line says which backend answered.
+    Kind kind = Kind::Matrix;
+    CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-cli 1.9.0 (4d76022) compatible with signal-cli 0.14.9"), &kind));
+    CHECK(kind == Kind::Signal);
+    CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-matrix 0.1.0"), &kind));
+    CHECK(kind == Kind::Matrix);
+    CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-matrix 0.1.0 (abc1234)\n"), &kind));
+    CHECK(kind == Kind::Matrix);
+    // Anything else is not a backend, so Corvus can refuse it.
+    CHECK(!Backends::kindOfVersionLine(QStringLiteral("signal-cli 0.14.9"), &kind));
+    CHECK(!Backends::kindOfVersionLine(QString(), &kind));
+    CHECK(!Backends::kindOfVersionLine(QStringLiteral("corvus-cli"), &kind));
+
+    if (g_failed == 0)
+        std::printf("backends_test: ok\n");
+    else
+        std::printf("backends_test: %d failure(s)\n", g_failed);
+    return g_failed == 0 ? 0 : 1;
+}
