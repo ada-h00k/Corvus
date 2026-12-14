@@ -28,6 +28,16 @@ Corvus is a graphical client; the connection to Signal is handled by `corvus-cli
 
 `corvus-cli` uses JSON-RPC to communicate with Corvus and keeps its own device link and account data. Link the computer with your phone as a new device when setting it up; Corvus keeps its local chat history.
 
+### Matrix (optional, in progress)
+
+[`corvus-matrix`](../corvus-matrix/) is a second backend that teaches Corvus to
+speak Matrix. It is a separate program: install it if you want it, pick it under
+**Settings → Advanced → Backend program**, and Corvus shows your Matrix chats.
+Without it, Corvus is the Signal client it always was. Version 0.1 covers
+logging in, encrypted rooms, direct and group chats, text, replies, files,
+avatars and read receipts; reactions, edits, polls, device verification and key
+backup are not there yet.
+
 ## Install
 
 Download the appropriate package from the [latest GitHub release](https://github.com/ada-h00k/Corvus/releases/latest).

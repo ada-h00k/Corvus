@@ -323,7 +323,9 @@ AdvancedPage::AdvancedPage(QWidget *parent) : QWidget(parent)
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    auto *cliBox = new QGroupBox(tr("Signal backend (corvus-cli)"));
+    // One setting for every backend: the Signal program, the Matrix program, or
+    // whichever other one is installed.
+    auto *cliBox = new QGroupBox(tr("Backend program (corvus-cli or corvus-matrix)"));
     auto *cl = new QVBoxLayout(cliBox);
     auto *pathRow = new QHBoxLayout;
     pathRow->addWidget(new QLabel(tr("Path:")));

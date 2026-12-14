@@ -1933,7 +1933,7 @@ bool MainWindow::ensureExecutable()
         if (box.clickedButton() == dl) {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/corvus-cli/releases/latest")));
         } else if (box.clickedButton() == pick) {
-            exe = QFileDialog::getOpenFileName(this, tr("Select corvus-cli"));
+            exe = QFileDialog::getOpenFileName(this, tr("Select the backend program"));
         } else {
             return false;
         }
@@ -1945,7 +1945,7 @@ bool MainWindow::ensureExecutable()
 
 void MainWindow::chooseExecutable()
 {
-    const QString exe = QFileDialog::getOpenFileName(this, tr("Select corvus-cli"), m_cli.executable());
+    const QString exe = QFileDialog::getOpenFileName(this, tr("Select the backend program"), m_cli.executable());
     if (exe.isEmpty()) return;
     QSettings().setValue(QStringLiteral("executable"), exe);
     m_cli.setExecutable(exe);
@@ -1968,12 +1968,15 @@ void MainWindow::connectAccount()
             showCliProblem(tr("corvus-cli could not be run."), r);
             return;
         }
-        // corvus-cli:  "corvus-cli 0.1.0 [(<commit>)] compatible with signal-cli 0.14.9"
+        // A backend is either the Signal one or the Matrix one:
+        //   "corvus-cli 0.1.0 [(<commit>)] compatible with signal-cli 0.14.9"
+        //   "corvus-matrix 0.1.0 [(<commit>)]"
         // m_version is the signal-cli version corvus-cli is compatible with: some feature
-        // checks depend on it.
-        static const QRegularExpression corvusCli(
-            QStringLiteral(R"(^corvus-cli\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?\s+compatible with signal-cli\s+(\S+))"));
-        const QRegularExpressionMatch cm = corvusCli.match(version);
+        // checks depend on it. The Matrix backend has no such version, so m_version stays
+        // empty and every Signal-only feature check below is off.
+        static const QRegularExpression backendVersion(
+            QStringLiteral(R"(^(?:corvus-cli|corvus-matrix)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
+        const QRegularExpressionMatch cm = backendVersion.match(version);
         if (!cm.hasMatch()) {
             showUnsupportedBackend(version);
             return;
@@ -2044,7 +2047,7 @@ void MainWindow::showCliProblem(const QString &title, const SignalCli::Result &r
                               "works in a terminal.")
                                .arg(SignalCli::maskNumbers(r.command)));
     QPushButton *retry = box.addButton(tr("Retry"), QMessageBox::AcceptRole);
-    QPushButton *pick = box.addButton(tr("Choose corvus-cli …"), QMessageBox::ActionRole);
+    QPushButton *pick = box.addButton(tr("Choose backend program …"), QMessageBox::ActionRole);
     box.addButton(QMessageBox::Close);
     box.exec();
     if (box.clickedButton() == retry)
@@ -2063,7 +2066,7 @@ void MainWindow::showUnsupportedBackend(const QString &reportedVersion)
     box.setText(tr("The selected program is not corvus-cli.\n\nCorvus needs corvus-cli as its Signal backend."));
     box.setInformativeText(tr("It reports: %1").arg(reportedVersion.trimmed().left(200)));
     QPushButton *dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
-    QPushButton *pick = box.addButton(tr("Choose corvus-cli …"), QMessageBox::ActionRole);
+    QPushButton *pick = box.addButton(tr("Choose backend program …"), QMessageBox::ActionRole);
     box.addButton(QMessageBox::Close);
     box.exec();
     if (box.clickedButton() == dl)
