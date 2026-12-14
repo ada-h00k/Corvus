@@ -386,13 +386,16 @@ project now starts with Matrix, so the phases are read like this:
   Signal client without it.
 * **Both backends can run at once.** Settings → Advanced has a block per
   backend (`corvus-cli`, `corvus-matrix`) with a switch and the program path; the
-  **Accounts** menu next to **File** lists the installed backends with their
+  **Accounts** menu next to **Chat** lists the installed backends with their
   account, and both can be added from that menu (Signal links a device with the
   phone, Matrix signs in with homeserver, user and password). Each backend has
   its own process, its own account and its own client (`m_cli`,
   `m_matrixCli`). A chat says which backend owns it through its key, so a send,
   a receipt or a typing notice goes to the backend of that chat and never to the
-  other one. Note to Self exists for Signal only.
+  other one. Note to Self exists for Signal only. The **Chat** menu groups the
+  backend-specific commands: **New conversation**, **New group** and **Join
+  group** each have a Signal entry (phone number, group link) and a Matrix entry
+  (user id, room name and invites, room id or alias).
 * **A switched off backend owns no visible chat.** Unchecking its switch stops
   its program at once, and its chats leave the list: a chat key says which
   backend it belongs to (`@name:server` and `g:!room:server` are Matrix, a phone

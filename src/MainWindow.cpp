@@ -20,6 +20,7 @@
 #include "ImageViewer.h"
 #include "LinkDialog.h"
 #include "LockDialog.h"
+#include "MatrixGroupDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
 #include "SpellChecker.h"
@@ -1041,23 +1042,28 @@ MainWindow::MainWindow()
     m_picker->setSignalCli(&m_cli);
 
 
-    // Menus
-    QMenu *file = menuBar()->addMenu(tr("&File"));
-    file->addAction(tr("New conversation …"), QKeySequence::New, this, &MainWindow::newConversation);
-    file->addAction(tr("New group …"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), this, &MainWindow::newGroup);
-    file->addAction(tr("Join group via link …"), this, &MainWindow::joinGroupByLink);
+    // Menus. Everything in the first menu is about chats, and both backends have their
+    // own entry wherever the answer differs (a phone number, a Matrix user id).
+    QMenu *chat = menuBar()->addMenu(tr("&Chat"));
+    QMenu *newConversationMenu = chat->addMenu(tr("New conversation"));
+    newConversationMenu->addAction(tr("Signal …"), QKeySequence::New, this, &MainWindow::newConversation);
+    newConversationMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixConversation);
+    QMenu *newGroupMenu = chat->addMenu(tr("New group"));
+    newGroupMenu->addAction(tr("Signal …"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), this,
+                            &MainWindow::newGroup);
+    newGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixGroup);
+    QMenu *joinGroupMenu = chat->addMenu(tr("Join group"));
+    joinGroupMenu->addAction(tr("Signal via link …"), this, &MainWindow::joinGroupByLink);
+    joinGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::joinMatrixGroup);
     // A switch, not a one-way door: the entry (and Ctrl+K) hides the field again when
     // it is already visible, so no second control is needed to get rid of it.
     m_contactSearchAction =
-        file->addAction(tr("Search chats …"), QKeySequence(Qt::CTRL | Qt::Key_K), this, &MainWindow::toggleContactSearch);
-    m_groupSettingsAction = file->addAction(tr("Group settings …"), this, [this] { openGroupSettings(m_current); });
-    m_groupSettingsAction->setEnabled(false);
-    m_invitesAction = file->addAction(tr("Group invitations …"), this, &MainWindow::openGroupInvitations);
+        chat->addAction(tr("Search chats …"), QKeySequence(Qt::CTRL | Qt::Key_K), this, &MainWindow::toggleContactSearch);
+    m_invitesAction = chat->addAction(tr("Group invitations …"), this, &MainWindow::openGroupInvitations);
     m_invitesAction->setEnabled(false);
-    file->addAction(tr("Link device …"), this, &MainWindow::linkDevice);
-    file->addAction(tr("Reconnect"), QKeySequence(Qt::CTRL | Qt::Key_R), this, &MainWindow::reconnect);
-    file->addSeparator();
-    file->addAction(tr("Quit"), QKeySequence::Quit, this, &MainWindow::quitApplication);
+    chat->addAction(tr("Reconnect"), QKeySequence(Qt::CTRL | Qt::Key_R), this, &MainWindow::reconnect);
+    chat->addSeparator();
+    chat->addAction(tr("Quit"), QKeySequence::Quit, this, &MainWindow::quitApplication);
 
     // One entry per backend that is switched on and installed. The list is built
     // again on every change, so a backend that is missing does not appear at all.
@@ -1135,7 +1141,9 @@ MainWindow::MainWindow()
         const Conversation conversation = m_convs.value(key);
         const bool selfChat = isNoteToSelf(key);
         menu.addAction(tr("Media gallery …"), this, [this, key] { openMediaGallery(key); });
-        if (conversation.isGroup)
+        // Group settings exist for Signal groups only: Matrix homeservers keep the
+        // room settings in their own client.
+        if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Signal)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
         menu.addSeparator();
         if (!conversation.isGroup && !selfChat) {
@@ -2742,12 +2750,6 @@ void MainWindow::onVoiceRecorded(const QString &path, qint64 durationMs)
     }
 }
 
-void MainWindow::updateGroupActions()
-{
-    if (m_groupSettingsAction)
-        m_groupSettingsAction->setEnabled(m_convs.contains(m_current) && m_convs.value(m_current).isGroup);
-}
-
 void MainWindow::newGroup()
 {
     if (!m_cli.isRunning() || Backends::kindOfConversation(m_current) != Backends::Kind::Signal) {
@@ -2767,6 +2769,100 @@ void MainWindow::newGroup()
         });
     });
     dialog->show();
+}
+
+// Chat > New conversation > Matrix …: a direct chat needs only the user id. The room
+// itself is created by the backend when the first message goes out.
+void MainWindow::newMatrixConversation()
+{
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    const QString recipient = QInputDialog::getText(this, tr("New Matrix conversation"),
+                                                    tr("Matrix user id (e.g. @name:server.org):"),
+                                                    QLineEdit::Normal, QString(), &ok)
+                                  .trimmed();
+    if (!ok || recipient.isEmpty()) return;
+    if (!recipient.startsWith(QLatin1Char('@')) || !recipient.contains(QLatin1Char(':'))) {
+        QMessageBox::warning(this, tr("New Matrix conversation"),
+                             tr("A Matrix user id looks like @name:server.org."));
+        return;
+    }
+    const Conversation c = conv(recipient);
+    if (c.archived) setArchived(recipient, false);
+    m_showArchived = false;
+    switchConversation(recipient);
+    refreshList();
+    showConversation();
+}
+
+// Chat > New group > Matrix …: the backend creates a private, encrypted room.
+void MainWindow::newMatrixGroup()
+{
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    MatrixGroupDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    QJsonObject params;
+    params[QStringLiteral("name")] = dialog.groupName();
+    if (!dialog.topic().isEmpty()) params[QStringLiteral("topic")] = dialog.topic();
+    QJsonArray invite;
+    for (const QString &id : dialog.invitees()) invite.append(id);
+    params[QStringLiteral("invite")] = invite;
+    m_matrixCli.call(QStringLiteral("createRoom"), params, [this](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("New Matrix group"),
+                                 tr("Could not create the group: %1").arg(err));
+            return;
+        }
+        openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
+    });
+}
+
+// Chat > Join group > Matrix …: an invited account joins from the id, the alias
+// or the link the invite shows.
+void MainWindow::joinMatrixGroup()
+{
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    const QString target = QInputDialog::getText(this, tr("Join Matrix group"),
+                                                 tr("Room id, alias or invite link "
+                                                    "(e.g. !room:server.org or https://matrix.to/#/…):"),
+                                                 QLineEdit::Normal, QString(), &ok)
+                               .trimmed();
+    if (!ok || target.isEmpty()) return;
+    m_matrixCli.call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), target}},
+                     [this](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Join group"), tr("Could not join the group: %1").arg(err));
+            return;
+        }
+        openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
+    });
+}
+
+// A new or joined Matrix room becomes a chat as soon as the backend lists it.
+void MainWindow::openMatrixGroup(const QString &roomId)
+{
+    if (roomId.isEmpty()) return;
+    refreshGroups([this, roomId] {
+        const QString key = QStringLiteral("g:") + roomId;
+        if (!m_convs.contains(key)) return;
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    }, Backends::Kind::Matrix);
 }
 
 void MainWindow::openGroupSettings(const QString &key)
@@ -4825,7 +4921,6 @@ void MainWindow::showConversation(bool keepScroll)
         m_view->clearView();
         updateTypingIndicator();
         updateSafetyBar();
-        updateGroupActions();
         updateMessageSearch();
         return;
     }
@@ -4835,7 +4930,6 @@ void MainWindow::showConversation(bool keepScroll)
     m_view->setDeliveryStatusVisible(m_notify.showDeliveryStatus);
     updateTypingIndicator();
     updateSafetyBar();
-    updateGroupActions();
     m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(m_current));
     updateMessageSearch();
     updateAudioPlaybackView();

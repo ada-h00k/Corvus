@@ -148,6 +148,8 @@ set(APP_SOURCES
     src/ProfilePage.cpp
     src/ProfileDialog.h
     src/ProfileDialog.cpp
+    src/MatrixGroupDialog.h
+    src/MatrixGroupDialog.cpp
     src/SettingsDialog.h
     src/SettingsDialog.cpp
     src/Attachments.h

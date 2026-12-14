@@ -253,12 +253,15 @@ private:
     void setArchived(const QString &key, bool archived);
     void editExpiration(const QString &key);
     // --- Groups
-    void newGroup();                              // File > New group …
-    void joinGroupByLink();                       // File > Join group via link …
+    void newGroup();                              // Chat > New group > Signal …
+    void joinGroupByLink();                       // Chat > Join group > Signal via link …
+    void newMatrixConversation();                 // Chat > New conversation > Matrix …
+    void newMatrixGroup();                        // Chat > New group > Matrix …
+    void joinMatrixGroup();                       // Chat > Join group > Matrix …
+    void openMatrixGroup(const QString &roomId);  // opens a room the backend just created or joined
     void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
     QString memberName(const QString &id) const;
-    void updateGroupActions();
     // Avatars next to the messages of other members in a group chat, and the menu behind them.
     QPixmap memberAvatar(const QString &authorKey, const QString &name);
     void requestMemberAvatar(const QString &key);
@@ -516,7 +519,6 @@ private:
     QHash<QString, SafetyChange> m_safetyChanged;  // conversation key -> unacknowledged change
     QHash<QString, qint64> m_identityCheckedMs;    // conversation key -> last check (throttle)
     QWidget *m_safetyBar = nullptr;
-    QAction *m_groupSettingsAction = nullptr;
     VoiceRecorder *m_recorder = nullptr;
     QWidget *m_recordBar = nullptr;
     QLabel *m_recordDot = nullptr;

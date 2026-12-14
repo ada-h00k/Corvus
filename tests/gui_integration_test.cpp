@@ -312,21 +312,26 @@ static bool chooseChatAction(MainWindow &window, QListWidget *list, const QStrin
 
 static bool startConversation(MainWindow &window, const QString &recipient)
 {
-    QMenu *fileMenu = nullptr;
+    QMenu *chatMenu = nullptr;
     for (QAction *menuAction : window.menuBar()->actions()) {
-        if (menuAction->text().contains(QStringLiteral("File"))) {
-            fileMenu = menuAction->menu();
+        if (menuAction->text().contains(QStringLiteral("Chat"))) {
+            chatMenu = menuAction->menu();
             break;
         }
     }
-    if (!fileMenu) return false;
+    if (!chatMenu) return false;
 
+    // New conversation is a submenu with one entry per backend; this helper drives Signal.
     QAction *newConversationAction = nullptr;
-    for (QAction *action : fileMenu->actions()) {
-        if (action->text().contains(QStringLiteral("New conversation"))) {
-            newConversationAction = action;
-            break;
+    for (QAction *action : chatMenu->actions()) {
+        if (!action->text().contains(QStringLiteral("New conversation")) || !action->menu()) continue;
+        for (QAction *entry : action->menu()->actions()) {
+            if (entry->text().contains(QStringLiteral("Signal"))) {
+                newConversationAction = entry;
+                break;
+            }
         }
+        break;
     }
     if (!newConversationAction) return false;
 

@@ -34,7 +34,7 @@ Corvus is a graphical client; the connection to Signal is handled by `corvus-cli
 speak Matrix. It is a separate program: install it if you want it, switch it on
 under **Settings → Advanced**, and sign in from the **Accounts** menu.
 **Settings → Advanced** has one block per messenger — Signal and Matrix — with the
-program path and a switch. The **Accounts** menu sits next to **File** and lists
+program path and a switch. The **Accounts** menu sits next to **Chat** and lists
 the backends you switched on and installed, each with its account, its
 **Profile …** window (display name and avatar, plus the username on Signal), an
 entry to add another account, one to remove the account and the switch that
@@ -43,7 +43,10 @@ program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
 avatars and read receipts; reactions, edits and polls are not there yet. The
 history of an encrypted account needs the recovery key of the key backup
-(Element → Settings → Encryption); without it only new messages show up. Both
+(Element → Settings → Encryption); without it only new messages show up. The
+**Chat** menu has one entry per backend for a new conversation, a new group and
+joining a group: Signal asks for a phone number or a group link, Matrix asks for
+a user id, a name with topic and invitations, or a room id, alias or link. Both
 backends can run at the same time: every chat sends through the backend that
 owns it, and Note to Self belongs to Signal.
 
