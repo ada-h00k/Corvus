@@ -1927,6 +1927,15 @@ bool MainWindow::ensureExecutable()
     // The backend that was used last time. Matrix is optional: when its program
     // is gone, Corvus starts with Signal instead of refusing to start.
     m_backend = Backends::active();
+    // A backend that the user switched off must not start, even when it was the
+    // one used last time.
+    if (!Backends::enabled(m_backend)) {
+        const auto other = m_backend == Backends::Kind::Signal ? Backends::Kind::Matrix : Backends::Kind::Signal;
+        if (Backends::enabled(other) && !Backends::resolve(other).isEmpty()) {
+            m_backend = other;
+            Backends::setActive(other);
+        }
+    }
     QString exe = Backends::resolve(m_backend);
     if (exe.isEmpty() && m_backend == Backends::Kind::Matrix) {
         m_backend = Backends::Kind::Signal;
