@@ -891,6 +891,28 @@ mod tests {
         assert_eq!(parsed["msg"]["text"], json!("from my phone"));
     }
 
+    /// A Matrix user id is the destination of our own message, so the sender can
+    /// be a user id too and not only a phone number.
+    #[test]
+    fn reads_a_sent_message_of_a_matrix_backend() {
+        let parsed = parse_value(json!({
+            "timestamp": 1_700_000_000_000i64,
+            "sourceUuid": "@me:example.org",
+            "source": "@me:example.org",
+            "syncMessage": {"sentMessage": {
+                "timestamp": 1_700_000_000_000i64,
+                "destinationNumber": "@alice:example.org",
+                "message": "hi from matrix",
+                "expiresInSeconds": 0
+            }}
+        }));
+        assert_eq!(kind(&parsed), KIND_MESSAGE);
+        assert_eq!(parsed["outgoing"], json!(true));
+        assert_eq!(parsed["destination"], json!("@alice:example.org"));
+        assert_eq!(parsed["msg"]["outgoing"], json!(true));
+        assert_eq!(parsed["msg"]["text"], json!("hi from matrix"));
+    }
+
     #[test]
     fn reads_an_expiration_update() {
         let parsed = parse_value(json!({"dataMessage": {"isExpirationUpdate": true, "expiresInSeconds": 60}}));
