@@ -8312,7 +8312,8 @@ void MainWindow::removeBackendAccount(int kindValue)
 
     const auto answer = QMessageBox::warning(
         this, tr("Remove %1 account").arg(Backends::name(kind)),
-        tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted. "
+        tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted, "
+           "and the chats of this backend are removed from this computer. "
            "The messages stay in the %2 account.")
             .arg(SignalCli::maskNumbers(account), Backends::name(kind)),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
@@ -8338,6 +8339,9 @@ void MainWindow::removeBackendAccount(int kindValue)
                     return;
                 }
                 QSettings().remove(Backends::accountKey(kind));
+                // The chats of this backend leave the history too: an account that
+                // is gone must not leave readable messages behind.
+                forgetMatrixHistory();
                 refreshAccountsMenu();
                 if (kind == m_backend) {
                     // Nothing left to connect to: let the normal start ask for an
@@ -8355,6 +8359,49 @@ void MainWindow::removeBackendAccount(int kindValue)
                              tr("%1 could not be started.").arg(program));
     });
     p->start();
+}
+
+// A Matrix chat is keyed by the peer's user id or by `g:` and a room id. A Signal
+// chat is keyed by a phone number or a uuid, so the two never look alike.
+static bool isMatrixConversationKey(const QString &key)
+{
+    if (key.startsWith(QLatin1String("g:!"))) return true;
+    return key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'));
+}
+
+void MainWindow::forgetMatrixHistory()
+{
+    QStringList mine;
+    for (const QString &key : m_convs.keys())
+        if (isMatrixConversationKey(key)) mine << key;
+    if (mine.isEmpty()) return;
+
+    if (mine.contains(m_editKey)) cancelEdit();
+    for (const QString &key : mine) {
+        // The backend's copies of the attachments go with the chat, like in
+        // removeConversation().
+        for (const Message &m : m_convs.value(key).msgs) deleteAttachmentFiles(m.attachments);
+        m_convs.remove(key);
+        m_drafts.remove(key);
+        m_groupInfos.remove(key);
+        m_groupMembers.remove(key);
+        m_contacts.remove(key);
+    }
+
+    if (mine.contains(m_current)) {
+        m_current.clear();
+        m_input->clear();
+        m_replyQuote = Quote();
+        m_pendingFiles.clear();
+        m_pendingGifAnalyticsUrl.clear();
+        updateReplyBar();
+        updateAttachBar();
+    }
+    m_store.rewriteAsync(allRecords(), this, [this](int rc) {
+        if (rc != SC_OK) handleHistoryWriteError(rc);
+    });
+    refreshList();
+    showConversation();
 }
 
 // Runs `corvus-matrix login` and reports what it said. The password travels in the

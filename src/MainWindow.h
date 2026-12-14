@@ -140,6 +140,9 @@ private:
     bool ensureExecutable();
     void chooseBackend(Backends::Kind kind);
     void refreshAccountsMenu();
+    // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
+    // id) together with its stored messages and attachments.
+    void forgetMatrixHistory();
     void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password,
                          const QString &recoveryKey);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
