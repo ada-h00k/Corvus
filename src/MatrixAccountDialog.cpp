@@ -25,10 +25,11 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     m_homeserver->setPlaceholderText(QStringLiteral("https://matrix.example.org"));
     form->addRow(tr("Homeserver:"), m_homeserver);
 
+    // Only the name, like in Element: the server part comes from the homeserver.
     m_user = new QLineEdit;
     m_user->setObjectName(QStringLiteral("matrixUser"));
-    m_user->setPlaceholderText(QStringLiteral("@you:example.org"));
-    form->addRow(tr("User id:"), m_user);
+    m_user->setPlaceholderText(tr("your name, e.g. ada1312"));
+    form->addRow(tr("User name:"), m_user);
 
     m_password = new QLineEdit;
     m_password->setObjectName(QStringLiteral("matrixPassword"));
@@ -74,7 +75,7 @@ void MatrixAccountDialog::refreshOk()
             ok->setEnabled(ready);
     }
     if (!ready) {
-        m_hint->setText(tr("Enter the user id and the password."));
+        m_hint->setText(tr("Enter the user name and the password."));
         return;
     }
     m_hint->setText(tr("Signs in as %1 on %2.").arg(user, homeserver()));
