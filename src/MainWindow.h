@@ -265,7 +265,8 @@ private:
     // Device verification: Corvus starts the flow and follows it with a dialog.
     void verifyMatrixDevice();
     void onBackendVerification(const QJsonObject &update);
-    void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
+    void openGroupSettings(const QString &key);   // Signal: members, permissions, invite link, leave
+    void openMatrixGroupSettings(const QString &key); // Matrix: name, topic, members, leave
     // Title of a group chat: the name from the backend, else the one it already has.
     QString groupTitleFor(const QString &key, const QString &fromMessage);
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from

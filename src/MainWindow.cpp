@@ -22,6 +22,7 @@
 #include "LockDialog.h"
 #include "InviteMembersDialog.h"
 #include "MatrixGroupDialog.h"
+#include "MatrixGroupSettingsDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -1151,10 +1152,10 @@ MainWindow::MainWindow()
         const Conversation conversation = m_convs.value(key);
         const bool selfChat = isNoteToSelf(key);
         menu.addAction(tr("Media gallery …"), this, [this, key] { openMediaGallery(key); });
-        // Group settings exist for Signal groups only: Matrix homeservers keep the
-        // room settings in their own client. A Matrix group is invited to from here
-        // instead.
-        if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Signal)
+        // Each backend has its own settings dialog: the Signal one has members,
+        // permissions and the invite link, the Matrix one name, topic, members and
+        // leaving the room.
+        if (conversation.isGroup)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Matrix)
             menu.addAction(tr("Invite …"), this, [this, key] { inviteToGroup(key); });
@@ -1170,7 +1171,10 @@ MainWindow::MainWindow()
             });
             if (!conversation.localNickname.isEmpty())
                 menu.addAction(tr("Remove nickname"), this, [this, key] { setNickname(key, QString()); });
-            if (key != m_account && resolveKey(key) != m_account)
+            // A safety number is a Signal thing. A Matrix device is verified with
+            // its own dialog, so the entry is not offered for a Matrix chat.
+            if (key != m_account && resolveKey(key) != m_account
+                && Backends::kindOfConversation(key) == Backends::Kind::Signal)
                 menu.addAction(tr("View safety number …"), this, [this, key] { showSafetyNumber(key); });
             menu.addSeparator();
         }
@@ -3032,9 +3036,11 @@ void MainWindow::openGroupSettings(const QString &key)
 {
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || !it->isGroup) return;
-    if (!m_cli.isRunning() || Backends::kindOfConversation(key) != Backends::Kind::Signal) {
+    if (Backends::kindOfConversation(key) == Backends::Kind::Matrix) {
+        openMatrixGroupSettings(key);
         return;
     }
+    if (!m_cli.isRunning()) return;
     auto *dialog = new GroupDialog(m_cli, m_account, key.mid(2), groupContacts(),
                                    [this](const QString &id) { return memberName(id); }, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -3042,6 +3048,35 @@ void MainWindow::openGroupSettings(const QString &key)
     connect(dialog, &GroupDialog::groupLeft, this, [this, key] {
         const QString title = m_convs.contains(key) ? m_convs.value(key).title : tr("the group");
         refreshGroups();
+    });
+    dialog->show();
+}
+
+// Right click on a Matrix group → Group settings …: name, topic, members and
+// leaving the room. The homeserver decides what we may change; the dialog asks
+// the backend for that before it enables a field.
+void MainWindow::openMatrixGroupSettings(const QString &key)
+{
+    if (!key.startsWith(QLatin1String("g:!"))) return;
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    QList<MatrixGroupSettingsDialog::Contact> contacts;
+    const QStringList members = m_groupMembers.value(key);
+    for (const GroupDialog::Contact &contact : groupContacts()) {
+        if (Backends::kindOfConversation(contact.id) != Backends::Kind::Matrix) continue;
+        if (contact.id == m_matrixAccount || members.contains(contact.id)) continue;
+        contacts.append({contact.id, contact.name});
+    }
+    auto *dialog = new MatrixGroupSettingsDialog(m_matrixCli, key.mid(2), contacts, this);
+    connect(dialog, &MatrixGroupSettingsDialog::roomChanged, this,
+            [this] { refreshGroups({}, Backends::Kind::Matrix); });
+    connect(dialog, &MatrixGroupSettingsDialog::roomLeft, this, [this] {
+        // The room is gone from the group list; the chat keeps its history, like a
+        // Signal group that was left.
+        refreshGroups({}, Backends::Kind::Matrix);
     });
     dialog->show();
 }
