@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
@@ -35,35 +36,71 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     form->addRow(tr("Password:"), m_password);
     lay->addLayout(form);
 
+    // Says which account and which server the sign-in will use, so a typo shows
+    // up here and not as an error from the server.
+    m_hint = new QLabel;
+    m_hint->setObjectName(QStringLiteral("matrixHint"));
+    m_hint->setWordWrap(true);
+    lay->addWidget(m_hint);
+
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Sign in"));
     lay->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, this, &MatrixAccountDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
-    // A sign-in without a user id and a password cannot work, so the button
-    // stays off until both are there.
+    connect(m_homeserver, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
     connect(m_user, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
     connect(m_password, &QLineEdit::textChanged, this, &MatrixAccountDialog::refreshOk);
     refreshOk();
 }
 
+// A sign-in without a user id and a password cannot work, so the button stays off
+// until both are there. Enter in a field goes through accept(), which checks again.
+void MatrixAccountDialog::accept()
+{
+    refreshOk();
+    if (userId().isEmpty() || password().isEmpty())
+        return;
+    QDialog::accept();
+}
+
 void MatrixAccountDialog::refreshOk()
 {
-    auto *ok = findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
-    if (ok)
-        ok->setEnabled(!userId().isEmpty() && !password().isEmpty());
+    const QString user = userId();
+    const bool ready = !user.isEmpty() && !password().isEmpty();
+    if (auto *buttons = findChild<QDialogButtonBox *>()) {
+        if (auto *ok = buttons->button(QDialogButtonBox::Ok))
+            ok->setEnabled(ready);
+    }
+    if (!ready) {
+        m_hint->setText(tr("Enter the user id and the password."));
+        return;
+    }
+    m_hint->setText(tr("Signs in as %1 on %2.").arg(user, homeserver()));
 }
 
 QString MatrixAccountDialog::homeserver() const
 {
-    const QString text = m_homeserver->text().trimmed();
-    return text.isEmpty() ? QStringLiteral("https://matrix.org") : text;
+    QString text = m_homeserver->text().trimmed();
+    if (text.isEmpty()) text = QStringLiteral("https://matrix.org");
+    if (!text.startsWith(QLatin1String("http://")) && !text.startsWith(QLatin1String("https://")))
+        text.prepend(QStringLiteral("https://"));
+    while (text.endsWith(QLatin1Char('/'))) text.chop(1);
+    return text;
 }
 
 QString MatrixAccountDialog::userId() const
 {
-    return m_user->text().trimmed();
+    QString text = m_user->text().trimmed();
+    if (text.isEmpty()) return QString();
+    if (!text.startsWith(QLatin1Char('@'))) text.prepend(QLatin1Char('@'));
+    if (!text.contains(QLatin1Char(':'))) {
+        // A bare name uses the homeserver it signs in to: `alice` -> `@alice:matrix.org`.
+        const QString host = QUrl(homeserver()).host();
+        if (!host.isEmpty()) text += QLatin1Char(':') + host;
+    }
+    return text;
 }
 
 QString MatrixAccountDialog::password() const

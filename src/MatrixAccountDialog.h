@@ -4,6 +4,7 @@
 #include <QString>
 
 class QLineEdit;
+class QLabel;
 
 // Signs a Matrix account in.
 //
@@ -16,9 +17,13 @@ class MatrixAccountDialog : public QDialog
 public:
     explicit MatrixAccountDialog(QWidget *parent = nullptr);
 
+    // `matrix.org` becomes `https://matrix.org`, and a trailing slash is dropped.
     QString homeserver() const;
+    // `alice` becomes `@alice:matrix.org`, taken from the homeserver.
     QString userId() const;
     QString password() const;
+
+    void accept() override;
 
 private:
     void refreshOk();
@@ -26,4 +31,5 @@ private:
     QLineEdit *m_homeserver;
     QLineEdit *m_user;
     QLineEdit *m_password;
+    QLabel *m_hint;
 };
