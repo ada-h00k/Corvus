@@ -23,7 +23,16 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
     auto *lay = new QVBoxLayout(m_content);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    // --- Signal username
+    // --- the account this window belongs to
+    auto *accountRow = new QHBoxLayout;
+    accountRow->addWidget(new QLabel(tr("Account:")));
+    m_accountLabel = new QLabel;
+    m_accountLabel->setObjectName(QStringLiteral("profileAccountLabel"));
+    m_accountLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    accountRow->addWidget(m_accountLabel, 1);
+    lay->addLayout(accountRow);
+
+    // --- Signal username (hidden for a Matrix account)
     auto *userBox = new QGroupBox(tr("Signal username"));
     auto *ul = new QVBoxLayout(userBox);
     auto *currentRow = new QHBoxLayout;
@@ -44,11 +53,13 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
     userRow->addWidget(m_applyUsername);
     ul->addLayout(userRow);
     lay->addWidget(userBox);
+    m_usernameBox = userBox;
 
     // --- display name
     auto *nameBox = new QGroupBox(tr("Display name"));
     auto *nl = new QVBoxLayout(nameBox);
-    nl->addWidget(new QLabel(tr("Name shown to your Signal contacts:")));
+    m_nameHint = new QLabel(tr("Name shown to your Signal contacts:"));
+    nl->addWidget(m_nameHint);
     auto *nameRow = new QHBoxLayout;
     m_displayName = new QLineEdit;
     m_displayName->setObjectName(QStringLiteral("displayNameEdit"));
@@ -115,6 +126,21 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
         emit avatarRemoveRequested();
     });
 
+}
+
+void ProfilePage::setUsernameSectionVisible(bool visible)
+{
+    if (m_usernameBox) m_usernameBox->setVisible(visible);
+}
+
+void ProfilePage::setAccountLabel(const QString &text)
+{
+    if (m_accountLabel) m_accountLabel->setText(text);
+}
+
+void ProfilePage::setDisplayNameHint(const QString &text)
+{
+    if (m_nameHint) m_nameHint->setText(text);
 }
 
 void ProfilePage::setConnected(bool connected)

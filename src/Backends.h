@@ -45,6 +45,11 @@ void setActive(Kind kind);
 // Where the last account of this backend is remembered.
 QString accountKey(Kind kind);
 
+// Accounts the user removed from Corvus. The backend program still knows some of
+// them (a Signal device stays linked until the phone unlinks it), so they must not
+// come back on their own.
+QString removedAccountsKey(Kind kind);
+
 // Which backend a chat belongs to, judged by its key: a Matrix chat is keyed by
 // the peer's user id (`@alice:example.org`) or by `g:` and a room id
 // (`g:!room:example.org`). A Signal chat is keyed by a phone number or a uuid.

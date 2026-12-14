@@ -774,9 +774,10 @@ int main(int argc, char **argv)
         SettingsDialog dlg(ap, NotificationSettings(), nullptr, nullptr, true);
         dlg.show();
         auto *cats = dlg.findChild<QListWidget *>("settingsCategories");
-        CHECK(cats && cats->count() == 6);
+        // The profile of an account is not a settings page any more: Accounts → Profile ….
+        CHECK(cats && cats->count() == 5);
         if (cats) {
-            const QStringList want = {"General", "Appearance", "Notifications", "Profile", "Privacy", "Advanced"};
+            const QStringList want = {"General", "Appearance", "Notifications", "Privacy", "Advanced"};
             for (int i = 0; i < want.size() && i < cats->count(); ++i) CHECK(cats->item(i)->text() == want[i]);
         }
         QPushButton *apply = nullptr;

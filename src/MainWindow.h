@@ -161,7 +161,10 @@ private:
     void setBackendEnabled(Backends::Kind which, bool on);
     // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
     // id) together with its stored messages and attachments.
-    void forgetMatrixHistory();
+    // Removing an account: stop the program, forget the account, delete its chats.
+    void finishAccountRemoval(Backends::Kind kind, const QString &account);
+    // The chats and attachments of one backend leave the local history.
+    void forgetBackendHistory(Backends::Kind kind);
     void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password,
                          const QString &recoveryKey);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
@@ -454,9 +457,14 @@ private:
     bool attachFromMimeData(const QMimeData *md);
     void sendProfileUpdate(const QJsonObject &params, const QString &successMessage,
                            const std::function<void()> &onSuccess = {});
-    void loadSignalUsername(); // username, display name and avatar of this account
+    // Accounts → Profile …: the profile window of one backend account.
+    void openProfile(Backends::Kind kind);
+    void loadSignalUsername(); // username, display name and avatar of the Signal account
     void loadOwnAvatar();
     void applySignalUsername(const QString &username);
+    void loadMatrixProfile(); // display name and avatar of the Matrix account
+    void sendMatrixProfileUpdate(const QJsonObject &params, const QString &successMessage,
+                                 const std::function<void()> &onSuccess = {});
     void reportProfileStatus(const QString &message, bool error);
 
     QPointer<SettingsDialog> m_settings;

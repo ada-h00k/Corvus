@@ -27,6 +27,7 @@
 #include "PassphraseDialog.h"
 #include "PollDialog.h"
 #include "SafetyNumberDialog.h"
+#include "ProfileDialog.h"
 #include "ProfilePage.h"
 #include "SettingsDialog.h"
 #include "Records.h"
@@ -2073,7 +2074,14 @@ void MainWindow::connectBackend(Backends::Kind kind)
                 showCliProblem(tr("The accounts could not be listed."), r);
                 return;
             }
-            if (accounts.isEmpty()) {
+            // A removed account is still known to the backend program. It must not be
+            // picked up again, or the removal would undo itself on the next start.
+            QStringList available = accounts;
+            const QStringList removed = QSettings().value(Backends::removedAccountsKey(kind)).toStringList();
+            if (!removed.isEmpty())
+                available.removeIf([&removed](const QString &a) { return removed.contains(a); });
+
+            if (available.isEmpty()) {
                 if (kind == m_backend) setConnected(false);
                 refreshAccountsMenu();
                 if (kind != m_backend) return; // not the backend in front of the user
@@ -2087,18 +2095,18 @@ void MainWindow::connectBackend(Backends::Kind kind)
 
             QSettings s;
             QString account = s.value(Backends::accountKey(kind)).toString();
-            if (!accounts.contains(account)) {
-                if (accounts.size() == 1) {
-                    account = accounts.first();
+            if (!available.contains(account)) {
+                if (available.size() == 1) {
+                    account = available.first();
                 } else if (kind == m_backend) {
                     bool ok = false;
-                    account = QInputDialog::getItem(this, tr("Choose account"), tr("Account:"), accounts, 0, false, &ok);
+                    account = QInputDialog::getItem(this, tr("Choose account"), tr("Account:"), available, 0, false, &ok);
                     if (!ok) {
                         setConnected(false);
                         return;
                     }
                 } else {
-                    account = accounts.first();
+                    account = available.first();
                 }
             }
             if (gen != connectGenOf(kind)) return; // reconnect requested while a dialog was open
@@ -8342,26 +8350,32 @@ void MainWindow::refreshAccountsMenu()
             QAction *hidden = sub->addAction(tr("Its chats stay hidden until it is on"));
             hidden->setEnabled(false);
         } else {
+            // The profile of the account: display name and avatar (Signal also has a
+            // username). It is not part of the settings window any more.
+            QAction *profile = sub->addAction(tr("Profile …"));
+            profile->setObjectName(QStringLiteral("profile-") + Backends::id(kind));
+            profile->setEnabled(!account.isEmpty());
+            connect(profile, &QAction::triggered, this, [this, kind] { openProfile(kind); });
+
             // Adding an account works the same way for both backends: Signal links a
             // device with the phone, Matrix signs in with homeserver, user and password.
             sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
-            // Removing an account needs a backend that can forget it. Matrix can
-            // (`logout` deletes the session and the local data); a Signal device is
-            // unlinked on the phone, so corvus-cli keeps listing it.
-            if (kind == Backends::Kind::Matrix) {
-                QAction *remove = sub->addAction(tr("Remove account …"));
-                remove->setObjectName(QStringLiteral("removeAccount-") + Backends::id(kind));
-                remove->setEnabled(!account.isEmpty());
-                connect(remove, &QAction::triggered, this,
-                        [this, kind] { removeBackendAccount(static_cast<int>(kind)); });
-            }
+            // Removing an account works for both backends: the session, the local data
+            // and the chats of that backend go. A Signal device stays linked on the
+            // phone, so its number is remembered as removed.
+            QAction *remove = sub->addAction(tr("Remove account …"));
+            remove->setObjectName(QStringLiteral("removeAccount-") + Backends::id(kind));
+            remove->setEnabled(!account.isEmpty());
+            connect(remove, &QAction::triggered, this,
+                    [this, kind] { removeBackendAccount(static_cast<int>(kind)); });
         }
         sub->addSeparator();
         sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
     }
 
     m_accountsMenu->addSeparator();
-    m_accountsMenu->addAction(tr("Backend settings …"), this, [this] { openSettings(5); });
+    m_accountsMenu->addAction(tr("Backend settings …"), this,
+                              [this] { openSettings(int(SettingsDialog::Advanced)); });
 }
 
 void MainWindow::turnOffBackend(Backends::Kind which)
@@ -8459,6 +8473,8 @@ void MainWindow::activateBackend(int kindValue)
 void MainWindow::addBackendAccount(int kindValue)
 {
     const auto kind = static_cast<Backends::Kind>(kindValue);
+    // Adding an account makes a number that was removed before available again.
+    QSettings().remove(Backends::removedAccountsKey(kind));
     if (kind == Backends::Kind::Signal) {
         if (m_backend == Backends::Kind::Signal) {
             linkDevice();
@@ -8483,21 +8499,33 @@ void MainWindow::addBackendAccount(int kindValue)
 void MainWindow::removeBackendAccount(int kindValue)
 {
     const auto kind = static_cast<Backends::Kind>(kindValue);
-    const QString account = kind == m_backend && !m_account.isEmpty()
-                                ? m_account
-                                : QSettings().value(Backends::accountKey(kind)).toString();
+    const QString account = accountOf(kind).isEmpty()
+                                ? QSettings().value(Backends::accountKey(kind)).toString()
+                                : accountOf(kind);
     if (account.isEmpty()) return;
     const QString program = Backends::resolve(kind);
     if (program.isEmpty()) return;
 
-    const auto answer = QMessageBox::warning(
-        this, tr("Remove %1 account").arg(Backends::name(kind)),
-        tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted, "
-           "and the chats of this backend are removed from this computer. "
-           "The messages stay in the %2 account.")
-            .arg(SignalCli::maskNumbers(account), Backends::name(kind)),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    const bool matrix = kind == Backends::Kind::Matrix;
+    const QString question =
+        matrix ? tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted, "
+                    "and the chats of this backend are removed from this computer. "
+                    "The messages stay in the %2 account.")
+                     .arg(SignalCli::maskNumbers(account), Backends::name(kind))
+               : tr("Remove %1 from Corvus?\n\nThe chats of this backend are removed from this computer. "
+                    "The Signal account itself stays: unlink the device on your phone if you want it gone "
+                    "there too. You can add the account again later.")
+                     .arg(SignalCli::maskNumbers(account));
+    const auto answer = QMessageBox::warning(this, tr("Remove %1 account").arg(Backends::name(kind)), question,
+                                            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer != QMessageBox::Yes) return;
+
+    // Only Matrix can forget a session. A Signal device is unlinked on the phone, so
+    // there is nothing to tell corvus-cli; its account is only removed from Corvus.
+    if (!matrix) {
+        finishAccountRemoval(kind, account);
+        return;
+    }
 
     auto *p = new QProcess(this);
     p->setProgram(program);
@@ -8505,7 +8533,7 @@ void MainWindow::removeBackendAccount(int kindValue)
     p->setProcessEnvironment(SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret));
 
     connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this, p, kind, program](int code, QProcess::ExitStatus status) {
+            [this, p, kind, program, account](int code, QProcess::ExitStatus status) {
                 const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
                 const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
                 p->deleteLater();
@@ -8518,19 +8546,7 @@ void MainWindow::removeBackendAccount(int kindValue)
                                                        : err);
                     return;
                 }
-                QSettings().remove(Backends::accountKey(kind));
-                // The chats of this backend leave the history too: an account that
-                // is gone must not leave readable messages behind.
-                forgetMatrixHistory();
-                refreshAccountsMenu();
-                cliFor(kind).stop();
-                if (kind == Backends::Kind::Matrix) {
-                    m_matrixAccount.clear();
-                } else {
-                    m_account.clear();
-                    QSettings().remove(QStringLiteral("account"));
-                }
-                if (kind == m_backend) connectBackend(kind); // asks for an account again
+                finishAccountRemoval(kind, account);
             });
     connect(p, &QProcess::errorOccurred, this, [this, p, kind, program](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
@@ -8541,11 +8557,37 @@ void MainWindow::removeBackendAccount(int kindValue)
     p->start();
 }
 
-void MainWindow::forgetMatrixHistory()
+// The part both backends do: stop the program, forget the account, delete its chats.
+void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &account)
+{
+    cliFor(kind).stop();
+    QSettings s;
+    s.remove(Backends::accountKey(kind));
+    if (kind == Backends::Kind::Signal) {
+        // corvus-cli still lists a linked device, so the number is remembered as
+        // removed; "Add account" clears this again.
+        QStringList gone = s.value(Backends::removedAccountsKey(kind)).toStringList();
+        if (!gone.contains(account)) gone << account;
+        s.setValue(Backends::removedAccountsKey(kind), gone);
+        m_account.clear();
+        s.remove(QStringLiteral("account"));
+    } else {
+        m_matrixAccount.clear();
+    }
+    // The chats of this backend leave the history too: an account that is gone must
+    // not leave readable messages behind.
+    forgetBackendHistory(kind);
+    if (kind == m_backend) m_view->setSelfKey(QString());
+    refreshAccountsMenu();
+    refreshList();
+    if (kind == m_backend) connectBackend(kind); // asks for an account again
+}
+
+void MainWindow::forgetBackendHistory(Backends::Kind kind)
 {
     QStringList mine;
     for (const QString &key : m_convs.keys())
-        if (Backends::kindOfConversation(key) == Backends::Kind::Matrix) mine << key;
+        if (Backends::kindOfConversation(key) == kind) mine << key;
     if (mine.isEmpty()) return;
 
     if (mine.contains(m_editKey)) cancelEdit();
@@ -9315,6 +9357,7 @@ void MainWindow::applyNotifications(const NotificationSettings &notify)
 
 // One window for everything (Settings → Configure Corvus …). General, Appearance and Notifications
 // are applied through OK / Apply; the buttons of the other pages act at once and are wired here.
+// The profile of an account is not here: it lives under Accounts → Profile … (openProfile).
 void MainWindow::openSettings(int page)
 {
     if (m_settings) { // already open: just bring it to the front
@@ -9325,38 +9368,10 @@ void MainWindow::openSettings(int page)
     }
     SettingsDialog dlg(m_appearance, m_notify, m_sound, m_notifier, QSystemTrayIcon::isSystemTrayAvailable(), this);
     m_settings = &dlg;
-    m_profilePage = dlg.profilePage();
 
     connect(&dlg, &SettingsDialog::applied, this, [this](const Appearance &ap, const NotificationSettings &ns) {
         applyAppearance(ap);
         applyNotifications(ns);
-    });
-
-    // Profile (talks to Signal)
-    connect(m_profilePage, &ProfilePage::usernameChosen, this, &MainWindow::applySignalUsername);
-    connect(m_profilePage, &ProfilePage::displayNameChosen, this, [this](const QString &name) {
-        sendProfileUpdate({{QStringLiteral("givenName"), name},
-                           {QStringLiteral("familyName"), QString()},
-                           {QStringLiteral("removeAvatar"), false}},
-                          tr("Signal display name updated."), [this, name] {
-                              if (m_profilePage) m_profilePage->setCurrentDisplayName(name);
-                          });
-    });
-    connect(m_profilePage, &ProfilePage::avatarChosen, this, [this](const QString &path) {
-        // The copy stays in the temporary directory until Corvus quits.
-        const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
-                                                                  QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
-        sendProfileUpdate({{QStringLiteral("avatar"), staged}, {QStringLiteral("removeAvatar"), false}},
-                          tr("Signal avatar updated."), [this, staged] {
-                              if (!m_profilePage) return;
-                              const QImage img(staged);
-                              m_profilePage->setAvatar(img.isNull() ? QPixmap() : roundAvatar(img, 80));
-                          });
-    });
-    connect(m_profilePage, &ProfilePage::avatarRemoveRequested, this, [this] {
-        sendProfileUpdate({{QStringLiteral("removeAvatar"), true}}, tr("Signal avatar removed."), [this] {
-            if (m_profilePage) m_profilePage->setAvatar(QPixmap());
-        });
     });
 
     // Privacy, Advanced
@@ -9393,20 +9408,14 @@ void MainWindow::openSettings(int page)
 
     syncSettingsDialog();
     dlg.showPage(SettingsDialog::Page(page));
-    if (page == SettingsDialog::Profile && m_profilePage && !m_account.isEmpty() && m_cli.isRunning()) loadSignalUsername();
-    connect(&dlg, &SettingsDialog::pageChanged, this, [this](int p) {
-        if (p == SettingsDialog::Profile && !m_account.isEmpty() && m_cli.isRunning()) loadSignalUsername();
-    });
     dlg.exec();
     m_settings = nullptr;
-    m_profilePage = nullptr;
 }
 
 // Brings the pages that show state of the application (connection, paths, key) up to date.
 void MainWindow::syncSettingsDialog()
 {
     if (!m_settings) return;
-    m_settings->profilePage()->setConnected(!m_account.isEmpty() && m_cli.isRunning());
     m_settings->privacyPage()->setHistory(historyPath(), m_historyProtectionMode, m_store.isOpen());
     m_settings->privacyPage()->setAppLock(m_appLock);
     for (const Backends::Kind kind : Backends::all()) {
@@ -9427,7 +9436,7 @@ void MainWindow::reportProfileStatus(const QString &message, bool error)
 
 void MainWindow::loadSignalUsername()
 {
-    cli().call(QStringLiteral("listContacts"),
+    cliFor(Backends::Kind::Signal).call(QStringLiteral("listContacts"),
                {{QStringLiteral("recipients"), QJsonArray{m_account}}},
                [this](const QJsonValue &res, const QString &err) {
         if (!m_profilePage) return;
@@ -9470,7 +9479,7 @@ void MainWindow::loadSignalUsername()
 // The avatar of this account: first the profile picture, then (as the other avatars do) the address book.
 void MainWindow::loadOwnAvatar()
 {
-    if (!m_profilePage || m_account.isEmpty() || !m_cli.isRunning()) return;
+    if (!m_profilePage || m_account.isEmpty() || !cliFor(Backends::Kind::Signal).isRunning()) return;
     auto show = [this](const QByteArray &data) {
         if (!m_profilePage) return;
         const QImage img = data.isEmpty() ? QImage() : AttachmentUtil::imageFromData(data);
@@ -9479,14 +9488,14 @@ void MainWindow::loadOwnAvatar()
     auto dataOf = [](const QJsonValue &res) {
         return QByteArray::fromBase64(res.toObject().value(QStringLiteral("data")).toString().toLatin1());
     };
-    m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("profile"), m_account}},
+    cliFor(Backends::Kind::Signal).call(QStringLiteral("getAvatar"), {{QStringLiteral("profile"), m_account}},
                [this, show, dataOf](const QJsonValue &res, const QString &err) {
                    const QByteArray data = err.isEmpty() ? dataOf(res) : QByteArray();
                    if (!data.isEmpty()) {
                        show(data);
                        return;
                    }
-                   m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("contact"), m_account}},
+                   cliFor(Backends::Kind::Signal).call(QStringLiteral("getAvatar"), {{QStringLiteral("contact"), m_account}},
                               [show, dataOf](const QJsonValue &res2, const QString &err2) {
                                   show(err2.isEmpty() ? dataOf(res2) : QByteArray());
                               });
@@ -9495,11 +9504,11 @@ void MainWindow::loadOwnAvatar()
 
 void MainWindow::applySignalUsername(const QString &username)
 {
-    if (m_account.isEmpty() || !m_cli.isRunning()) {
+    if (m_account.isEmpty() || !cliFor(Backends::Kind::Signal).isRunning()) {
         reportProfileStatus(tr("Connect to corvus-cli before editing your profile."), true);
         return;
     }
-    m_cli.call(QStringLiteral("updateAccount"),
+    cliFor(Backends::Kind::Signal).call(QStringLiteral("updateAccount"),
                {{QStringLiteral("username"), username}, {QStringLiteral("deleteUsername"), false}},
                [this](const QJsonValue &result, const QString &updateError) {
         if (!updateError.isEmpty()) {
@@ -9514,14 +9523,137 @@ void MainWindow::applySignalUsername(const QString &username)
     });
 }
 
+// Accounts → Signal/Matrix → Profile …: the profile of one account in its own window.
+// The Signal half is the page the settings window used to have; the Matrix half shows
+// the same page without the Signal username, because a Matrix account has none.
+void MainWindow::openProfile(Backends::Kind kind)
+{
+    if (m_profilePage) { // one window at a time: bring it to the front
+        if (QWidget *w = m_profilePage->window()) {
+            w->raise();
+            w->activateWindow();
+        }
+        return;
+    }
+
+    const bool signal = kind == Backends::Kind::Signal;
+    const QString account = accountOf(kind);
+    auto *page = new ProfilePage;
+    page->setUsernameSectionVisible(signal);
+    page->setDisplayNameHint(signal ? tr("Name shown to your Signal contacts:")
+                                    : tr("Name shown to your Matrix contacts:"));
+    // The account id is not a phone number in Matrix, so it is shown as it is.
+    page->setAccountLabel(account.isEmpty() ? tr("no account")
+                          : signal             ? SignalCli::maskNumbers(account)
+                                               : account);
+    page->setConnected(!account.isEmpty() && cliFor(kind).isRunning());
+    m_profilePage = page;
+
+    ProfileDialog dlg(tr("%1 profile").arg(Backends::name(kind)), page, this);
+    if (signal) {
+        connect(page, &ProfilePage::usernameChosen, this, &MainWindow::applySignalUsername);
+        connect(page, &ProfilePage::displayNameChosen, this, [this](const QString &name) {
+            sendProfileUpdate({{QStringLiteral("givenName"), name},
+                               {QStringLiteral("familyName"), QString()},
+                               {QStringLiteral("removeAvatar"), false}},
+                              tr("Signal display name updated."), [this, name] {
+                                  if (m_profilePage) m_profilePage->setCurrentDisplayName(name);
+                              });
+        });
+        connect(page, &ProfilePage::avatarChosen, this, [this](const QString &path) {
+            const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
+                                                                  QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
+            sendProfileUpdate({{QStringLiteral("avatar"), staged}, {QStringLiteral("removeAvatar"), false}},
+                              tr("Signal avatar updated."), [this, staged] {
+                                  if (!m_profilePage) return;
+                                  const QImage img(staged);
+                                  m_profilePage->setAvatar(img.isNull() ? QPixmap() : roundAvatar(img, 80));
+                              });
+        });
+        connect(page, &ProfilePage::avatarRemoveRequested, this, [this] {
+            sendProfileUpdate({{QStringLiteral("removeAvatar"), true}}, tr("Signal avatar removed."), [this] {
+                if (m_profilePage) m_profilePage->setAvatar(QPixmap());
+            });
+        });
+        // Only a running backend can answer; the page says why when it cannot.
+        if (!account.isEmpty() && cliFor(Backends::Kind::Signal).isRunning()) loadSignalUsername();
+    } else {
+        connect(page, &ProfilePage::displayNameChosen, this, [this](const QString &name) {
+            sendMatrixProfileUpdate({{QStringLiteral("displayName"), name}},
+                                    tr("Matrix display name updated."), [this, name] {
+                                        if (m_profilePage) m_profilePage->setCurrentDisplayName(name);
+                                    });
+        });
+        connect(page, &ProfilePage::avatarChosen, this, [this](const QString &path) {
+            // The backend reads the file; the copy in the temporary directory survives
+            // until Corvus quits.
+            const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
+                                                                  QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
+            sendMatrixProfileUpdate({{QStringLiteral("avatar"), staged}}, tr("Matrix avatar updated."),
+                                    [this] { loadMatrixProfile(); });
+        });
+        connect(page, &ProfilePage::avatarRemoveRequested, this, [this] {
+            sendMatrixProfileUpdate({{QStringLiteral("removeAvatar"), true}}, tr("Matrix avatar removed."), [this] {
+                if (m_profilePage) m_profilePage->setAvatar(QPixmap());
+            });
+        });
+        loadMatrixProfile();
+    }
+
+    dlg.exec();
+    m_profilePage = nullptr;
+}
+
+// Display name and avatar of the Matrix account, as the backend keeps them.
+void MainWindow::loadMatrixProfile()
+{
+    const QString account = accountOf(Backends::Kind::Matrix);
+    if (!m_profilePage) return;
+    if (account.isEmpty() || !m_matrixCli.isRunning()) {
+        reportProfileStatus(tr("Connect to corvus-matrix before editing your profile."), true);
+        return;
+    }
+    m_matrixCli.call(QStringLiteral("getProfile"), {}, [this](const QJsonValue &res, const QString &err) {
+        if (!m_profilePage) return;
+        if (!err.isEmpty()) {
+            reportProfileStatus(tr("Could not read your Matrix profile: %1").arg(err), true);
+            return;
+        }
+        const QJsonObject profile = res.toObject();
+        m_profilePage->setCurrentDisplayName(profile.value(QStringLiteral("displayName")).toString());
+        const QByteArray data =
+            QByteArray::fromBase64(profile.value(QStringLiteral("avatar")).toString().toLatin1());
+        const QImage img = data.isEmpty() ? QImage() : AttachmentUtil::imageFromData(data);
+        m_profilePage->setAvatar(img.isNull() ? QPixmap() : roundAvatar(img, 80));
+    });
+}
+
+void MainWindow::sendMatrixProfileUpdate(const QJsonObject &params, const QString &successMessage,
+                                         const std::function<void()> &onSuccess)
+{
+    if (!m_profilePage) return;
+    if (!m_matrixCli.isRunning()) {
+        reportProfileStatus(tr("Connect to corvus-matrix before editing your profile."), true);
+        return;
+    }
+    m_matrixCli.call(QStringLiteral("updateProfile"), params,
+                     [this, successMessage, onSuccess](const QJsonValue &, const QString &err) {
+                         if (err.isEmpty() && onSuccess) onSuccess();
+                         reportProfileStatus(err.isEmpty() ? successMessage
+                                                           : tr("Could not update your Matrix profile: %1").arg(err),
+                                             !err.isEmpty());
+                     });
+}
+
 void MainWindow::sendProfileUpdate(const QJsonObject &params, const QString &successMessage,
                                    const std::function<void()> &onSuccess)
 {
-    if (m_account.isEmpty() || !m_cli.isRunning()) {
+    if (m_account.isEmpty() || !cliFor(Backends::Kind::Signal).isRunning()) {
         reportProfileStatus(tr("Connect to corvus-cli before editing your profile."), true);
         return;
     }
-    m_cli.call(QStringLiteral("updateProfile"), params, [this, successMessage, onSuccess](const QJsonValue &, const QString &err) {
+    cliFor(Backends::Kind::Signal).call(QStringLiteral("updateProfile"), params,
+                                       [this, successMessage, onSuccess](const QJsonValue &, const QString &err) {
         if (err.isEmpty() && onSuccess) onSuccess();
         reportProfileStatus(err.isEmpty() ? successMessage
                                           : tr("Could not update your Signal profile: %1").arg(err),

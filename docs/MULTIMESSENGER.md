@@ -398,7 +398,18 @@ project now starts with Matrix, so the phases are read like this:
   backend it belongs to (`@name:server` and `g:!room:server` are Matrix, a phone
   number or uuid is Signal, see `Backends::kindOfConversation`). Nothing is
   deleted, so the chats come back when the backend is switched on again. Only
-  **Remove account** deletes them.
+  **Remove account** deletes them; the entry exists for both backends. Matrix
+  runs `logout`, which deletes the session and its local data. A Signal device
+  stays linked on the phone, so removing it only deletes the account from
+  Corvus (account key, chats, attachments) and remembers the number in
+  `backend/signal/removedAccounts`, so `corvus-cli` does not bring it back on
+  the next start. **Add account** clears that list again.
+* **The profile belongs to the account, not to the settings.** Accounts →
+  Signal/Matrix → **Profile …** opens its own window (`ProfileDialog` with a
+  `ProfilePage`). Signal shows username, display name and avatar
+  (`updateAccount`, `updateProfile`); Matrix shows the account id, display name
+  and avatar (`getProfile`, `updateProfile` of `corvus-matrix`, which sets the
+  name with `set_display_name` and uploads the avatar with `upload_avatar`).
 * **The protocol handshake is written but not read yet.** `corvus-matrix`
   answers `describe`; Corvus 1.9 still decides features from the version line and
   reports no Signal-compatible version for Matrix, so every Signal-only control

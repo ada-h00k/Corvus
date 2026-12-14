@@ -20,7 +20,6 @@
 #include "AppLockSettings.h"
 #include "Backends.h"
 #include "NotificationPage.h"
-#include "ProfilePage.h"
 #include "SpellChecker.h"
 
 static QLabel *hint(const QString &text)
@@ -433,7 +432,6 @@ SettingsDialog::SettingsDialog(const Appearance &ap, const NotificationSettings 
     m_general = new GeneralPage(ap, ns, trayAvailable);
     m_appearance = new AppearancePage(ap);
     m_notify = new NotificationPage(ns, sound, notifier);
-    m_profile = new ProfilePage;
     m_privacy = new PrivacyPage(ns);
     m_advanced = new AdvancedPage;
 
@@ -448,7 +446,6 @@ SettingsDialog::SettingsDialog(const Appearance &ap, const NotificationSettings 
         {tr("General"), QStringLiteral("preferences-system"), m_general},
         {tr("Appearance"), QStringLiteral("preferences-desktop-theme"), m_appearance},
         {tr("Notifications"), QStringLiteral("preferences-desktop-notification"), m_notify},
-        {tr("Profile"), QStringLiteral("user-identity"), m_profile},
         {tr("Privacy"), QStringLiteral("security-high"), m_privacy},
         {tr("Advanced"), QStringLiteral("applications-development"), m_advanced},
     };

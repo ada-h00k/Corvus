@@ -35,8 +35,10 @@ speak Matrix. It is a separate program: install it if you want it, switch it on
 under **Settings → Advanced**, and sign in from the **Accounts** menu.
 **Settings → Advanced** has one block per messenger — Signal and Matrix — with the
 program path and a switch. The **Accounts** menu sits next to **File** and lists
-the backends you switched on and installed, each with its account, an entry to
-add another account and an entry to switch Corvus over to it. A backend whose
+the backends you switched on and installed, each with its account, its
+**Profile …** window (display name and avatar, plus the username on Signal), an
+entry to add another account, one to remove the account and the switch that
+turns the backend on or off. A backend whose
 program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
 avatars and read receipts; reactions, edits and polls are not there yet. The

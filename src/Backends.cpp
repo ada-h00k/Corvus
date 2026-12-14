@@ -135,6 +135,11 @@ QString accountKey(Kind kind)
     return QStringLiteral("backend/") + id(kind) + QStringLiteral("/account");
 }
 
+QString removedAccountsKey(Kind kind)
+{
+    return QStringLiteral("backend/") + id(kind) + QStringLiteral("/removedAccounts");
+}
+
 Kind kindOfConversation(const QString &key)
 {
     // A Matrix group: "g:" and a room id, which starts with "!". Signal group ids

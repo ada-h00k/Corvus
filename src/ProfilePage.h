@@ -7,10 +7,14 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 
-// Settings → Profile: username, display name and avatar of the Signal account.
-// Unlike the other pages every button here acts immediately (it talks to Signal, not to
-// a local file), so the page is independent of the dialog's OK / Apply buttons. The page does
-// not talk to signal-cli itself; it only emits signals that MainWindow turns into calls.
+// Accounts → Profile …: username, display name and avatar of one account.
+// Every button here acts immediately (it talks to the backend, not to a local file),
+// so the page is independent of any OK / Apply buttons. The page does not talk to a
+// backend itself; it only emits signals that MainWindow turns into calls.
+//
+// The Signal account has a username, a display name and an avatar. The Matrix
+// counterpart has no username, so that section is hidden there and the page shows
+// the account id instead.
 class ProfilePage : public QWidget
 {
     Q_OBJECT
@@ -28,6 +32,13 @@ public:
     void setAvatar(const QPixmap &avatar);
     // Result of the last action (success or error), shown at the bottom of the window.
     void setStatus(const QString &text, bool error = false);
+
+    // Signal only: the username of a Signal account. Matrix has none.
+    void setUsernameSectionVisible(bool visible);
+    // What the top line shows, e.g. "Account: +49151…" or "@alice:example.org".
+    void setAccountLabel(const QString &text);
+    // Whose contacts see the display name ("your Signal contacts" / "your Matrix contacts").
+    void setDisplayNameHint(const QString &text);
 
 signals:
     void usernameChosen(const QString &username);
@@ -50,4 +61,7 @@ private:
     QString m_currentName;
     QLabel *m_offline;
     QWidget *m_content;
+    QWidget *m_usernameBox;
+    QLabel *m_accountLabel;
+    QLabel *m_nameHint;
 };

@@ -146,6 +146,8 @@ set(APP_SOURCES
     src/AppearancePage.cpp
     src/ProfilePage.h
     src/ProfilePage.cpp
+    src/ProfileDialog.h
+    src/ProfileDialog.cpp
     src/SettingsDialog.h
     src/SettingsDialog.cpp
     src/Attachments.h

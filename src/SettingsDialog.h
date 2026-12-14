@@ -8,7 +8,6 @@
 
 class AppearancePage;
 class NotificationPage;
-class ProfilePage;
 class Notifier;
 class SoundPlayer;
 struct AppLockSettings;
@@ -24,13 +23,13 @@ class QStackedWidget;
 //   General        window & tray, contact list, message field
 //   Appearance     bubble colours, corner radius, app icon (with live preview)
 //   Notifications  desktop notifications and sound
-//   Profile        Signal username, display name, avatar
 //   Privacy        protection of the local chat history and the app lock
 //   Advanced       the backend programs (Signal, Matrix) and the GIPHY API key
 //
 // General, Appearance and Notifications are applied with OK / Apply (and can be cancelled).
-// Buttons on the Profile, Privacy and Advanced pages act immediately because they change
-// something outside this window (Signal, the keychain, the corvus-cli process).
+// Buttons on the Privacy and Advanced pages act immediately because they change
+// something outside this window (the keychain, the backend processes). The profile of
+// an account lives in its own window (Accounts → Profile …).
 // The dialog never touches the application itself: MainWindow reacts to the signals.
 
 // --- General --------------------------------------------------------------------------------
@@ -128,7 +127,8 @@ class SettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { General, AppearanceSettings, Notifications, Profile, Privacy, Advanced };
+    enum Page { General, AppearanceSettings, Notifications, Privacy, Advanced };
+
 
     SettingsDialog(const Appearance &ap, const NotificationSettings &ns, SoundPlayer *sound, Notifier *notifier,
                    bool trayAvailable, QWidget *parent = nullptr);
@@ -139,7 +139,6 @@ public:
     Appearance appearance() const;
     NotificationSettings notifications() const;
 
-    ProfilePage *profilePage() const { return m_profile; }
     PrivacyPage *privacyPage() const { return m_privacy; }
     AdvancedPage *advancedPage() const { return m_advanced; }
 
@@ -158,7 +157,6 @@ private:
     GeneralPage *m_general;
     AppearancePage *m_appearance;
     NotificationPage *m_notify;
-    ProfilePage *m_profile;
     PrivacyPage *m_privacy;
     AdvancedPage *m_advanced;
     QPushButton *m_applyButton;
