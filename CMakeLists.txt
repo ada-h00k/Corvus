@@ -172,6 +172,10 @@ set(APP_SOURCES
     src/MediaGallery.cpp
     src/SignalCli.h
     src/SignalCli.cpp
+    src/Backends.h
+    src/Backends.cpp
+    src/MatrixAccountDialog.h
+    src/MatrixAccountDialog.cpp
     src/HistoryStore.h
     src/HistoryStore.cpp
     src/HistoryKeychain.h

@@ -1,0 +1,52 @@
+#pragma once
+
+#include <QList>
+#include <QString>
+
+// The messenger programs Corvus can run.
+//
+// Corvus does not link a messenger library. It starts one program per messenger
+// and talks to it over JSON-RPC, so a second messenger is a second program, not
+// a second client inside the window.
+namespace Backends {
+
+enum class Kind { Signal, Matrix };
+
+struct Info {
+    Kind kind;
+    QString id;      // "signal" – also the settings namespace
+    QString name;    // "Signal" – what the user sees
+    QString program; // "corvus-cli"
+    QString path;    // the program that would run, empty when it is not installed
+};
+
+// Both backends, in the order the menu shows them.
+QList<Kind> all();
+
+QString id(Kind kind);
+QString name(Kind kind);
+QString program(Kind kind);
+
+// The program that would run for this backend: the chosen one, else one on PATH.
+// Empty means the backend is not installed.
+QString resolve(Kind kind);
+QString storedPath(Kind kind);
+void setPath(Kind kind, const QString &path);
+
+// A backend the user switched off in the settings is not used, even if its
+// program is installed.
+bool enabled(Kind kind);
+void setEnabled(Kind kind, bool on);
+
+// The backend Corvus is connected to right now.
+Kind active();
+void setActive(Kind kind);
+
+// Where the last account of this backend is remembered.
+QString accountKey(Kind kind);
+
+// Reads "corvus-cli 1.9.0 (abc1234) compatible with signal-cli 0.14.9" and
+// "corvus-matrix 0.1.0" and says which backend reported it.
+bool kindOfVersionLine(const QString &line, Kind *kind);
+
+} // namespace Backends

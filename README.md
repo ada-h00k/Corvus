@@ -31,12 +31,17 @@ Corvus is a graphical client; the connection to Signal is handled by `corvus-cli
 ### Matrix (optional, in progress)
 
 [`corvus-matrix`](../corvus-matrix/) is a second backend that teaches Corvus to
-speak Matrix. It is a separate program: install it if you want it, pick it under
-**Settings → Advanced → Backend program**, and Corvus shows your Matrix chats.
-Without it, Corvus is the Signal client it always was. Version 0.1 covers
+speak Matrix. It is a separate program: install it if you want it, switch it on
+under **Settings → Advanced**, and sign in from the **Accounts** menu.
+**Settings → Advanced** has one block per messenger — Signal and Matrix — with the
+program path and a switch. The **Accounts** menu sits next to **File** and lists
+the backends you switched on and installed, each with its account, an entry to
+add another account and an entry to switch Corvus over to it. A backend whose
+program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
 avatars and read receipts; reactions, edits, polls, device verification and key
-backup are not there yet.
+backup are not there yet. One backend runs at a time; switching keeps the
+account of the other one remembered.
 
 ## Install
 

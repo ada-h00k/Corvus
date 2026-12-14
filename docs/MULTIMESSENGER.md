@@ -384,9 +384,12 @@ project now starts with Matrix, so the phases are read like this:
 * **Matrix is an optional program, `corvus-matrix`** — a second backend next to
   `corvus-cli`, installed only by users who want Matrix. Corvus stays a working
   Signal client without it.
-* **v0 runs one backend at a time.** Settings → Advanced → *Backend program*
-  selects `corvus-cli` or `corvus-matrix`. This needs no account session split
-  and no key namespace change yet, which is why Matrix can ship first.
+* **v0 runs one backend at a time.** Settings → Advanced has a block per
+  backend (`corvus-cli`, `corvus-matrix`) with a switch and the program path; the
+  **Accounts** menu next to **File** lists the backends that are switched on and
+  installed, with their account. It switches Corvus over to one of them. This
+  needs no account session split and no key namespace change yet, which is why
+  Matrix can ship first. Both accounts are remembered, only one process runs.
 * **The protocol handshake is written but not read yet.** `corvus-matrix`
   answers `describe`; Corvus 1.9 still decides features from the version line and
   reports no Signal-compatible version for Matrix, so every Signal-only control

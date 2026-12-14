@@ -2,6 +2,7 @@
 
 #include "Appearance.h"
 #include "AppLockSettings.h"
+#include "Backends.h"
 #include "Conversations.h"
 #include "HistoryStore.h"
 #include "MediaGallery.h"
@@ -117,6 +118,9 @@ private slots:
     bool resetForFreshStart(); // after a re-link: old history file and account state go, an empty history is created
     void reconnect();
     void chooseExecutable();
+    // Accounts menu: switch to a backend, or add an account there.
+    void activateBackend(int kind);
+    void addBackendAccount(int kind);
     void checkForUpdates();
     void showAbout();
     void changeHistoryProtection();
@@ -131,8 +135,11 @@ private slots:
     void activateConversation(const QString &key);
 
 private:
-    // --- setup / corvus-cli
+    // --- setup / backend program
     bool ensureExecutable();
+    void chooseBackend(Backends::Kind kind);
+    void refreshAccountsMenu();
+    void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();
@@ -506,6 +513,8 @@ private:
     QString m_readSyncScheduledKey;
     QHash<QString, QHash<QString, qint64>> m_typingUntil; // conversation -> peer -> expiration ms
     QString m_account;
+    Backends::Kind m_backend = Backends::Kind::Signal; // which program Corvus talks to right now
+    QMenu *m_accountsMenu = nullptr;
     QString m_version; // the signal-cli version corvus-cli is compatible with, e.g. "0.14.9"
     QString m_backendVersion; // version of the backend itself, e.g. "0.1.0"
     QString m_backendBuild;   // corvus-cli: commit of the build ("4d76022"), empty if it does not say

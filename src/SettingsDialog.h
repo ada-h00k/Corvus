@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QHash>
 
 #include "Appearance.h"
 #include "NotificationSettings.h"
@@ -25,7 +26,7 @@ class QStackedWidget;
 //   Notifications  desktop notifications and sound
 //   Profile        Signal username, display name, avatar
 //   Privacy        protection of the local chat history and the app lock
-//   Advanced       corvus-cli and the GIPHY API key
+//   Advanced       the backend programs (Signal, Matrix) and the GIPHY API key
 //
 // General, Appearance and Notifications are applied with OK / Apply (and can be cancelled).
 // Buttons on the Profile, Privacy and Advanced pages act immediately because they change
@@ -94,22 +95,31 @@ private:
 };
 
 // --- Advanced -------------------------------------------------------------------------------
+// One block per backend: the program, its version, and a switch that says whether
+// Corvus may use it at all. `kind` is a Backends::Kind as int, so this header
+// stays free of the backend list.
 class AdvancedPage : public QWidget
 {
     Q_OBJECT
 public:
     explicit AdvancedPage(QWidget *parent = nullptr);
-    void setSignalCli(const QString &path, const QString &version);
+    void setBackend(int kind, const QString &path, const QString &version, bool enabled);
     void setGiphyKeyState(bool known, bool set);
 signals:
-    void chooseExecutableRequested();
+    void chooseBackendRequested(int kind);
+    void backendEnabledChanged(int kind, bool enabled);
     void checkForUpdateRequested();
     void reconnectRequested();
     void giphyKeyRequested();
+    void addAccountRequested(int kind);
 
 private:
-    QLabel *m_path;
-    QLabel *m_version;
+    struct Row {
+        QLabel *path = nullptr;
+        QLabel *version = nullptr;
+        QCheckBox *enabled = nullptr;
+    };
+    QHash<int, Row> m_rows;
     QLabel *m_giphy;
 };
 

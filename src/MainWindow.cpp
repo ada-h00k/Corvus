@@ -47,6 +47,9 @@
 #include <QDialog>
 #include <QFrame>
 #include <QProcess>
+
+#include "Backends.h"
+#include "MatrixAccountDialog.h"
 #include <QProgressBar>
 #ifdef HAVE_QT_DBUS
 #include <QDBusConnection>
@@ -1055,6 +1058,11 @@ MainWindow::MainWindow()
     file->addSeparator();
     file->addAction(tr("Quit"), QKeySequence::Quit, this, &MainWindow::quitApplication);
 
+    // One entry per backend that is switched on and installed. The list is built
+    // again on every change, so a backend that is missing does not appear at all.
+    m_accountsMenu = menuBar()->addMenu(tr("&Accounts"));
+    refreshAccountsMenu();
+
     QMenu *settings = menuBar()->addMenu(tr("&Settings"));
     settings->addAction(tr("Configure Corvus …"), QKeySequence::Preferences, this, [this] { openSettings(); });
 
@@ -1916,40 +1924,60 @@ void MainWindow::initialise()
 
 bool MainWindow::ensureExecutable()
 {
-    QSettings s;
-    QString exe = s.value(QStringLiteral("executable")).toString();
-    if (exe.isEmpty() || !QFileInfo::exists(exe)) exe = SignalCli::autodetect();
+    // The backend that was used last time. Matrix is optional: when its program
+    // is gone, Corvus starts with Signal instead of refusing to start.
+    m_backend = Backends::active();
+    QString exe = Backends::resolve(m_backend);
+    if (exe.isEmpty() && m_backend == Backends::Kind::Matrix) {
+        m_backend = Backends::Kind::Signal;
+        Backends::setActive(m_backend);
+        exe = Backends::resolve(m_backend);
+    }
 
     while (exe.isEmpty()) {
         QMessageBox box(this);
         box.setIcon(QMessageBox::Warning);
-        box.setWindowTitle(tr("Signal backend not found"));
-        box.setText(tr("corvus-cli was not found.\n\n"
-                       "This GUI needs corvus-cli as its Signal backend."));
-        QPushButton *dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
+        box.setWindowTitle(tr("%1 backend not found").arg(Backends::name(m_backend)));
+        box.setText(tr("%1 was not found.\n\n"
+                       "This GUI needs %1 as its %2 backend.")
+                        .arg(Backends::program(m_backend), Backends::name(m_backend)));
+        QPushButton *dl = nullptr;
+        if (m_backend == Backends::Kind::Signal)
+            dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
         QPushButton *pick = box.addButton(tr("Choose path …"), QMessageBox::AcceptRole);
         box.addButton(QMessageBox::Close);
         box.exec();
-        if (box.clickedButton() == dl) {
+        if (dl && box.clickedButton() == dl) {
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/corvus-cli/releases/latest")));
         } else if (box.clickedButton() == pick) {
-            exe = QFileDialog::getOpenFileName(this, tr("Select the backend program"));
+            exe = QFileDialog::getOpenFileName(this, tr("Select the %1 program").arg(Backends::name(m_backend)));
         } else {
             return false;
         }
     }
-    s.setValue(QStringLiteral("executable"), exe);
+    Backends::setPath(m_backend, exe);
     m_cli.setExecutable(exe);
     return true;
 }
 
 void MainWindow::chooseExecutable()
 {
-    const QString exe = QFileDialog::getOpenFileName(this, tr("Select the backend program"), m_cli.executable());
+    chooseBackend(m_backend);
+}
+
+// Lets the user point at the program of one backend. Changing the program of the
+// backend that is running reconnects; the other one is just remembered.
+void MainWindow::chooseBackend(Backends::Kind kind)
+{
+    const QString exe = QFileDialog::getOpenFileName(this, tr("Select the %1 program").arg(Backends::name(kind)),
+                                                     Backends::resolve(kind));
     if (exe.isEmpty()) return;
-    QSettings().setValue(QStringLiteral("executable"), exe);
-    m_cli.setExecutable(exe);
-    connectAccount();
+    Backends::setPath(kind, exe);
+    if (kind == m_backend) {
+        m_cli.setExecutable(exe);
+        connectAccount();
+    }
+    refreshAccountsMenu();
 }
 
 void MainWindow::connectAccount()
@@ -1974,6 +2002,13 @@ void MainWindow::connectAccount()
         // m_version is the signal-cli version corvus-cli is compatible with: some feature
         // checks depend on it. The Matrix backend has no such version, so m_version stays
         // empty and every Signal-only feature check below is off.
+        Backends::Kind reported = Backends::Kind::Signal;
+        if (!Backends::kindOfVersionLine(version, &reported)) {
+            showUnsupportedBackend(version);
+            return;
+        }
+        m_backend = reported;
+        Backends::setActive(m_backend);
         static const QRegularExpression backendVersion(
             QStringLiteral(R"(^(?:corvus-cli|corvus-matrix)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
         const QRegularExpressionMatch cm = backendVersion.match(version);
@@ -1995,12 +2030,13 @@ void MainWindow::connectAccount()
             }
             if (accounts.isEmpty()) {
                 setConnected(false);
-                if (QMessageBox::question(this, tr("No account"),
-                                          tr("corvus-cli reports that no account is set up yet.\n"
-                                             "Link this device with your phone now?"))
-                        == QMessageBox::Yes &&
-                    gen == m_connectGen)
-                    linkDevice();
+                refreshAccountsMenu();
+                const bool add = QMessageBox::question(
+                                     this, tr("No %1 account").arg(Backends::name(m_backend)),
+                                     tr("%1 reports that no account is set up yet.\n\nAdd one now?")
+                                         .arg(Backends::program(m_backend))) == QMessageBox::Yes;
+                if (add && gen == m_connectGen)
+                    addBackendAccount(static_cast<int>(m_backend));
                 return;
             }
 
@@ -2023,6 +2059,9 @@ void MainWindow::connectAccount()
 
             m_view->setSelfKey(m_account);
             m_convs.setAccount(m_account);
+            // The account is remembered per backend, so switching back later lands on
+            // the same one.
+            s.setValue(Backends::accountKey(m_backend), m_account);
             // A reconnect while an import was running invalidates the old replay chain.
             m_importActive = false;
             m_importSeen.clear();
@@ -2032,6 +2071,7 @@ void MainWindow::connectAccount()
             setConnected(true);
             loadContactsAndGroups();
             startHistoryImportReplay();
+            refreshAccountsMenu();
         });
     });
 }
@@ -2041,7 +2081,7 @@ void MainWindow::showCliProblem(const QString &title, const SignalCli::Result &r
     setConnected(false);
     QMessageBox box(this);
     box.setIcon(QMessageBox::Warning);
-    box.setWindowTitle(tr("corvus-cli problem"));
+    box.setWindowTitle(tr("%1 problem").arg(Backends::program(m_backend)));
     box.setText(title + QStringLiteral("\n\n") + r.describe());
     box.setInformativeText(tr("Command: %1\n\nThis does not mean that no account is linked. Check that the command "
                               "works in a terminal.")
@@ -2063,7 +2103,8 @@ void MainWindow::showUnsupportedBackend(const QString &reportedVersion)
     QMessageBox box(this);
     box.setIcon(QMessageBox::Warning);
     box.setWindowTitle(tr("Unsupported backend"));
-    box.setText(tr("The selected program is not corvus-cli.\n\nCorvus needs corvus-cli as its Signal backend."));
+    box.setText(tr("The selected program is not a Corvus backend.\n\nCorvus needs corvus-cli for Signal "
+                    "or corvus-matrix for Matrix."));
     box.setInformativeText(tr("It reports: %1").arg(reportedVersion.trimmed().left(200)));
     QPushButton *dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
     QPushButton *pick = box.addButton(tr("Choose backend program …"), QMessageBox::ActionRole);
@@ -8139,9 +8180,145 @@ void MainWindow::saveAttachment(int msgIdx, int attIdx)
 
 QString MainWindow::backendDescription() const
 {
-    QString d = QStringLiteral("corvus-cli %1").arg(m_backendVersion);
+    QString d = QStringLiteral("%1 %2").arg(Backends::program(m_backend), m_backendVersion);
     if (!m_backendBuild.isEmpty()) d += QStringLiteral(" (%1)").arg(m_backendBuild.left(7));
     return d;
+}
+
+// --- Accounts menu -------------------------------------------------------------------
+
+// Rebuilds the Accounts menu from what is installed and switched on. Called on
+// every change, so a backend that is missing or off is not listed at all.
+void MainWindow::refreshAccountsMenu()
+{
+    if (!m_accountsMenu) return;
+    m_accountsMenu->clear();
+
+    for (const Backends::Kind kind : Backends::all()) {
+        if (!Backends::enabled(kind)) continue;
+        const QString path = Backends::resolve(kind);
+        if (path.isEmpty()) continue; // not installed: nothing to configure
+
+        const bool isActive = kind == m_backend;
+        QString account = isActive ? m_account
+                                   : QSettings().value(Backends::accountKey(kind)).toString();
+        QMenu *sub = m_accountsMenu->addMenu(
+            account.isEmpty() ? tr("%1 — no account").arg(Backends::name(kind))
+                              : tr("%1 — %2").arg(Backends::name(kind), SignalCli::maskNumbers(account)));
+        sub->setObjectName(QStringLiteral("accountsMenu-") + Backends::id(kind));
+
+        QAction *use = sub->addAction(tr("Use this backend"));
+        use->setObjectName(QStringLiteral("useBackend-") + Backends::id(kind));
+        use->setCheckable(true);
+        use->setChecked(isActive && m_cli.isRunning());
+        connect(use, &QAction::triggered, this, [this, kind] { activateBackend(static_cast<int>(kind)); });
+
+        sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
+        sub->addSeparator();
+        sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
+    }
+
+    m_accountsMenu->addSeparator();
+    m_accountsMenu->addAction(tr("Backend settings …"), this, [this] { openSettings(5); });
+}
+
+// Switches Corvus over to another backend. One backend runs at a time: the line
+// protocol and the unlock are per process, and the chats of the other backend stay
+// in the shared history.
+void MainWindow::activateBackend(int kindValue)
+{
+    const auto kind = static_cast<Backends::Kind>(kindValue);
+    if (!Backends::enabled(kind)) return;
+    const QString path = Backends::resolve(kind);
+    if (path.isEmpty()) {
+        QMessageBox::information(this, tr("%1 not installed").arg(Backends::name(kind)),
+                                 tr("%1 was not found on this computer.\n\nChoose the program first.")
+                                     .arg(Backends::program(kind)));
+        chooseBackend(kind);
+        return;
+    }
+    if (kind == m_backend) {
+        connectAccount();
+        return;
+    }
+
+    // Remember the account of the backend we leave, then open the other one.
+    if (!m_account.isEmpty()) QSettings().setValue(Backends::accountKey(m_backend), m_account);
+    Backends::setActive(kind);
+    m_backend = kind;
+    m_cli.setExecutable(path);
+    QSettings s;
+    m_account = s.value(Backends::accountKey(kind)).toString();
+    s.setValue(QStringLiteral("account"), m_account);
+    m_cli.stop();
+    connectAccount();
+    refreshAccountsMenu();
+}
+
+// "Add account …" for either backend: Signal links a device with the phone,
+// Matrix signs in with homeserver, user id and password.
+void MainWindow::addBackendAccount(int kindValue)
+{
+    const auto kind = static_cast<Backends::Kind>(kindValue);
+    if (kind == Backends::Kind::Signal) {
+        if (m_backend == Backends::Kind::Signal) {
+            linkDevice();
+            return;
+        }
+        activateBackend(kindValue);
+        return;
+    }
+    if (Backends::resolve(kind).isEmpty()) {
+        QMessageBox::information(this, tr("Matrix not installed"),
+                                 tr("corvus-matrix was not found on this computer.\n\nChoose the program first."));
+        chooseBackend(kind);
+        return;
+    }
+    MatrixAccountDialog dlg(this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    runBackendLogin(kind, dlg.homeserver(), dlg.userId(), dlg.password());
+}
+
+// Runs `corvus-matrix login` and reports what it said. The password travels in the
+// environment, not on the command line, so it does not show up in the process list.
+void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user,
+                                 const QString &password)
+{
+    const QString program = Backends::resolve(kind);
+    auto *p = new QProcess(this);
+    p->setProgram(program);
+    p->setArguments({QStringLiteral("login"), QStringLiteral("--homeserver"), homeserver, QStringLiteral("--user"),
+                     user});
+    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
+    env.insert(QStringLiteral("CORVUS_MATRIX_PASSWORD"), password);
+    p->setProcessEnvironment(env);
+
+    connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, p, program, kind, user](int code, QProcess::ExitStatus status) {
+                const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
+                const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+                p->deleteLater();
+                if (status == QProcess::NormalExit && code == 0) {
+                    // Remember the account even before it was connected once, so the
+                    // Accounts menu shows which account is waiting there.
+                    if (kind != m_backend) QSettings().setValue(Backends::accountKey(kind), user);
+                    QMessageBox::information(this, tr("Matrix"),
+                                             out.isEmpty() ? tr("The account is ready.") : out);
+                    refreshAccountsMenu();
+                    if (m_backend == kind) connectAccount();
+                    return;
+                }
+                QMessageBox::warning(this, tr("Matrix sign-in failed"),
+                                     tr("%1 could not sign in.\n\n%2")
+                                         .arg(program, err.isEmpty() ? out : err));
+            });
+    connect(p, &QProcess::errorOccurred, this, [this, p, program](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        p->deleteLater();
+        QMessageBox::warning(this, tr("Matrix sign-in failed"),
+                             tr("%1 could not be started.").arg(program));
+    });
+    p->start();
 }
 
 // corvus-cli publishes one release per commit (tag "commit-<sha>"), so it is compared by commit:
@@ -8888,8 +9065,24 @@ void MainWindow::openSettings(int page)
     connect(dlg.privacyPage(), &PrivacyPage::duressPasswordRequested, this, &MainWindow::setDuressPassword);
     connect(dlg.privacyPage(), &PrivacyPage::duressPasswordRemoveRequested, this, &MainWindow::removeDuressPassword);
     AdvancedPage *adv = dlg.advancedPage();
-    connect(adv, &AdvancedPage::chooseExecutableRequested, this, [this] {
-        chooseExecutable();
+    connect(adv, &AdvancedPage::chooseBackendRequested, this, [this](int kind) {
+        chooseBackend(static_cast<Backends::Kind>(kind));
+        syncSettingsDialog();
+    });
+    connect(adv, &AdvancedPage::addAccountRequested, this, [this](int kind) {
+        addBackendAccount(kind);
+        syncSettingsDialog();
+    });
+    connect(adv, &AdvancedPage::backendEnabledChanged, this, [this](int kind, bool on) {
+        const auto which = static_cast<Backends::Kind>(kind);
+        Backends::setEnabled(which, on);
+        // Switching off the backend that is running leaves Corvus without a
+        // connection: fall back to Signal when it is there.
+        if (!on && which == m_backend && !Backends::resolve(Backends::Kind::Signal).isEmpty()) {
+            if (Backends::enabled(Backends::Kind::Signal))
+                activateBackend(static_cast<int>(Backends::Kind::Signal));
+        }
+        refreshAccountsMenu();
         syncSettingsDialog();
     });
     connect(adv, &AdvancedPage::checkForUpdateRequested, this, [this] { checkForUpdates(); });
@@ -8920,7 +9113,12 @@ void MainWindow::syncSettingsDialog()
     m_settings->profilePage()->setConnected(!m_account.isEmpty() && m_cli.isRunning());
     m_settings->privacyPage()->setHistory(historyPath(), m_historyProtectionMode, m_store.isOpen());
     m_settings->privacyPage()->setAppLock(m_appLock);
-    m_settings->advancedPage()->setSignalCli(m_cli.executable(), backendDescription());
+    for (const Backends::Kind kind : Backends::all()) {
+        const bool isActive = kind == m_backend;
+        m_settings->advancedPage()->setBackend(static_cast<int>(kind), Backends::resolve(kind),
+                                               isActive ? backendDescription() : QString(),
+                                               Backends::enabled(kind));
+    }
     QString key, error;
     const bool known = GiphyApiKeyStore::load(key, error);
     m_settings->advancedPage()->setGiphyKeyState(known, !key.isEmpty());
