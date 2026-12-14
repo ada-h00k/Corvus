@@ -157,6 +157,8 @@ private:
     void refreshAccountsMenu();
     // Turning a backend off stops its program and hides its chats. The history stays.
     void turnOffBackend(Backends::Kind which);
+    // The on/off switch of one backend, used by Settings → Advanced and the menu.
+    void setBackendEnabled(Backends::Kind which, bool on);
     // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
     // id) together with its stored messages and attachments.
     void forgetMatrixHistory();

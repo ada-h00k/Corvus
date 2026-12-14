@@ -8315,7 +8315,6 @@ void MainWindow::refreshAccountsMenu()
         if (path.isEmpty()) continue; // not installed: nothing to configure
 
         const bool on = Backends::enabled(kind);
-        const bool isActive = on && kind == m_backend;
         // Both backends can be signed in at once, so each one names its own account.
         const QString account = !accountOf(kind).isEmpty()
                                     ? accountOf(kind)
@@ -8330,37 +8329,32 @@ void MainWindow::refreshAccountsMenu()
         QMenu *sub = m_accountsMenu->addMenu(title);
         sub->setObjectName(QStringLiteral("accountsMenu-") + Backends::id(kind));
 
-        if (!on) {
-            QAction *turnOn = sub->addAction(tr("Turn on this backend"));
-            turnOn->setObjectName(QStringLiteral("turnOnBackend-") + Backends::id(kind));
-            connect(turnOn, &QAction::triggered, this, [this, kind] {
-                Backends::setEnabled(kind, true);
-                activateBackend(static_cast<int>(kind));
-                syncSettingsDialog();
-            });
-            sub->addSeparator();
-            sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
-            continue;
-        }
-
+        // The same switch as the checkbox in Settings → Advanced: it turns this
+        // backend on or off, and takes its chats out of the list while it is off.
         QAction *use = sub->addAction(tr("Use this backend"));
         use->setObjectName(QStringLiteral("useBackend-") + Backends::id(kind));
         use->setCheckable(true);
-        use->setChecked(isActive && cliFor(kind).isRunning());
-        connect(use, &QAction::triggered, this, [this, kind] { activateBackend(static_cast<int>(kind)); });
+        use->setChecked(on);
+        connect(use, &QAction::triggered, this,
+                [this, kind](bool checked) { setBackendEnabled(kind, checked); });
 
-        // Adding an account works the same way for both backends: Signal links a
-        // device with the phone, Matrix signs in with homeserver, user and password.
-        sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
-        // Removing an account needs a backend that can forget it. Matrix can
-        // (`logout` deletes the session and the local data); a Signal device is
-        // unlinked on the phone, so corvus-cli keeps listing it.
-        if (kind == Backends::Kind::Matrix) {
-            QAction *remove = sub->addAction(tr("Remove account …"));
-            remove->setObjectName(QStringLiteral("removeAccount-") + Backends::id(kind));
-            remove->setEnabled(!account.isEmpty());
-            connect(remove, &QAction::triggered, this,
-                    [this, kind] { removeBackendAccount(static_cast<int>(kind)); });
+        if (!on) {
+            QAction *hidden = sub->addAction(tr("Its chats stay hidden until it is on"));
+            hidden->setEnabled(false);
+        } else {
+            // Adding an account works the same way for both backends: Signal links a
+            // device with the phone, Matrix signs in with homeserver, user and password.
+            sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
+            // Removing an account needs a backend that can forget it. Matrix can
+            // (`logout` deletes the session and the local data); a Signal device is
+            // unlinked on the phone, so corvus-cli keeps listing it.
+            if (kind == Backends::Kind::Matrix) {
+                QAction *remove = sub->addAction(tr("Remove account …"));
+                remove->setObjectName(QStringLiteral("removeAccount-") + Backends::id(kind));
+                remove->setEnabled(!account.isEmpty());
+                connect(remove, &QAction::triggered, this,
+                        [this, kind] { removeBackendAccount(static_cast<int>(kind)); });
+            }
         }
         sub->addSeparator();
         sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
@@ -8417,9 +8411,22 @@ void MainWindow::turnOffBackend(Backends::Kind which)
     showConversation();
 }
 
-// Makes a backend the one Corvus works in and makes sure its process runs. The
-// other backend keeps running: both accounts stay usable, and every chat keeps
-// sending through the backend that owns it.
+// One switch for both places: the checkbox in Settings → Advanced and the
+// "Use this backend" entry of the Accounts menu.
+void MainWindow::setBackendEnabled(Backends::Kind which, bool on)
+{
+    if (on == Backends::enabled(which)) return;
+    Backends::setEnabled(which, on);
+    if (!on) {
+        turnOffBackend(which);
+    } else if (!cliFor(which).isRunning()) {
+        connectBackend(which);
+    }
+    refreshList();
+    refreshAccountsMenu();
+    syncSettingsDialog();
+}
+
 void MainWindow::activateBackend(int kindValue)
 {
     const auto kind = static_cast<Backends::Kind>(kindValue);
@@ -9372,18 +9379,7 @@ void MainWindow::openSettings(int page)
         syncSettingsDialog();
     });
     connect(adv, &AdvancedPage::backendEnabledChanged, this, [this](int kind, bool on) {
-        const auto which = static_cast<Backends::Kind>(kind);
-        Backends::setEnabled(which, on);
-        // Switching one off stops only its own program and takes its chats out of
-        // the list; switching one on starts it beside the other backend.
-        if (!on) {
-            turnOffBackend(which);
-        } else if (!cliFor(which).isRunning()) {
-            connectBackend(which);
-        }
-        refreshList();
-        refreshAccountsMenu();
-        syncSettingsDialog();
+        setBackendEnabled(static_cast<Backends::Kind>(kind), on);
     });
     connect(adv, &AdvancedPage::checkForUpdateRequested, this, [this] { checkForUpdates(); });
     connect(adv, &AdvancedPage::reconnectRequested, this, [this] {
@@ -9561,7 +9557,8 @@ void MainWindow::showComposerPicker()
         m_input->setFocus();
     };
     m_picker->setGifsAvailable(true);
-    m_picker->setStickersAvailable(true);
+    // Stickers are a Signal feature: a Matrix chat offers emoji and GIFs only.
+    m_picker->setStickersAvailable(Backends::kindOfConversation(m_current) == Backends::Kind::Signal);
     m_picker->popup(m_emojiBtn->mapToGlobal(QPoint(0, -m_picker->height() - 4)));
 }
 
