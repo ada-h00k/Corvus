@@ -261,10 +261,13 @@ private:
     void newMatrixGroup();                        // Chat > New group > Matrix …
     void joinMatrixGroup();                       // Chat > Join group > Matrix …
     void openMatrixGroup(const QString &roomId);  // opens a room the backend just created or joined
+    void inviteToGroup(const QString &key);      // right click on a Matrix group → Invite …
     // Device verification: Corvus starts the flow and follows it with a dialog.
     void verifyMatrixDevice();
     void onBackendVerification(const QJsonObject &update);
     void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
+    // Title of a group chat: the name from the backend, else the one it already has.
+    QString groupTitleFor(const QString &key, const QString &fromMessage);
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
     QString memberName(const QString &id) const;
     // Avatars next to the messages of other members in a group chat, and the menu behind them.

@@ -20,6 +20,7 @@
 #include "ImageViewer.h"
 #include "LinkDialog.h"
 #include "LockDialog.h"
+#include "InviteMembersDialog.h"
 #include "MatrixGroupDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
@@ -1151,9 +1152,12 @@ MainWindow::MainWindow()
         const bool selfChat = isNoteToSelf(key);
         menu.addAction(tr("Media gallery …"), this, [this, key] { openMediaGallery(key); });
         // Group settings exist for Signal groups only: Matrix homeservers keep the
-        // room settings in their own client.
+        // room settings in their own client. A Matrix group is invited to from here
+        // instead.
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Signal)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
+        if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Matrix)
+            menu.addAction(tr("Invite …"), this, [this, key] { inviteToGroup(key); });
         menu.addSeparator();
         if (!conversation.isGroup && !selfChat) {
             menu.addAction(conversation.localNickname.isEmpty() ? tr("Set nickname…") : tr("Change nickname…"),
@@ -2625,6 +2629,27 @@ QString MainWindow::memberName(const QString &id) const
     return m_contactNames.value(key, id);
 }
 
+// The title of a group chat. A name the backend just sent with a message wins,
+// because it is the name the group has now; then the last group data, then the
+// title the chat already has. "Group" is only the last resort, and a room id is
+// no name at all.
+QString MainWindow::groupTitleFor(const QString &key, const QString &fromMessage)
+{
+    const QString sent = fromMessage.trimmed();
+    const bool usable = !sent.isEmpty() && !sent.startsWith(QLatin1Char('!'));
+    if (usable && m_convs.contains(key) && m_convs.value(key).title != sent)
+        m_convs.setField(key, QStringLiteral("title"), sent);
+    if (usable) return sent;
+
+    const auto info = m_groupInfos.constFind(key);
+    if (info != m_groupInfos.constEnd() && !info->name.trimmed().isEmpty()) return info->name.trimmed();
+    if (m_convs.contains(key)) {
+        const QString title = m_convs.value(key).title;
+        if (!title.isEmpty() && title != tr("Group") && !title.startsWith(QLatin1Char('!'))) return title;
+    }
+    return tr("Group");
+}
+
 QList<GroupDialog::Contact> MainWindow::groupContacts() const
 {
     QHash<QString, QString> people; // key -> name
@@ -2862,6 +2887,46 @@ void MainWindow::joinMatrixGroup()
             return;
         }
         openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
+    });
+}
+
+// Right click on a Matrix group → Invite …: check people from the contacts or
+// type user ids and user names, then the backend invites them.
+void MainWindow::inviteToGroup(const QString &key)
+{
+    if (!key.startsWith(QLatin1String("g:!"))) return;
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QStringList members = m_groupMembers.value(key);
+    QList<InviteMembersDialog::Contact> contacts;
+    for (const GroupDialog::Contact &contact : groupContacts()) {
+        if (Backends::kindOfConversation(contact.id) != Backends::Kind::Matrix) continue;
+        if (contact.id == m_matrixAccount || members.contains(contact.id)) continue;
+        contacts.append({contact.id, contact.name});
+    }
+
+    InviteMembersDialog dialog(m_convs.value(key).title, contacts, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QStringList ids = dialog.invitees();
+    if (ids.isEmpty()) return;
+
+    m_matrixCli.call(QStringLiteral("invite"),
+                     {{QStringLiteral("roomId"), key.mid(2)},
+                      {QStringLiteral("userIds"), QJsonArray::fromStringList(ids)}},
+                     [this](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Invite"), tr("Could not invite: %1").arg(err));
+            return;
+        }
+        QStringList invited;
+        for (const QJsonValue &who : res.toObject().value(QStringLiteral("invited")).toArray())
+            invited << who.toString();
+        QMessageBox::information(this, tr("Invite"),
+                                 tr("Invited: %1").arg(invited.join(QStringLiteral(", "))));
+        refreshGroups({}, Backends::Kind::Matrix);
     });
 }
 
@@ -3858,7 +3923,7 @@ void MainWindow::onHistoryEnvelope(const QJsonObject &env)
         // Disappearing messages start their timer when they were sent or received; the
         // phone already left the long-expired ones out of the transfer.
         if (m.expiresInSeconds > 0) m.expirationStartMs = m.ts();
-        const QString title = group ? tr("Group") : (pe.outgoing ? key : srcKey);
+        const QString title = group ? groupTitleFor(key, pe.groupName) : (pe.outgoing ? key : srcKey);
         addHistoryMessage(key, m, title, group);
         return;
     }
@@ -6181,7 +6246,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
         }
     }
 
-    const QString title = group ? tr("Group") : (pe.outgoing ? key : m.sender);
+    const QString title = group ? groupTitleFor(key, pe.groupName) : (pe.outgoing ? key : m.sender);
     // Even if signal-cli replays a message that is already in local history, acknowledging it
     // while its conversation is open is correct and prevents a stale unread state on the sender.
     if (!pe.outgoing) queueReadReceipt(key, m.ts(), m.authorKey, m.viewOnce);

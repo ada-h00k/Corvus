@@ -13,6 +13,7 @@ struct ParsedEnvelope {
     QString srcUuid;         // sender's UUID (even if src is the phone number)
     QString destination;     // recipient number / UUID (outgoing 1:1)
     QString groupId;         // set for group messages
+    QString groupName;       // the group's name, when the backend knows one
     int expirationSeconds = 0;
     // corvus-cli marks an envelope whose sender's identity key changed without being
     // verified (L6): the chat shows the same warning bar a changed safety number does.

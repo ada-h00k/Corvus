@@ -46,6 +46,8 @@ not there yet. The history of an encrypted account needs the recovery key of the
 key backup (Element → Settings → Encryption), or a verified device; without
 either only new messages show up. **Accounts → Matrix → Verify this device …**
 compares seven emojis with another device of the account and verifies this one.
+A right click on a Matrix group offers **Invite …**: pick people from the contacts
+or type user ids and plain user names such as `alice`.
 The **Chat** menu has one entry per backend for a new conversation, a new group
 and joining a group: Signal asks for a phone number or a group link, Matrix asks
 for a user id, a name with topic and invitations, or a room id, alias or link.

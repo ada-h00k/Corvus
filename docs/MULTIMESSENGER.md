@@ -398,7 +398,11 @@ project now starts with Matrix, so the phases are read like this:
   (user id, room name and invites, room id or alias). A backend that is turned
   off keeps no entries in that menu. Matrix verifies a new device with the seven
   emojis from **Accounts → Matrix → Verify this device …**; the backend drives the
-  flow and reports each step as a `verification` notification.
+  flow and reports each step as a `verification` notification. A right click on a
+  Matrix group offers **Invite …**: people from the contacts to check, and a field
+  for user ids or plain user names (`invite`). A group chat takes its title from
+  the room name the backend sends with every group message (`groupName`), so a
+  chat that only a message created is never called "Group".
 * **A switched off backend owns no visible chat.** Unchecking its switch stops
   its program at once, and its chats leave the list: a chat key says which
   backend it belongs to (`@name:server` and `g:!room:server` are Matrix, a phone

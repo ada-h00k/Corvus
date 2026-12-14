@@ -150,6 +150,8 @@ set(APP_SOURCES
     src/ProfileDialog.cpp
     src/MatrixGroupDialog.h
     src/MatrixGroupDialog.cpp
+    src/InviteMembersDialog.h
+    src/InviteMembersDialog.cpp
     src/MatrixVerifyDialog.h
     src/MatrixVerifyDialog.cpp
     src/SettingsDialog.h
