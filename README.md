@@ -41,8 +41,9 @@ program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
 avatars and read receipts; reactions, edits and polls are not there yet. The
 history of an encrypted account needs the recovery key of the key backup
-(Element → Settings → Encryption); without it only new messages show up. One
-backend runs at a time; switching keeps the account of the other one remembered.
+(Element → Settings → Encryption); without it only new messages show up. Both
+backends can run at the same time: every chat sends through the backend that
+owns it, and Note to Self belongs to Signal.
 
 ## Install
 

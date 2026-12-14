@@ -137,6 +137,21 @@ private slots:
 
 private:
     // --- setup / backend program
+    // The client that runs a backend, and the one the open chat needs.
+    SignalCli &cliFor(Backends::Kind kind);
+    SignalCli &cliForChat(const QString &key) { return cliFor(Backends::kindOfConversation(key)); }
+    SignalCli &cli() { return cliForChat(m_current); }
+    // The account Corvus is signed in with on that backend.
+    QString accountOf(Backends::Kind kind) const;
+    // Counts connect attempts per backend, so a callback of an older one is ignored.
+    int &connectGenOf(Backends::Kind kind) { return kind == Backends::Kind::Matrix ? m_matrixConnectGen : m_connectGen; }
+    QString accountOfChat(const QString &key) const { return accountOf(Backends::kindOfConversation(key)); }
+    // Connects the signals of one backend client to this window.
+    void wireBackend(SignalCli &client, Backends::Kind kind);
+    // Authenticates one backend and starts its process. The other backend keeps running.
+    void connectBackend(Backends::Kind kind);
+    // Starts every enabled backend that has an account.
+    void startBackends();
     bool ensureExecutable();
     void chooseBackend(Backends::Kind kind);
     void refreshAccountsMenu();
@@ -150,7 +165,9 @@ private:
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();
-    void loadContactsAndGroups();
+    void loadContactsAndGroups(Backends::Kind kind);
+    // The group list of one backend; a Matrix group is listed by the Matrix client.
+    void refreshGroups(std::function<void()> done = {}, Backends::Kind kind = Backends::Kind::Signal);
     // Chat history the phone transferred while linking (synchronized start): replayed into
     // the local store once, silently (no unread counters, notifications or receipts). While
     // it runs a modal progress screen covers the window — like the official client — and
@@ -234,7 +251,6 @@ private:
     void newGroup();                              // File > New group …
     void joinGroupByLink();                       // File > Join group via link …
     void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
-    void refreshGroups(std::function<void()> done = {}); // listGroups -> chats, titles, timers
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
     QString memberName(const QString &id) const;
     void updateGroupActions();
@@ -448,7 +464,12 @@ private:
     int m_mentionStart = -1;
     int m_mentionEnd = -1;
 
+    // One process per backend, and both can run at the same time. m_cli is the Signal
+    // backend, m_matrixCli the Matrix one. A chat says which backend owns it through
+    // its key (Backends::kindOfConversation).
     SignalCli m_cli;
+    SignalCli m_matrixCli;
+    QString m_matrixAccount; // the account of the Matrix backend
     HistoryStore m_store;
     // The secret the history was unlocked with (keychain entry or passphrase); every
     // corvus-cli process gets it, so the backend's data opens with the same unlock.
@@ -529,6 +550,7 @@ private:
     QString m_historyProtectionMode;
     bool m_showArchived = false;
     int m_connectGen = 0; // invalidates callbacks of an older connect attempt
+    int m_matrixConnectGen = 0; // the same for the Matrix backend
     Appearance m_appearance;
     NotificationSettings m_notify;
     SoundPlayer *m_sound = nullptr;

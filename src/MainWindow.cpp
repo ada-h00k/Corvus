@@ -1325,16 +1325,18 @@ MainWindow::MainWindow()
     applyNotificationSettings();
     installInputWatcher();
 
+    // Both backends can run at once: each client keeps its own signals.
+    wireBackend(m_cli, Backends::Kind::Signal);
+    wireBackend(m_matrixCli, Backends::Kind::Matrix);
     // signal-cli
-    connect(&m_cli, &SignalCli::envelopeReceived, this, &MainWindow::onEnvelope);
-    connect(&m_cli, &SignalCli::attachmentDownloaded, this, &MainWindow::onAttachmentDownloaded);
+
     m_catchUpTimer.setSingleShot(true); // started with kCatchUpFirstMs / kCatchUpIdleMs, see beginCatchUp()
     connect(&m_catchUpTimer, &QTimer::timeout, this, [this] {
         // Messages are still queued (they are worked off in the background): not through yet.
         if (m_cli.pendingBacklog() > 0 || stagedCount() > 0) m_catchUpTimer.start(kCatchUpIdleMs);
         else endCatchUp();
     });
-    connect(&m_cli, &SignalCli::backlogChanged, this, [this] { updateBacklogTitle(); });
+
     m_stageTimer.setSingleShot(true);
     connect(&m_stageTimer, &QTimer::timeout, this, &MainWindow::processStaged);
     // Queued messages were already read from the backend: they are written to the history
@@ -1344,14 +1346,6 @@ MainWindow::MainWindow()
     connect(&m_refreshListTimer, &QTimer::timeout, this, &MainWindow::rebuildList);
     m_downloadedScanTimer.setSingleShot(true);
     connect(&m_downloadedScanTimer, &QTimer::timeout, this, &MainWindow::scanDownloadedAttachments);
-    connect(&m_cli, &SignalCli::stopped, this, [this](const QString &reason) {
-        m_localTypingTimer.stop();
-        m_localTypingKey.clear();
-        m_typingUntil.clear();
-        updateTypingIndicator();
-        setConnected(false);
-    });
-
     m_expirationTimer.setInterval(1000);
     connect(&m_expirationTimer, &QTimer::timeout, this, &MainWindow::expireMessages);
     m_expirationTimer.start();
@@ -1916,10 +1910,12 @@ void MainWindow::initialise()
         return;
     }
     // The unlock also opens the backend's encrypted data (sessions, contacts, attachments).
-    m_cli.setSecret(m_historySecret);
-    if (!m_prevCliSecret.isEmpty()) m_cli.setPreviousSecret(m_prevCliSecret);
+    for (const Backends::Kind kind : Backends::all()) {
+        cliFor(kind).setSecret(m_historySecret);
+        if (!m_prevCliSecret.isEmpty()) cliFor(kind).setPreviousSecret(m_prevCliSecret);
+    }
     if (!ensureExecutable()) return;
-    connectAccount(); // asynchronous: version, accounts, then the update hint
+    startBackends(); // asynchronous: version, accounts, then the update hint
 }
 
 bool MainWindow::ensureExecutable()
@@ -1965,7 +1961,7 @@ bool MainWindow::ensureExecutable()
         }
     }
     Backends::setPath(m_backend, exe);
-    m_cli.setExecutable(exe);
+    cliFor(m_backend).setExecutable(exe);
     return true;
 }
 
@@ -1982,42 +1978,80 @@ void MainWindow::chooseBackend(Backends::Kind kind)
                                                      Backends::resolve(kind));
     if (exe.isEmpty()) return;
     Backends::setPath(kind, exe);
-    if (kind == m_backend) {
-        m_cli.setExecutable(exe);
-        connectAccount();
+    if (kind == m_backend || cliFor(kind).isRunning()) {
+        cliFor(kind).setExecutable(exe);
+        connectBackend(kind);
     }
     refreshAccountsMenu();
 }
 
-void MainWindow::connectAccount()
+SignalCli &MainWindow::cliFor(Backends::Kind kind)
+{
+    return kind == Backends::Kind::Matrix ? m_matrixCli : m_cli;
+}
+
+QString MainWindow::accountOf(Backends::Kind kind) const
+{
+    return kind == Backends::Kind::Matrix ? m_matrixAccount : m_account;
+}
+
+// One process per backend. Both run side by side, so every signal keeps the
+// backend it came from: an envelope of the Matrix backend must not change the
+// state of the Signal one.
+void MainWindow::wireBackend(SignalCli &client, Backends::Kind kind)
+{
+    connect(&client, &SignalCli::envelopeReceived, this, &MainWindow::onEnvelope);
+    connect(&client, &SignalCli::attachmentDownloaded, this, &MainWindow::onAttachmentDownloaded);
+    connect(&client, &SignalCli::backlogChanged, this, [this] { updateBacklogTitle(); });
+    connect(&client, &SignalCli::stopped, this, [this, kind](const QString &reason) {
+        Q_UNUSED(reason)
+        if (kind != m_backend) return; // the other backend keeps its state
+        m_localTypingTimer.stop();
+        m_localTypingKey.clear();
+        m_typingUntil.clear();
+        updateTypingIndicator();
+        setConnected(false);
+    });
+}
+
+// Authenticates one backend and starts its process. The other backend keeps
+// running: the chats of both are in the window, and a message goes to the
+// backend that owns its chat.
+void MainWindow::connectBackend(Backends::Kind kind)
 {
     // Everything here is asynchronous so the window never freezes while the backend
     // starts. The version is read on every (re)connect, so an update of corvus-cli
     // is noticed without restarting the GUI.
-    const int gen = ++m_connectGen;
-    flushStaged(); // nothing that was received may be lost by the restart
-    m_cli.stop();
-    setConnected(false);
+    const int gen = ++connectGenOf(kind);
+    const QString path = Backends::resolve(kind);
+    if (path.isEmpty() || !Backends::enabled(kind)) {
+        cliFor(kind).stop();
+        return;
+    }
 
-    m_cli.queryVersion([this, gen](const SignalCli::Result &r, const QString &version) {
-        if (gen != m_connectGen) return;
+    flushStaged(); // nothing that was received may be lost by the restart
+    cliFor(kind).stop();
+    cliFor(kind).setExecutable(path);
+    cliFor(kind).setSecret(m_historySecret);
+    if (!m_prevCliSecret.isEmpty()) cliFor(kind).setPreviousSecret(m_prevCliSecret);
+    if (kind == m_backend) setConnected(false);
+
+    cliFor(kind).queryVersion([this, kind, gen](const SignalCli::Result &r, const QString &version) {
+        if (gen != connectGenOf(kind)) return;
         if (!r.ok) {
-            showCliProblem(tr("corvus-cli could not be run."), r);
+            showCliProblem(tr("%1 could not be run.").arg(Backends::program(kind)), r);
             return;
         }
-        // A backend is either the Signal one or the Matrix one:
         //   "corvus-cli 0.1.0 [(<commit>)] compatible with signal-cli 0.14.9"
         //   "corvus-matrix 0.1.0 [(<commit>)]"
         // m_version is the signal-cli version corvus-cli is compatible with: some feature
         // checks depend on it. The Matrix backend has no such version, so m_version stays
         // empty and every Signal-only feature check below is off.
         Backends::Kind reported = Backends::Kind::Signal;
-        if (!Backends::kindOfVersionLine(version, &reported)) {
+        if (!Backends::kindOfVersionLine(version, &reported) || reported != kind) {
             showUnsupportedBackend(version);
             return;
         }
-        m_backend = reported;
-        Backends::setActive(m_backend);
         static const QRegularExpression backendVersion(
             QStringLiteral(R"(^(?:corvus-cli|corvus-matrix)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
         const QRegularExpressionMatch cm = backendVersion.match(version);
@@ -2025,64 +2059,97 @@ void MainWindow::connectAccount()
             showUnsupportedBackend(version);
             return;
         }
-        m_backendVersion = cm.captured(1);
-        m_backendBuild = cm.captured(2).toLower();
-        m_version = cm.captured(3);
+        if (kind == Backends::Kind::Signal) {
+            m_backendVersion = cm.captured(1);
+            m_backendBuild = cm.captured(2).toLower();
+            m_version = cm.captured(3);
+        }
         syncSettingsDialog();
 
-        m_cli.queryAccounts([this, gen](const SignalCli::Result &r, const QStringList &accounts) {
-            if (gen != m_connectGen) return;
+        cliFor(kind).queryAccounts([this, kind, gen](const SignalCli::Result &r, const QStringList &accounts) {
+            if (gen != connectGenOf(kind)) return;
             // A failing command is NOT "no account": report what actually went wrong.
             if (!r.ok && accounts.isEmpty()) {
                 showCliProblem(tr("The accounts could not be listed."), r);
                 return;
             }
             if (accounts.isEmpty()) {
-                setConnected(false);
+                if (kind == m_backend) setConnected(false);
                 refreshAccountsMenu();
+                if (kind != m_backend) return; // not the backend in front of the user
                 const bool add = QMessageBox::question(
-                                     this, tr("No %1 account").arg(Backends::name(m_backend)),
+                                     this, tr("No %1 account").arg(Backends::name(kind)),
                                      tr("%1 reports that no account is set up yet.\n\nAdd one now?")
-                                         .arg(Backends::program(m_backend))) == QMessageBox::Yes;
-                if (add && gen == m_connectGen)
-                    addBackendAccount(static_cast<int>(m_backend));
+                                         .arg(Backends::program(kind))) == QMessageBox::Yes;
+                if (add && gen == connectGenOf(kind)) addBackendAccount(static_cast<int>(kind));
                 return;
             }
 
             QSettings s;
-            m_account = s.value(QStringLiteral("account")).toString();
-            if (!accounts.contains(m_account)) {
+            QString account = s.value(Backends::accountKey(kind)).toString();
+            if (!accounts.contains(account)) {
                 if (accounts.size() == 1) {
-                    m_account = accounts.first();
-                } else {
+                    account = accounts.first();
+                } else if (kind == m_backend) {
                     bool ok = false;
-                    m_account = QInputDialog::getItem(this, tr("Choose account"), tr("Account:"), accounts, 0, false, &ok);
+                    account = QInputDialog::getItem(this, tr("Choose account"), tr("Account:"), accounts, 0, false, &ok);
                     if (!ok) {
                         setConnected(false);
                         return;
                     }
+                } else {
+                    account = accounts.first();
                 }
-                s.setValue(QStringLiteral("account"), m_account);
             }
-            if (gen != m_connectGen) return; // reconnect requested while a dialog was open
+            if (gen != connectGenOf(kind)) return; // reconnect requested while a dialog was open
 
-            m_view->setSelfKey(m_account);
-            m_convs.setAccount(m_account);
+            if (kind == Backends::Kind::Matrix) {
+                m_matrixAccount = account;
+            } else {
+                m_account = account;
+                // The profile page and the keychain look at this one.
+                s.setValue(QStringLiteral("account"), account);
+            }
             // The account is remembered per backend, so switching back later lands on
             // the same one.
-            s.setValue(Backends::accountKey(m_backend), m_account);
-            // A reconnect while an import was running invalidates the old replay chain.
-            m_importActive = false;
-            m_importSeen.clear();
-            closeImportScreen();
-            beginCatchUp();
-            m_cli.start(m_account);
-            setConnected(true);
-            loadContactsAndGroups();
-            startHistoryImportReplay();
+            s.setValue(Backends::accountKey(kind), account);
+            if (kind == m_backend) {
+                m_view->setSelfKey(account);
+                m_convs.setAccount(account);
+            }
+            if (kind == Backends::Kind::Signal) {
+                // A reconnect while an import was running invalidates the old replay chain.
+                m_importActive = false;
+                m_importSeen.clear();
+                closeImportScreen();
+                beginCatchUp();
+            }
+            cliFor(kind).start(account);
+            if (kind == m_backend) setConnected(true);
+            loadContactsAndGroups(kind);
+            if (kind == Backends::Kind::Signal) startHistoryImportReplay();
             refreshAccountsMenu();
+            refreshList();
         });
     });
+}
+
+// The backend in front of the user, plus every other one that is on and has an
+// account: both run at the same time.
+void MainWindow::startBackends()
+{
+    connectBackend(m_backend);
+    for (const Backends::Kind other : Backends::all()) {
+        if (other == m_backend) continue;
+        if (!Backends::enabled(other) || Backends::resolve(other).isEmpty()) continue;
+        if (QSettings().value(Backends::accountKey(other)).toString().isEmpty()) continue;
+        connectBackend(other);
+    }
+}
+
+void MainWindow::connectAccount()
+{
+    connectBackend(m_backend);
 }
 
 void MainWindow::showCliProblem(const QString &title, const SignalCli::Result &r)
@@ -2289,12 +2356,12 @@ static QString contactProfileName(const QJsonObject &c)
     return c.value(QStringLiteral("profileName")).toString().trimmed();
 }
 
-void MainWindow::loadContactsAndGroups()
+void MainWindow::loadContactsAndGroups(Backends::Kind kind)
 {
     // Our own UUID: messages from others mention us by UUID, but m_account is the phone number.
     // Without this alias such a mention is not recognised as "us" and has no name.
     if (!m_account.isEmpty() && m_account.startsWith(QLatin1Char('+'))) {
-        m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("recipients"), QJsonArray{m_account}}},
+        cliFor(kind).call(QStringLiteral("listContacts"), {{QStringLiteral("recipients"), QJsonArray{m_account}}},
                    [this](const QJsonValue &res, const QString &err) {
             if (!err.isEmpty()) {
                 qWarning() << "[corvus-mention-dbg] self listContacts failed:" << err;
@@ -2322,7 +2389,7 @@ void MainWindow::loadContactsAndGroups()
     }
     // Names for people who are not in the address book (typically other group members): only
     // needed to label @mentions. Separate request so that a failure here changes nothing else.
-    m_cli.call(QStringLiteral("listContacts"), {{QStringLiteral("allRecipients"), true}},
+    cliFor(kind).call(QStringLiteral("listContacts"), {{QStringLiteral("allRecipients"), true}},
                [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) return;
         for (const QJsonValue &cv : res.toArray()) {
@@ -2338,7 +2405,7 @@ void MainWindow::loadContactsAndGroups()
     m_avatarTried.clear(); // ask signal-cli again, avatars may have changed
     m_avatarBusy.clear();
     m_avatarInFlight = 0;
-    m_cli.call(QStringLiteral("listContacts"), {}, [this](const QJsonValue &res, const QString &err) {
+    cliFor(kind).call(QStringLiteral("listContacts"), {}, [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             return;
         }
@@ -2417,7 +2484,7 @@ void MainWindow::loadContactsAndGroups()
         checkIdentities(); // any safety number that changed while Corvus was not running
     });
 
-    refreshGroups();
+    refreshGroups({}, kind);
 }
 
 // An empty one-to-one chat that nobody is using: no message, no draft, no pending send, not
@@ -2463,9 +2530,9 @@ void MainWindow::pruneEmptyChats()
     });
 }
 
-void MainWindow::refreshGroups(std::function<void()> done)
+void MainWindow::refreshGroups(std::function<void()> done, Backends::Kind kind)
 {
-    m_cli.call(QStringLiteral("listGroups"), {}, [this, done](const QJsonValue &res, const QString &err) {
+    cliFor(kind).call(QStringLiteral("listGroups"), {}, [this, done, kind](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) return;
         QList<GroupInfo::Info> invitations;
         QSet<QString> left; // groups the backend knows and we are no longer a member of
@@ -2557,7 +2624,7 @@ void MainWindow::updateInvitations(const QList<GroupInfo::Info> &invitations)
 void MainWindow::openGroupInvitations()
 {
     if (m_invitations.isEmpty()) return;
-    if (!m_cli.isRunning()) {
+    if (!m_cli.isRunning()) { // group invitations come from Signal
         return;
     }
     auto *dialog = new GroupInvitesDialog(m_cli, m_invitations, this);
@@ -2609,7 +2676,7 @@ void MainWindow::updateRecordingUi()
 
 void MainWindow::startVoiceRecording()
 {
-    if (!m_cli.isRunning() || !m_convs.contains(m_current) || m_recorder->isRecording()) return;
+    if (!cli().isRunning() || !m_convs.contains(m_current) || m_recorder->isRecording()) return;
     if (!m_editKey.isEmpty()) {
         return;
     }
@@ -2675,7 +2742,7 @@ void MainWindow::updateGroupActions()
 
 void MainWindow::newGroup()
 {
-    if (!m_cli.isRunning()) {
+    if (!m_cli.isRunning() || Backends::kindOfConversation(m_current) != Backends::Kind::Signal) {
         return;
     }
     auto *dialog = new GroupDialog(m_cli, m_account, QString(), groupContacts(),
@@ -2698,7 +2765,7 @@ void MainWindow::openGroupSettings(const QString &key)
 {
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || !it->isGroup) return;
-    if (!m_cli.isRunning()) {
+    if (!m_cli.isRunning() || Backends::kindOfConversation(key) != Backends::Kind::Signal) {
         return;
     }
     auto *dialog = new GroupDialog(m_cli, m_account, key.mid(2), groupContacts(),
@@ -2736,10 +2803,10 @@ void MainWindow::editNickname(const QString &key)
 void MainWindow::updateGroupMember(const QString &groupKey, const QString &param, const QString &id,
                                    const QString &failure)
 {
-    if (!m_cli.isRunning() || !groupKey.startsWith(QLatin1String("g:")) || id.isEmpty()) return;
+    if (!cliForChat(groupKey).isRunning() || !groupKey.startsWith(QLatin1String("g:")) || id.isEmpty()) return;
     QJsonObject params = GroupInfo::memberParams(param, {id});
     params[QStringLiteral("groupId")] = groupKey.mid(2);
-    m_cli.call(QStringLiteral("updateGroup"), params, [this, failure](const QJsonValue &, const QString &err) {
+    cli().call(QStringLiteral("updateGroup"), params, [this, failure](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Group"), failure.arg(err));
             return;
@@ -2810,14 +2877,14 @@ void MainWindow::showMemberMenu(const QString &authorKey)
     options.avatar = memberAvatar(key, options.name);
     options.hasNickname = convIt != m_convs.constEnd() && !convIt->localNickname.isEmpty();
     options.blocked = convIt != m_convs.constEnd() && convIt->blocked;
-    options.canSafetyNumber = m_cli.isRunning();
+    options.canSafetyNumber = m_cli.isRunning() && Backends::kindOfConversation(key) == Backends::Kind::Signal;
     options.showAdmin = selfAdmin && member;
     options.isAdmin = memberAdmin;
     options.canRemove = selfAdmin && member;
     for (auto it = m_groupInfos.cbegin(); it != m_groupInfos.cend() && !options.canAddToGroup; ++it) {
         const GroupInfo::Info &other = it.value();
         if (it.key() == groupKey || !other.isMember || other.isTerminated || !other.canAddMembers(m_account)) continue;
-        if (!other.member(key) && !other.member(memberId)) options.canAddToGroup = m_cli.isRunning();
+        if (!other.member(key) && !other.member(memberId)) options.canAddToGroup = cli().isRunning();
     }
 
     auto *dialog = new GroupMemberDialog(options, this);
@@ -2851,7 +2918,7 @@ void MainWindow::showMemberMenu(const QString &authorKey)
 
 void MainWindow::joinGroupByLink()
 {
-    if (!m_cli.isRunning()) {
+    if (!m_cli.isRunning() || Backends::kindOfConversation(m_current) != Backends::Kind::Signal) {
         return;
     }
     bool ok = false;
@@ -2860,7 +2927,7 @@ void MainWindow::joinGroupByLink()
                                               QLineEdit::Normal, QString(), &ok)
                             .trimmed();
     if (!ok || uri.isEmpty()) return;
-    m_cli.call(QStringLiteral("joinGroup"), {{QStringLiteral("uri"), uri}},
+    cli().call(QStringLiteral("joinGroup"), {{QStringLiteral("uri"), uri}},
                [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Join group"), tr("Could not join the group: %1").arg(err));
@@ -3208,8 +3275,10 @@ void MainWindow::changeHistoryProtection()
             // with the new secret on its next start; until then the old secret is passed along.
             m_prevCliSecret = oldDialog.passphrase();
             m_historySecret = newSecret;
-            m_cli.setSecret(m_historySecret);
-            m_cli.setPreviousSecret(m_prevCliSecret);
+            for (const Backends::Kind kind : Backends::all()) {
+                cliFor(kind).setSecret(m_historySecret);
+                cliFor(kind).setPreviousSecret(m_prevCliSecret);
+            }
             QMessageBox::information(this, tr("Chat history"),
                                      tr("The history is now protected by the system keychain."));
             return;
@@ -3245,8 +3314,10 @@ void MainWindow::changeHistoryProtection()
             QMessageBox::warning(this, tr("Chat history"), error);
         m_prevCliSecret = oldSecret;
         m_historySecret = newDialog.passphrase();
-        m_cli.setSecret(m_historySecret);
-        m_cli.setPreviousSecret(m_prevCliSecret);
+        for (const Backends::Kind kind : Backends::all()) {
+            cliFor(kind).setSecret(m_historySecret);
+            cliFor(kind).setPreviousSecret(m_prevCliSecret);
+        }
         QMessageBox::information(this, tr("Chat history"),
                                  tr("The history is now protected by your passphrase."));
         return;
@@ -3262,8 +3333,10 @@ void MainWindow::changeHistoryProtection()
         if (rc == SC_OK) {
             m_prevCliSecret = dlg.oldPassphrase();
             m_historySecret = dlg.passphrase();
-            m_cli.setSecret(m_historySecret);
-            m_cli.setPreviousSecret(m_prevCliSecret);
+            for (const Backends::Kind kind : Backends::all()) {
+                cliFor(kind).setSecret(m_historySecret);
+                cliFor(kind).setPreviousSecret(m_prevCliSecret);
+            }
             QMessageBox::information(this, tr("Chat history"), tr("The passphrase has been changed."));
             return;
         }
@@ -3351,7 +3424,7 @@ void MainWindow::deleteMessage(int idx)
 
     const QString key = conversation.key;
     const qint64 timestamp = message.ts();
-    m_cli.call(QStringLiteral("remoteDelete"), params, [this, key, timestamp](const QJsonValue &, const QString &err) {
+    cli().call(QStringLiteral("remoteDelete"), params, [this, key, timestamp](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             return;
         }
@@ -3947,7 +4020,7 @@ void MainWindow::showSafetyNumber(const QString &key)
 {
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || it->isGroup) return;
-    if (!m_cli.isRunning()) {
+    if (!m_cli.isRunning() || Backends::kindOfConversation(key) != Backends::Kind::Signal) {
         return;
     }
     auto *dialog = new SafetyNumberDialog(m_cli, resolveKey(key), displayName(key), this);
@@ -4099,7 +4172,7 @@ void MainWindow::setExpiration(const QString &key, int seconds)
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || seconds < 0) return;
     if (it->isGroup) {
-        m_cli.call(QStringLiteral("updateGroup"),
+        cli().call(QStringLiteral("updateGroup"),
                    {{QStringLiteral("groupId"), key.mid(2)}, {QStringLiteral("expiration"), seconds}},
                    [this, key, seconds](const QJsonValue &, const QString &err) {
             if (!err.isEmpty()) {
@@ -4110,7 +4183,7 @@ void MainWindow::setExpiration(const QString &key, int seconds)
             persist(Records::expiration(key, seconds));
         });
     } else {
-        m_cli.call(QStringLiteral("updateContact"),
+        cli().call(QStringLiteral("updateContact"),
                    {{QStringLiteral("recipient"), resolveKey(key)}, {QStringLiteral("expiration"), seconds}},
                    [this, key, seconds](const QJsonValue &, const QString &err) {
             if (!err.isEmpty()) {
@@ -4530,7 +4603,7 @@ void MainWindow::fetchMissingAvatars()
 {
     // Only while connected (otherwise the request would just fail and never be retried).
     // Group members' pictures are needed for the chat view even if the chat list shows no avatars.
-    if (!m_cli.isRunning()) return;
+    if (!m_cli.isRunning() && !m_matrixCli.isRunning()) return;
     const bool listWanted = avatarsWanted();
     if (!listWanted && m_memberAvatarKeys.isEmpty()) return;
     constexpr int kMaxParallel = 4;
@@ -4541,13 +4614,14 @@ void MainWindow::fetchMissingAvatars()
         if (m_avatarInFlight >= kMaxParallel) return; // continues when a request finishes
         if (isNoteToSelf(key)) continue; // Note to Self keeps its drawn glyph, nothing to fetch
         if (m_avatarTried.contains(key) || m_avatarBusy.contains(key)) continue;
+        if (!cliForChat(key).isRunning()) continue;
         fetchAvatar(key);
     }
 }
 
 void MainWindow::refreshAvatar(const QString &key)
 {
-    if (!avatarsWanted() || !m_cli.isRunning()) return;
+    if (!avatarsWanted() || !cliForChat(key).isRunning()) return;
     if (m_avatarBusy.contains(key)) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (now - m_avatarFetchedMs.value(key, 0) < 60 * 1000) return; // a burst of messages is one request
@@ -4565,10 +4639,10 @@ void MainWindow::fetchAvatar(const QString &key)
     m_avatarFetchedMs.insert(key, QDateTime::currentMSecsSinceEpoch());
     ++m_avatarInFlight;
 
-    const int gen = m_connectGen;
+    const int gen = connectGenOf(Backends::kindOfConversation(key));
     // Apply the result (or give up) and go on with the next conversation.
     auto done = [this, key, gen](const QByteArray &data) {
-        if (gen != m_connectGen) return; // reconnect in between: everything restarts anyway
+        if (gen != connectGenOf(Backends::kindOfConversation(key))) return; // reconnect in between
         m_avatarInFlight = qMax(0, m_avatarInFlight - 1);
         m_avatarBusy.remove(key);
         const QImage img = data.isEmpty() ? QImage() : AttachmentUtil::imageFromData(data);
@@ -4595,19 +4669,19 @@ void MainWindow::fetchAvatar(const QString &key)
     };
 
     if (isGroup) {
-        m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("groupId"), key.mid(2)}},
+        cliForChat(key).call(QStringLiteral("getAvatar"), {{QStringLiteral("groupId"), key.mid(2)}},
                    [done, dataOf](const QJsonValue &res, const QString &err) { done(err.isEmpty() ? dataOf(res) : QByteArray()); });
         return;
     }
     // Contact avatar first (set in the address book), then the person's own profile picture.
-    m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("contact"), key}},
+    cliForChat(key).call(QStringLiteral("getAvatar"), {{QStringLiteral("contact"), key}},
                [this, key, done, dataOf](const QJsonValue &res, const QString &err) {
                    const QByteArray data = err.isEmpty() ? dataOf(res) : QByteArray();
                    if (!data.isEmpty()) {
                        done(data);
                        return;
                    }
-                   m_cli.call(QStringLiteral("getAvatar"), {{QStringLiteral("profile"), key}},
+                   cliForChat(key).call(QStringLiteral("getAvatar"), {{QStringLiteral("profile"), key}},
                               [done, dataOf](const QJsonValue &res2, const QString &err2) {
                                   done(err2.isEmpty() ? dataOf(res2) : QByteArray());
                               });
@@ -4690,6 +4764,20 @@ void MainWindow::switchConversation(const QString &key)
 void MainWindow::openConversation(const QString &key)
 {
     if (!m_convs.contains(key)) return;
+    // Both backends can run at once, so the window follows the chat: its backend
+    // decides the feature checks, the connection state and who "we" are.
+    const Backends::Kind kind = Backends::kindOfConversation(key);
+    if (kind != m_backend) {
+        m_backend = kind;
+        Backends::setActive(kind);
+        if (!accountOf(kind).isEmpty()) {
+            m_view->setSelfKey(accountOf(kind));
+            m_convs.setAccount(accountOf(kind));
+        }
+        setConnected(cliFor(kind).isRunning());
+        refreshAccountsMenu();
+        syncSettingsDialog();
+    }
     switchConversation(key); // stashes the old chat's draft, restores this chat's draft
     m_convs.setField(m_current, QStringLiteral("unread"), 0);
     showConversation();
@@ -5352,7 +5440,7 @@ void MainWindow::fetchContactAvatar(const QString &key, qint64 ts, const QString
     m_thumbPending.insert(token);
     QJsonObject params{{QStringLiteral("id"), m.contactAvatarId}};
     addRecipient(params, conversationIt.value());
-    m_cli.call(QStringLiteral("getAttachment"), params,
+    cli().call(QStringLiteral("getAttachment"), params,
                [this, key, ts, author, attempt, token](const QJsonValue &res, const QString &err) {
         m_thumbPending.remove(token);
         if (!err.isEmpty()) {
@@ -5507,6 +5595,12 @@ void MainWindow::newConversation()
 
 void MainWindow::onEnvelope(const QJsonObject &env)
 {
+    // The catch-up staging belongs to the Signal backlog. A message of the other
+    // backend is shown right away, no matter what the Signal one is doing.
+    if (sender() == &m_matrixCli) {
+        onEnvelopeNow(env);
+        return;
+    }
     if (m_catchingUp) {
         // Still receiving the backlog: stay in catch-up while envelopes keep coming, but never
         // longer than a minute, so a busy chat cannot hold back its notifications forever.
@@ -5674,6 +5768,9 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
         if (!pe.srcUuid.isEmpty()) m_profileNames.insert(pe.srcUuid, pe.srcName);
     }
     const QString key = group ? QStringLiteral("g:") + pe.groupId : (pe.outgoing ? resolveKey(pe.destination) : srcKey);
+    // "Me" in this chat: both backends can run at once, so the account of the chat's
+    // backend says which messages are ours.
+    const QString me = accountOfChat(key);
     if (key.isEmpty()) return;
 
     // corvus-cli saw an identity key it could not verify (L6): the same warning bar a
@@ -5729,7 +5826,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
         const QString gid = env.value(QStringLiteral("dataMessage")).toObject().value(QStringLiteral("groupInfo")).toObject()
                                 .value(QStringLiteral("groupId")).toString();
         const QString rkey = !gid.isEmpty() ? QStringLiteral("g:") + gid : key;
-        const QString reactor = pe.outgoing ? m_account : srcKey;
+        const QString reactor = pe.outgoing ? me : srcKey;
         applyReaction(rkey, pe.targetTs, {pe.targetNumber, pe.targetUuid}, reactor, pe.remove ? QString() : pe.emoji);
         return;
     }
@@ -5739,7 +5836,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
         const QString gid = env.value(QStringLiteral("dataMessage")).toObject().value(QStringLiteral("groupInfo")).toObject()
                                 .value(QStringLiteral("groupId")).toString();
         const QString pkey = !gid.isEmpty() ? QStringLiteral("g:") + gid : key;
-        const QString by = pe.outgoing ? m_account : srcKey;
+        const QString by = pe.outgoing ? me : srcKey;
         if (pe.kind == ParsedEnvelope::Pin)
             applyPin(pkey, pe.targetTs, {pe.targetNumber, pe.targetUuid}, by, pe.pinDurationSeconds,
                      QDateTime::currentMSecsSinceEpoch());
@@ -5754,13 +5851,13 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
                                 .value(QStringLiteral("groupId")).toString();
         const QString pkey = !gid.isEmpty() ? QStringLiteral("g:") + gid : key;
         if (pe.kind == ParsedEnvelope::PollVote) {
-            const QString voter = pe.outgoing ? m_account : srcKey;
+            const QString voter = pe.outgoing ? me : srcKey;
             const qint64 voteTs = env.value(QStringLiteral("timestamp")).toVariant().toLongLong();
             applyPollVote(pkey, pe.targetTs, {pe.targetNumber, pe.targetUuid}, voter, pe.pollOptionIndexes,
                           pe.pollVoteCount, voteTs > 0 ? voteTs : QDateTime::currentMSecsSinceEpoch());
         } else {
             // Only the author can end a poll; anything else is dropped.
-            const QString author = pe.outgoing ? m_account : srcKey;
+            const QString author = pe.outgoing ? me : srcKey;
             applyPollTerminate(pkey, pe.targetTs, {author});
         }
         return;
@@ -5768,7 +5865,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
 
     if (pe.kind == ParsedEnvelope::Delete) {
         // Only the author can delete a message for everyone (the phone or the other side).
-        const QString author = pe.outgoing ? m_account : srcKey;
+        const QString author = pe.outgoing ? me : srcKey;
         applyDelete(key, pe.targetTs, {author});
         return;
     }
@@ -5776,7 +5873,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
     if (pe.kind == ParsedEnvelope::Edit) {
         // Like the official clients: an edit is only applied to a known message written by the
         // same author. Anything else (unknown target, someone else's message) is dropped.
-        const QString author = pe.outgoing ? m_account : srcKey;
+        const QString author = pe.outgoing ? me : srcKey;
         applyEdit(key, pe.targetTs, {author}, pe.msg.text, pe.msg.ts(), pe.msg.textStyles, pe.msg.mentions);
         return;
     }
@@ -5786,7 +5883,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
     // even if their STOPPED typing event was delayed or lost.
     if (!pe.outgoing) applyTyping(key, srcKey, false);
     m.outgoing = pe.outgoing;
-    m.authorKey = pe.outgoing ? m_account : srcKey;
+    m.authorKey = pe.outgoing ? me : srcKey;
     if (m.outgoing && m.expiresInSeconds > 0) m.expirationStartMs = m.ts();
     if (m.viewOnce) {
         // Signal View Once messages contain only the photo: never surface a caption or quote,
@@ -5815,7 +5912,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
         const auto existingConversation = m_convs.constFind(key);
         if (existingConversation != m_convs.constEnd()) {
             for (const Message &existing : existingConversation->msgs) {
-                if (existing.ts() != m.ts() || !existing.outgoing || existing.authorKey != m_account)
+                if (existing.ts() != m.ts() || !existing.outgoing || existing.authorKey != me)
                     continue;
                 bool isPendingPreview = false;
                 for (auto pendingIt = m_pendingSends.cbegin(); pendingIt != m_pendingSends.cend(); ++pendingIt) {
@@ -5869,7 +5966,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env)
                 if (conversationIt != m_convs.constEnd()) {
                     for (const Message &message : conversationIt->msgs) {
                         if (message.ts() == temporaryTimestamp && message.outgoing &&
-                            message.authorKey == m_account) {
+                            message.authorKey == me) {
                             previewExists = true;
                             break;
                         }
@@ -5908,7 +6005,7 @@ void MainWindow::queueReadReceipt(const QString &key, qint64 timestamp, const QS
 
 void MainWindow::flushPendingReadReceipts(const QString &key)
 {
-    if (!m_notify.readReceipts || key.isEmpty() || !m_cli.isRunning() || !userIsLooking()) return;
+    if (!m_notify.readReceipts || key.isEmpty() || !cliForChat(key).isRunning() || !userIsLooking()) return;
     const auto pending = m_pendingReadReceipts.take(key);
 
     // Receipts to message authors keep their existing per-author batching. Linked-device
@@ -5922,7 +6019,7 @@ void MainWindow::flushPendingReadReceipts(const QString &key)
             QJsonObject params{{QStringLiteral("recipient"), it.key()},
                                {QStringLiteral("targetTimestamps"), it.value()},
                                {QStringLiteral("type"), QStringLiteral("read")}};
-            m_cli.call(QStringLiteral("sendReceipt"), params,
+            cli().call(QStringLiteral("sendReceipt"), params,
                        [this, key, timestamps = it.value(), author = it.key()](const QJsonValue &, const QString &error) {
                 if (error.isEmpty()) return;
                 qWarning() << "Could not send read receipt:" << error;
@@ -5969,7 +6066,7 @@ void MainWindow::enqueuePendingReadSync(const QString &key, qint64 timestamp, co
 void MainWindow::schedulePendingReadSyncs(const QString &key, int delayMs)
 {
     if (!m_notify.readReceipts || key.isEmpty() || key != m_current ||
-        !m_cli.isRunning() || !userIsLooking() || m_readSyncInFlight) return;
+        !cli().isRunning() || !userIsLooking() || m_readSyncInFlight) return;
     const auto it = m_pendingReadSyncs.constFind(key);
     if (it == m_pendingReadSyncs.cend() || it->isEmpty()) return;
 
@@ -5985,7 +6082,7 @@ void MainWindow::schedulePendingReadSyncs(const QString &key, int delayMs)
 void MainWindow::flushPendingReadSyncs(const QString &key)
 {
     if (!m_notify.readReceipts || key.isEmpty() || key != m_current ||
-        !m_cli.isRunning() || !userIsLooking() || m_readSyncInFlight) return;
+        !cliForChat(key).isRunning() || !userIsLooking() || m_readSyncInFlight) return;
     auto pending = m_pendingReadSyncs.find(key);
     if (pending == m_pendingReadSyncs.end() || pending->isEmpty()) return;
 
@@ -6007,7 +6104,7 @@ void MainWindow::flushPendingReadSyncs(const QString &key)
     if (reads.isEmpty()) return;
 
     m_readSyncInFlight = true;
-    m_cli.call(QStringLiteral("syncReadMessages"),
+    cli().call(QStringLiteral("syncReadMessages"),
                QJsonObject{{QStringLiteral("reads"), reads}},
                [this, key, batch = std::move(batch)](const QJsonValue &, const QString &error) {
         m_readSyncInFlight = false;
@@ -6247,7 +6344,7 @@ void MainWindow::updateTypingIndicator()
 
 void MainWindow::sendTypingStatus(const QString &key, bool stop)
 {
-    if (!m_cli.isRunning() || key.isEmpty() || !m_convs.contains(key) || isNoteToSelf(key)) return;
+    if (!cliForChat(key).isRunning() || key.isEmpty() || !m_convs.contains(key) || isNoteToSelf(key)) return;
     if (!stop && m_convs.value(key).blocked) return;
 
     QJsonObject params;
@@ -6257,7 +6354,7 @@ void MainWindow::sendTypingStatus(const QString &key, bool stop)
         params.insert(QStringLiteral("recipients"), QJsonArray{key});
     }
     params.insert(QStringLiteral("stop"), stop);
-    m_cli.call(QStringLiteral("sendTyping"), params, [](const QJsonValue &, const QString &error) {
+    cli().call(QStringLiteral("sendTyping"), params, [](const QJsonValue &, const QString &error) {
         if (!error.isEmpty()) qWarning() << "Could not send typing indicator:" << error;
     });
 }
@@ -6275,7 +6372,7 @@ void MainWindow::updateLocalTypingState()
 {
     if (m_loadingDraft) return;
     const QString text = m_input ? m_input->text().trimmed() : QString();
-    const bool eligible = m_notify.typingIndicators && m_cli.isRunning() && !m_current.isEmpty() &&
+    const bool eligible = m_notify.typingIndicators && cli().isRunning() && !m_current.isEmpty() &&
                           m_convs.contains(m_current) && !m_convs.value(m_current).blocked &&
                           !isNoteToSelf(m_current) && !text.isEmpty();
     if (!eligible) {
@@ -6584,7 +6681,7 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
         refreshList();
         ++started;
 
-        m_cli.call(QStringLiteral("send"), params,
+        cli().call(QStringLiteral("send"), params,
                    [this, pendingId, key](const QJsonValue &result, const QString &error) {
             auto it = m_pendingSends.find(pendingId);
             if (it == m_pendingSends.end()) return;
@@ -6784,7 +6881,7 @@ void MainWindow::sendMessage()
             showConversation(true);
     }
 
-    m_cli.call(QStringLiteral("send"), p,
+    cli().call(QStringLiteral("send"), p,
                [this, pendingId, key, text, rawText, rawRichText, rawCursor, rawMentionRanges, textStyles, files, quote, viewOnce, giphySentAnalyticsUrl, stageDir](const QJsonValue &res, const QString &err) {
         QDir(stageDir).removeRecursively();
         auto pendingIt = m_pendingSends.find(pendingId);
@@ -6971,7 +7068,7 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
 
     const QString key = c.key;
     const qint64 origTs = m.ts();
-    m_cli.call(QStringLiteral("send"), p, [this, key, origTs, text, textStyles, mentions](const QJsonValue &res, const QString &err) {
+    cli().call(QStringLiteral("send"), p, [this, key, origTs, text, textStyles, mentions](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             // The composer is already available; keep the failure visible without replacing its draft.
             return;
@@ -7002,7 +7099,7 @@ void MainWindow::sendReaction(int idx, const QString &emoji)
 
     const QString key = c.key;
     const qint64 ts = m.ts();
-    m_cli.call(QStringLiteral("sendReaction"), p, [this, key, ts, author, emoji, remove](const QJsonValue &, const QString &err) {
+    cli().call(QStringLiteral("sendReaction"), p, [this, key, ts, author, emoji, remove](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             return;
         }
@@ -7178,7 +7275,7 @@ void MainWindow::sendContactCard()
     if (key == m_current) showConversation(true);
     refreshList();
 
-    m_cli.call(QStringLiteral("sendContact"), p, [this, pendingId, key](const QJsonValue &res, const QString &err) {
+    cli().call(QStringLiteral("sendContact"), p, [this, pendingId, key](const QJsonValue &res, const QString &err) {
         auto pendingIt = m_pendingSends.find(pendingId);
         if (pendingIt == m_pendingSends.end()) return;
         if (!err.isEmpty() && !pendingIt->echoReceived) {
@@ -7270,7 +7367,7 @@ void MainWindow::createPoll()
     if (key == m_current) showConversation(true);
     refreshList();
 
-    m_cli.call(QStringLiteral("sendPollCreate"), p, [this, pendingId, key](const QJsonValue &res, const QString &err) {
+    cli().call(QStringLiteral("sendPollCreate"), p, [this, pendingId, key](const QJsonValue &res, const QString &err) {
         auto pendingIt = m_pendingSends.find(pendingId);
         if (pendingIt == m_pendingSends.end()) return;
         if (!err.isEmpty() && !pendingIt->echoReceived) {
@@ -7324,7 +7421,7 @@ void MainWindow::sendPollVote(int idx, int optionIndex)
     const QString key = c.key;
     const qint64 ts = m.ts();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    m_cli.call(QStringLiteral("sendPollVote"), p,
+    cli().call(QStringLiteral("sendPollVote"), p,
                [this, key, ts, indexes, voteCount, now](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             return;
@@ -7346,7 +7443,7 @@ void MainWindow::sendPollTerminate(int idx)
 
     const QString key = c.key;
     const qint64 ts = m.ts();
-    m_cli.call(QStringLiteral("sendPollTerminate"), p, [this, key, ts](const QJsonValue &, const QString &err) {
+    cli().call(QStringLiteral("sendPollTerminate"), p, [this, key, ts](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             return;
         }
@@ -7480,7 +7577,7 @@ void MainWindow::sendPin(int idx, qint64 durationSeconds)
     const QString key = c.key;
     const qint64 ts = m.latestTs();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    m_cli.call(QStringLiteral("sendPinMessage"), p, [this, key, ts, author, durationSeconds, now](const QJsonValue &,
+    cli().call(QStringLiteral("sendPinMessage"), p, [this, key, ts, author, durationSeconds, now](const QJsonValue &,
                                                                                                    const QString &err) {
         if (!err.isEmpty()) {
             return;
@@ -7510,7 +7607,7 @@ void MainWindow::sendUnpinFor(const PinInfo &pin)
     addRecipient(p, c);
 
     const QString key = c.key;
-    m_cli.call(QStringLiteral("sendUnpinMessage"), p, [this, key, pin](const QJsonValue &, const QString &err) {
+    cli().call(QStringLiteral("sendUnpinMessage"), p, [this, key, pin](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             return;
         }
@@ -7573,7 +7670,7 @@ void MainWindow::pumpThumbQueue()
     // the pipe busy; hundreds at once (the photos of a backlog) would delay the messages
     // behind them and pile up their decoded images in memory.
     constexpr int kMaxThumbParallel = 6;
-    if (!m_cli.isRunning()) return; // the jobs wait for the next connection
+    if (!m_cli.isRunning() && !m_matrixCli.isRunning()) return; // the jobs wait for the next connection
     while (m_thumbInFlight < kMaxThumbParallel && !m_thumbQueue.isEmpty()) {
         // During the catch-up only the open chat is served; the rest follows in endCatchUp().
         int index = -1;
@@ -7587,7 +7684,8 @@ void MainWindow::pumpThumbQueue()
         ThumbJob job = m_thumbQueue.takeAt(index);
         ++m_thumbInFlight;
         const int gen = m_thumbGen;
-        m_cli.call(job.method, job.params,
+        const QString jobKey = job.key;
+        cliForChat(jobKey).call(job.method, job.params,
                    [this, gen, cb = std::move(job.cb)](const QJsonValue &res, const QString &err) {
                        if (gen == m_thumbGen && m_thumbInFlight > 0) --m_thumbInFlight;
                        if (cb) cb(res, err);
@@ -7697,7 +7795,7 @@ void MainWindow::fetchThumbnails(const QString &key, qint64 ts, const QString &a
                                            return;
                                        }
                                        if (packFallback.isEmpty()) return;
-                                       m_cli.call(QStringLiteral("getSticker"), packFallback,
+                                       cli().call(QStringLiteral("getSticker"), packFallback,
                                                   [apply](const QJsonValue &res3, const QString &err3) {
                                                       if (err3.isEmpty()) apply(res3);
                                                   });
@@ -7764,7 +7862,7 @@ void MainWindow::fetchRequestAttachments(const QString &key)
             if (att.id.isEmpty() || !att.isImage() || !att.thumb.isEmpty()) continue;
             const QString author = effectiveAuthor(c, m);
             const qint64 ts = m.ts();
-            m_cli.call(QStringLiteral("downloadAttachment"), QJsonObject{{QStringLiteral("id"), att.id}},
+            cli().call(QStringLiteral("downloadAttachment"), QJsonObject{{QStringLiteral("id"), att.id}},
                        [this, key, ts, author](const QJsonValue &, const QString &err) {
                            if (!err.isEmpty()) return; // a missing pointer keeps the placeholder
                            fetchThumbnails(key, ts, author);
@@ -7780,7 +7878,7 @@ void MainWindow::deleteAttachmentFiles(const QList<Attachment> &attachments)
 {
     for (const Attachment &att : attachments) {
         if (att.id.isEmpty()) continue;
-        m_cli.call(QStringLiteral("deleteAttachment"), QJsonObject{{QStringLiteral("id"), att.id}},
+        cli().call(QStringLiteral("deleteAttachment"), QJsonObject{{QStringLiteral("id"), att.id}},
                    [this](const QJsonValue &, const QString &err) {
                        if (!err.isEmpty()) qWarning() << "Could not delete an attachment:" << err;
                    });
@@ -7843,7 +7941,7 @@ void MainWindow::fetchAttachmentData(const QString &key, const Attachment &att,
         }
         QJsonObject p{{QStringLiteral("packId"), att.stickerPackId()},
                       {QStringLiteral("stickerId"), att.stickerId()}};
-        m_cli.call(QStringLiteral("getSticker"), p, [decode, cb](const QJsonValue &res, const QString &err) {
+        cli().call(QStringLiteral("getSticker"), p, [decode, cb](const QJsonValue &res, const QString &err) {
             if (!err.isEmpty()) {
                 cb({}, err);
                 return;
@@ -7865,7 +7963,7 @@ void MainWindow::fetchAttachmentData(const QString &key, const Attachment &att,
         packFallback = QJsonObject{{QStringLiteral("packId"), att.stickerPackId()},
                                    {QStringLiteral("stickerId"), att.stickerId()}};
     }
-    m_cli.call(QStringLiteral("getAttachment"), p,
+    cli().call(QStringLiteral("getAttachment"), p,
                [this, key, id = att.id, decode, cb, packFallback](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             // The backend may have parked the file (F4): ask it to download it first.
@@ -7876,7 +7974,7 @@ void MainWindow::fetchAttachmentData(const QString &key, const Attachment &att,
                         return;
                     }
                     if (!packFallback.isEmpty()) {
-                        m_cli.call(QStringLiteral("getSticker"), packFallback,
+                        cli().call(QStringLiteral("getSticker"), packFallback,
                                    [decode, cb](const QJsonValue &res3, const QString &err3) {
                                        if (err3.isEmpty()) decode(res3);
                                        else cb({}, err3);
@@ -7902,7 +8000,7 @@ void MainWindow::downloadParkedAttachment(const QString &key, const QString &id,
         cb({}, tr("The attachment is no longer available."));
         return;
     }
-    m_cli.call(QStringLiteral("downloadAttachment"), QJsonObject{{QStringLiteral("id"), id}}, cb);
+    cli().call(QStringLiteral("downloadAttachment"), QJsonObject{{QStringLiteral("id"), id}}, cb);
 }
 
 void MainWindow::consumeViewOnce(const QString &key, qint64 timestamp, const QString &author, bool expired)
@@ -7934,7 +8032,7 @@ void MainWindow::consumeViewOnce(const QString &key, qint64 timestamp, const QSt
         QJsonObject receipt{{QStringLiteral("recipient"), author},
                             {QStringLiteral("targetTimestamps"), QJsonArray{QJsonValue(static_cast<qint64>(timestamp))}},
                             {QStringLiteral("type"), QStringLiteral("viewed")}};
-        m_cli.call(QStringLiteral("sendReceipt"), receipt, [this](const QJsonValue &, const QString &err) {
+        cli().call(QStringLiteral("sendReceipt"), receipt, [this](const QJsonValue &, const QString &err) {
             if (!err.isEmpty()) qWarning() << "Could not send View Once viewed receipt:" << err;
         });
     }
@@ -8218,8 +8316,10 @@ void MainWindow::refreshAccountsMenu()
 
         const bool on = Backends::enabled(kind);
         const bool isActive = on && kind == m_backend;
-        QString account = isActive ? m_account
-                                   : QSettings().value(Backends::accountKey(kind)).toString();
+        // Both backends can be signed in at once, so each one names its own account.
+        const QString account = !accountOf(kind).isEmpty()
+                                    ? accountOf(kind)
+                                    : QSettings().value(Backends::accountKey(kind)).toString();
         // Both backends are in the menu whether they are on or off: a turned off
         // backend must still be reachable, and its chats are gone from the list
         // until it is turned on again.
@@ -8246,7 +8346,7 @@ void MainWindow::refreshAccountsMenu()
         QAction *use = sub->addAction(tr("Use this backend"));
         use->setObjectName(QStringLiteral("useBackend-") + Backends::id(kind));
         use->setCheckable(true);
-        use->setChecked(isActive && m_cli.isRunning());
+        use->setChecked(isActive && cliFor(kind).isRunning());
         connect(use, &QAction::triggered, this, [this, kind] { activateBackend(static_cast<int>(kind)); });
 
         // Adding an account works the same way for both backends: Signal links a
@@ -8273,31 +8373,34 @@ void MainWindow::refreshAccountsMenu()
 void MainWindow::turnOffBackend(Backends::Kind which)
 {
     // The account stays remembered, so turning the backend on again finds it.
-    if (which == m_backend && !m_account.isEmpty())
+    if (which == Backends::Kind::Matrix && !m_matrixAccount.isEmpty())
+        QSettings().setValue(Backends::accountKey(which), m_matrixAccount);
+    else if (which == Backends::Kind::Signal && !m_account.isEmpty())
         QSettings().setValue(Backends::accountKey(which), m_account);
+
+    // Only this backend's process goes: the other one keeps running.
+    cliFor(which).stop();
+    if (which == Backends::Kind::Matrix) m_matrixAccount.clear();
 
     if (which != m_backend) {
         refreshList();
         return;
     }
 
-    // Hand over to the other backend when it is on and has an account. Otherwise
-    // Corvus has no connection, and its chats stay hidden until one is turned on.
+    // Hand over to a backend that still runs. Otherwise Corvus has no connection,
+    // and the chats of the closed backend stay hidden until it is turned on again.
     Backends::Kind next = which;
     for (const Backends::Kind other : Backends::all()) {
-        if (other == which || !Backends::enabled(other) || Backends::resolve(other).isEmpty()) continue;
-        if (QSettings().value(Backends::accountKey(other)).toString().isEmpty()) continue;
+        if (other == which || !Backends::enabled(other) || !cliFor(other).isRunning()) continue;
         next = other;
         break;
     }
-
     if (next != which) {
         activateBackend(static_cast<int>(next));
+        refreshList();
         return;
     }
 
-    // Nothing left to run: the program goes, and so does the account shown here.
-    m_cli.stop();
     setConnected(false);
     m_account.clear();
     QSettings().remove(QStringLiteral("account"));
@@ -8314,9 +8417,9 @@ void MainWindow::turnOffBackend(Backends::Kind which)
     showConversation();
 }
 
-// Switches Corvus over to another backend. One backend runs at a time: the line
-// protocol and the unlock are per process, and the chats of the other backend stay
-// in the shared history.
+// Makes a backend the one Corvus works in and makes sure its process runs. The
+// other backend keeps running: both accounts stay usable, and every chat keeps
+// sending through the backend that owns it.
 void MainWindow::activateBackend(int kindValue)
 {
     const auto kind = static_cast<Backends::Kind>(kindValue);
@@ -8329,22 +8432,19 @@ void MainWindow::activateBackend(int kindValue)
         chooseBackend(kind);
         return;
     }
-    if (kind == m_backend) {
-        connectAccount();
-        return;
-    }
 
-    // Remember the account of the backend we leave, then open the other one.
-    if (!m_account.isEmpty()) QSettings().setValue(Backends::accountKey(m_backend), m_account);
     Backends::setActive(kind);
     m_backend = kind;
-    m_cli.setExecutable(path);
-    QSettings s;
-    m_account = s.value(Backends::accountKey(kind)).toString();
-    s.setValue(QStringLiteral("account"), m_account);
-    m_cli.stop();
-    connectAccount();
+    m_view->setSelfKey(accountOf(kind));
+    if (!accountOf(kind).isEmpty()) m_convs.setAccount(accountOf(kind));
+
+    if (cliFor(kind).isRunning()) {
+        setConnected(true);
+    } else {
+        connectBackend(kind);
+    }
     refreshAccountsMenu();
+    refreshList();
 }
 
 // "Add account …" for either backend: Signal links a device with the phone,
@@ -8416,14 +8516,14 @@ void MainWindow::removeBackendAccount(int kindValue)
                 // is gone must not leave readable messages behind.
                 forgetMatrixHistory();
                 refreshAccountsMenu();
-                if (kind == m_backend) {
-                    // Nothing left to connect to: let the normal start ask for an
-                    // account again.
+                cliFor(kind).stop();
+                if (kind == Backends::Kind::Matrix) {
+                    m_matrixAccount.clear();
+                } else {
                     m_account.clear();
                     QSettings().remove(QStringLiteral("account"));
-                    m_cli.stop();
-                    connectAccount();
                 }
+                if (kind == m_backend) connectBackend(kind); // asks for an account again
             });
     connect(p, &QProcess::errorOccurred, this, [this, p, kind, program](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
@@ -8493,11 +8593,14 @@ void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver,
                 if (status == QProcess::NormalExit && code == 0) {
                     // Remember the account even before it was connected once, so the
                     // Accounts menu shows which account is waiting there.
-                    if (kind != m_backend) QSettings().setValue(Backends::accountKey(kind), user);
+                    QSettings().setValue(Backends::accountKey(kind), user);
                     QMessageBox::information(this, tr("Matrix"),
                                              out.isEmpty() ? tr("The account is ready.") : out);
+                    // Both backends can run at once: the new one simply joins.
+                    m_backend = kind;
+                    Backends::setActive(kind);
+                    connectBackend(kind);
                     refreshAccountsMenu();
-                    if (m_backend == kind) connectAccount();
                     return;
                 }
                 QMessageBox::warning(this, tr("Matrix sign-in failed"),
@@ -8847,8 +8950,11 @@ void MainWindow::performDuressWipe()
     m_stageTimer.stop();
     m_stageRunning = false;
 
-    // Stop the backend before its data is removed; stop() waits for the process to end.
+    // Stop the backends before their data is removed; stop() waits for the
+    // process to end.
     m_cli.stop();
+    m_matrixCli.stop();
+    m_matrixAccount.clear();
     setConnected(false);
     if (m_recorder && m_recorder->isRecording()) stopVoiceRecording(false);
 
@@ -9095,7 +9201,7 @@ void MainWindow::setBlocked(const QString &key, bool blocked)
     const auto it = m_convs.constFind(key);
     if (it == m_convs.constEnd() || it->blocked == blocked) return;
     const QString recipient = resolveKey(key);
-    m_cli.call(blocked ? QStringLiteral("block") : QStringLiteral("unblock"),
+    cli().call(blocked ? QStringLiteral("block") : QStringLiteral("unblock"),
                QJsonObject{{QStringLiteral("recipient"), QJsonArray{recipient}}},
                [this, key, blocked](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
@@ -9268,12 +9374,12 @@ void MainWindow::openSettings(int page)
     connect(adv, &AdvancedPage::backendEnabledChanged, this, [this](int kind, bool on) {
         const auto which = static_cast<Backends::Kind>(kind);
         Backends::setEnabled(which, on);
-        // Switching off the backend that is running stops its program and takes its
-        // chats out of the list; Corvus moves to the other backend when it can.
+        // Switching one off stops only its own program and takes its chats out of
+        // the list; switching one on starts it beside the other backend.
         if (!on) {
             turnOffBackend(which);
-        } else if (which == m_backend && !m_cli.isRunning()) {
-            connectAccount();
+        } else if (!cliFor(which).isRunning()) {
+            connectBackend(which);
         }
         refreshList();
         refreshAccountsMenu();
@@ -9325,7 +9431,7 @@ void MainWindow::reportProfileStatus(const QString &message, bool error)
 
 void MainWindow::loadSignalUsername()
 {
-    m_cli.call(QStringLiteral("listContacts"),
+    cli().call(QStringLiteral("listContacts"),
                {{QStringLiteral("recipients"), QJsonArray{m_account}}},
                [this](const QJsonValue &res, const QString &err) {
         if (!m_profilePage) return;
@@ -9516,7 +9622,7 @@ void MainWindow::sendSticker(const QString &packId, int stickerId, const QByteAr
     updateReplyBar();
     showConversation(true);
 
-    m_cli.call(QStringLiteral("send"), params,
+    cli().call(QStringLiteral("send"), params,
                [this, pendingId, key, quote](const QJsonValue &result, const QString &error) {
         auto it = m_pendingSends.find(pendingId);
         if (it == m_pendingSends.end()) return;
