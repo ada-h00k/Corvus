@@ -8223,6 +8223,16 @@ void MainWindow::refreshAccountsMenu()
         connect(use, &QAction::triggered, this, [this, kind] { activateBackend(static_cast<int>(kind)); });
 
         sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
+        // Removing an account needs a backend that can forget it. Matrix can
+        // (`logout` deletes the session and the local data); a Signal device is
+        // unlinked on the phone, so corvus-cli keeps listing it.
+        if (kind == Backends::Kind::Matrix) {
+            QAction *remove = sub->addAction(tr("Remove account …"));
+            remove->setObjectName(QStringLiteral("removeAccount-") + Backends::id(kind));
+            remove->setEnabled(!account.isEmpty());
+            connect(remove, &QAction::triggered, this,
+                    [this, kind] { removeBackendAccount(static_cast<int>(kind)); });
+        }
         sub->addSeparator();
         sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
     }
@@ -8286,6 +8296,65 @@ void MainWindow::addBackendAccount(int kindValue)
     MatrixAccountDialog dlg(this);
     if (dlg.exec() != QDialog::Accepted) return;
     runBackendLogin(kind, dlg.homeserver(), dlg.userId(), dlg.password(), dlg.recoveryKey());
+}
+
+// Removes an account from its backend and forgets it here. The messages stay in
+// the account on the server; only the session and the local data go.
+void MainWindow::removeBackendAccount(int kindValue)
+{
+    const auto kind = static_cast<Backends::Kind>(kindValue);
+    const QString account = kind == m_backend && !m_account.isEmpty()
+                                ? m_account
+                                : QSettings().value(Backends::accountKey(kind)).toString();
+    if (account.isEmpty()) return;
+    const QString program = Backends::resolve(kind);
+    if (program.isEmpty()) return;
+
+    const auto answer = QMessageBox::warning(
+        this, tr("Remove %1 account").arg(Backends::name(kind)),
+        tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted. "
+           "The messages stay in the %2 account.")
+            .arg(SignalCli::maskNumbers(account), Backends::name(kind)),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes) return;
+
+    auto *p = new QProcess(this);
+    p->setProgram(program);
+    p->setArguments({QStringLiteral("logout"), QStringLiteral("-a"), account});
+    p->setProcessEnvironment(SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret));
+
+    connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, p, kind, program](int code, QProcess::ExitStatus status) {
+                const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
+                const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+                p->deleteLater();
+                if (status != QProcess::NormalExit || code != 0) {
+                    QMessageBox::warning(this, tr("Remove %1 account").arg(Backends::name(kind)),
+                                         err.isEmpty() ? tr("%1 failed (exit code %2).\n\n%3")
+                                                             .arg(program)
+                                                             .arg(code)
+                                                             .arg(out)
+                                                       : err);
+                    return;
+                }
+                QSettings().remove(Backends::accountKey(kind));
+                refreshAccountsMenu();
+                if (kind == m_backend) {
+                    // Nothing left to connect to: let the normal start ask for an
+                    // account again.
+                    m_account.clear();
+                    QSettings().remove(QStringLiteral("account"));
+                    m_cli.stop();
+                    connectAccount();
+                }
+            });
+    connect(p, &QProcess::errorOccurred, this, [this, p, kind, program](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        p->deleteLater();
+        QMessageBox::warning(this, tr("Remove %1 account").arg(Backends::name(kind)),
+                             tr("%1 could not be started.").arg(program));
+    });
+    p->start();
 }
 
 // Runs `corvus-matrix login` and reports what it said. The password travels in the

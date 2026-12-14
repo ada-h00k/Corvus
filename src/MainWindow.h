@@ -121,6 +121,7 @@ private slots:
     // Accounts menu: switch to a backend, or add an account there.
     void activateBackend(int kind);
     void addBackendAccount(int kind);
+    void removeBackendAccount(int kind);
     void checkForUpdates();
     void showAbout();
     void changeHistoryProtection();
