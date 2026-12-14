@@ -41,14 +41,17 @@ entry to add another account, one to remove the account and the switch that
 turns the backend on or off. A backend whose
 program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
-avatars and read receipts; reactions, edits and polls are not there yet. The
-history of an encrypted account needs the recovery key of the key backup
-(Element → Settings → Encryption); without it only new messages show up. The
-**Chat** menu has one entry per backend for a new conversation, a new group and
-joining a group: Signal asks for a phone number or a group link, Matrix asks for
-a user id, a name with topic and invitations, or a room id, alias or link. Both
-backends can run at the same time: every chat sends through the backend that
-owns it, and Note to Self belongs to Signal.
+avatars, read receipts and device verification; reactions, edits and polls are
+not there yet. The history of an encrypted account needs the recovery key of the
+key backup (Element → Settings → Encryption), or a verified device; without
+either only new messages show up. **Accounts → Matrix → Verify this device …**
+compares seven emojis with another device of the account and verifies this one.
+The **Chat** menu has one entry per backend for a new conversation, a new group
+and joining a group: Signal asks for a phone number or a group link, Matrix asks
+for a user id, a name with topic and invitations, or a room id, alias or link.
+A backend that is switched off keeps no entries in that menu. Both backends can
+run at the same time: every chat sends through the backend that owns it, and Note
+to Self belongs to Signal.
 
 ## Install
 

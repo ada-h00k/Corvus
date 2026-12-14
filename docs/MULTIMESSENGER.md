@@ -395,7 +395,10 @@ project now starts with Matrix, so the phases are read like this:
   other one. Note to Self exists for Signal only. The **Chat** menu groups the
   backend-specific commands: **New conversation**, **New group** and **Join
   group** each have a Signal entry (phone number, group link) and a Matrix entry
-  (user id, room name and invites, room id or alias).
+  (user id, room name and invites, room id or alias). A backend that is turned
+  off keeps no entries in that menu. Matrix verifies a new device with the seven
+  emojis from **Accounts → Matrix → Verify this device …**; the backend drives the
+  flow and reports each step as a `verification` notification.
 * **A switched off backend owns no visible chat.** Unchecking its switch stops
   its program at once, and its chats leave the list: a chat key says which
   backend it belongs to (`@name:server` and `g:!room:server` are Matrix, a phone
@@ -423,8 +426,10 @@ project now starts with Matrix, so the phases are read like this:
   Matrix keys are `@…`/`!…`), but a switch shows both histories.
 
 `corvus-matrix` v0.1 implements: login, E2EE rooms, direct and group chats, text,
-replies, files, avatars, read receipts and typing. Reactions, edits, deletes,
-polls, pins, stickers, device verification and key backup follow.
+replies, files, avatars, read receipts, typing, key backup and device
+verification (seven emojis, started from Corvus, and accepting an incoming
+request is still open). Reactions, edits, deletes, polls, pins and stickers
+follow.
 
 ## 8. Phases
 
@@ -483,8 +488,8 @@ unchanged and green.
 **Started.** `corvus-matrix` v0.1 exists in [`corvus-matrix/`](../../corvus-matrix):
 login with a password, E2EE rooms, direct and group chats, text, replies, files,
 avatars, read receipts, typing, and the `describe` handshake. Still open from
-this phase: reactions, edits, redactions, polls, pins, device verification and
-key backup, and a conformance test against a real homeserver.
+this phase: reactions, edits, redactions, polls and pins, an answer to an
+incoming verification request, and a conformance test against a real homeserver.
 
 * New `corvus-matrix` process on `matrix-sdk` (Apache-2.0): login with
   password or SSO, device verification, sync loop, rooms and direct chats.

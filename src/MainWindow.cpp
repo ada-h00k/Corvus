@@ -21,6 +21,7 @@
 #include "LinkDialog.h"
 #include "LockDialog.h"
 #include "MatrixGroupDialog.h"
+#include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
 #include "SpellChecker.h"
@@ -1046,21 +1047,29 @@ MainWindow::MainWindow()
     // own entry wherever the answer differs (a phone number, a Matrix user id).
     QMenu *chat = menuBar()->addMenu(tr("&Chat"));
     QMenu *newConversationMenu = chat->addMenu(tr("New conversation"));
-    newConversationMenu->addAction(tr("Signal …"), QKeySequence::New, this, &MainWindow::newConversation);
-    newConversationMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixConversation);
+    m_backendMenus << newConversationMenu;
+    m_signalChatActions << newConversationMenu->addAction(tr("Signal …"), QKeySequence::New, this,
+                                                         &MainWindow::newConversation);
+    m_matrixChatActions << newConversationMenu->addAction(tr("Matrix …"), this,
+                                                         &MainWindow::newMatrixConversation);
     QMenu *newGroupMenu = chat->addMenu(tr("New group"));
-    newGroupMenu->addAction(tr("Signal …"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), this,
-                            &MainWindow::newGroup);
-    newGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixGroup);
+    m_backendMenus << newGroupMenu;
+    m_signalChatActions << newGroupMenu->addAction(tr("Signal …"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N),
+                                                  this, &MainWindow::newGroup);
+    m_matrixChatActions << newGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixGroup);
     QMenu *joinGroupMenu = chat->addMenu(tr("Join group"));
-    joinGroupMenu->addAction(tr("Signal via link …"), this, &MainWindow::joinGroupByLink);
-    joinGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::joinMatrixGroup);
+    m_backendMenus << joinGroupMenu;
+    m_signalChatActions << joinGroupMenu->addAction(tr("Signal via link …"), this, &MainWindow::joinGroupByLink);
+    m_matrixChatActions << joinGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::joinMatrixGroup);
     // A switch, not a one-way door: the entry (and Ctrl+K) hides the field again when
     // it is already visible, so no second control is needed to get rid of it.
     m_contactSearchAction =
         chat->addAction(tr("Search chats …"), QKeySequence(Qt::CTRL | Qt::Key_K), this, &MainWindow::toggleContactSearch);
     m_invitesAction = chat->addAction(tr("Group invitations …"), this, &MainWindow::openGroupInvitations);
     m_invitesAction->setEnabled(false);
+    // Invitations are a Signal group feature: the entry goes with that backend.
+    m_signalChatActions << m_invitesAction;
+    updateChatMenuActions();
     chat->addAction(tr("Reconnect"), QKeySequence(Qt::CTRL | Qt::Key_R), this, &MainWindow::reconnect);
     chat->addSeparator();
     chat->addAction(tr("Quit"), QKeySequence::Quit, this, &MainWindow::quitApplication);
@@ -1992,6 +2001,7 @@ void MainWindow::chooseBackend(Backends::Kind kind)
         connectBackend(kind);
     }
     refreshAccountsMenu();
+    updateChatMenuActions();
 }
 
 SignalCli &MainWindow::cliFor(Backends::Kind kind)
@@ -2011,6 +2021,7 @@ void MainWindow::wireBackend(SignalCli &client, Backends::Kind kind)
 {
     connect(&client, &SignalCli::envelopeReceived, this, &MainWindow::onEnvelope);
     connect(&client, &SignalCli::attachmentDownloaded, this, &MainWindow::onAttachmentDownloaded);
+    connect(&client, &SignalCli::verificationUpdated, this, &MainWindow::onBackendVerification);
     connect(&client, &SignalCli::backlogChanged, this, [this] { updateBacklogTitle(); });
     connect(&client, &SignalCli::stopped, this, [this, kind](const QString &reason) {
         Q_UNUSED(reason)
@@ -2033,6 +2044,9 @@ void MainWindow::connectBackend(Backends::Kind kind)
     // is noticed without restarting the GUI.
     const int gen = ++connectGenOf(kind);
     const QString path = Backends::resolve(kind);
+    // The program of a backend may be found now for the first time: it then gets
+    // its entries in the Chat menu.
+    updateChatMenuActions();
     if (path.isEmpty() || !Backends::enabled(kind)) {
         cliFor(kind).stop();
         return;
@@ -2863,6 +2877,90 @@ void MainWindow::openMatrixGroup(const QString &roomId)
         refreshList();
         showConversation();
     }, Backends::Kind::Matrix);
+}
+
+// Accounts → Matrix → Verify this device …: pick the other device, then compare
+// the seven emojis with it. The answers come back as verification updates.
+void MainWindow::verifyMatrixDevice()
+{
+    if (!m_matrixCli.isRunning()) {
+        QMessageBox::warning(this, tr("Matrix"),
+                             tr("Matrix is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    m_matrixCli.call(QStringLiteral("listDevices"), {}, [this](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Verify this device"),
+                                 tr("Could not read the devices: %1").arg(err));
+            return;
+        }
+        QStringList labels;
+        QStringList ids;
+        for (const QJsonValue &value : res.toObject().value(QStringLiteral("devices")).toArray()) {
+            const QJsonObject device = value.toObject();
+            const QString id = device.value(QStringLiteral("deviceId")).toString();
+            if (id.isEmpty()) continue;
+            QString name = device.value(QStringLiteral("displayName")).toString();
+            if (name.trimmed().isEmpty()) name = id;
+            if (device.value(QStringLiteral("verified")).toBool()) name += tr(" — verified");
+            labels << name;
+            ids << id;
+        }
+        if (ids.isEmpty()) {
+            QMessageBox::information(this, tr("Verify this device"),
+                                     tr("There is no other device for this account. Sign in with a "
+                                        "second device first, then verify from here."));
+            return;
+        }
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(this, tr("Verify this device"),
+                                                    tr("Verify this device with:"), labels, 0, false, &ok);
+        if (!ok || chosen.isEmpty()) return;
+        const int row = labels.indexOf(chosen);
+        if (row < 0) return;
+        m_matrixCli.call(QStringLiteral("verifyDevice"), {{QStringLiteral("deviceId"), ids[row]}},
+                         [this](const QJsonValue &, const QString &error) {
+            if (!error.isEmpty())
+                QMessageBox::warning(this, tr("Verify this device"),
+                                     tr("Could not start the verification: %1").arg(error));
+        });
+    });
+}
+
+void MainWindow::onBackendVerification(const QJsonObject &update)
+{
+    const QString state = update.value(QStringLiteral("state")).toString();
+    const QString flowId = update.value(QStringLiteral("flowId")).toString();
+    if (state == QLatin1String("compare")) {
+        QList<QPair<QString, QString>> emojis;
+        for (const QJsonValue &value : update.value(QStringLiteral("emoji")).toArray()) {
+            const QJsonObject emoji = value.toObject();
+            emojis.append({emoji.value(QStringLiteral("symbol")).toString(),
+                           emoji.value(QStringLiteral("description")).toString()});
+        }
+        auto *dialog = new MatrixVerifyDialog(update.value(QStringLiteral("device")).toString(), emojis, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &QDialog::finished, this, [this, flowId, dialog](int result) {
+            const bool match = result == QDialog::Accepted;
+            // A closed window is not a mismatch; it only gives the flow up.
+            const QString method = match || dialog->mismatched() ? QStringLiteral("confirmVerification")
+                                                                : QStringLiteral("cancelVerification");
+            m_matrixCli.call(method,
+                             {{QStringLiteral("flowId"), flowId}, {QStringLiteral("match"), match}},
+                             [](const QJsonValue &, const QString &) {});
+        });
+        dialog->show();
+        return;
+    }
+    if (state == QLatin1String("done")) {
+        QMessageBox::information(this, tr("Verify this device"), tr("This device is verified."));
+        return;
+    }
+    if (state == QLatin1String("cancelled") || state == QLatin1String("failed")) {
+        const QString reason = update.value(QStringLiteral("message")).toString();
+        QMessageBox::warning(this, tr("Verify this device"),
+                             reason.isEmpty() ? tr("The verification did not finish.") : reason);
+    }
 }
 
 void MainWindow::openGroupSettings(const QString &key)
@@ -8451,6 +8549,15 @@ void MainWindow::refreshAccountsMenu()
             profile->setEnabled(!account.isEmpty());
             connect(profile, &QAction::triggered, this, [this, kind] { openProfile(kind); });
 
+            // A Matrix device encrypts on its own: the messages of a matrix-sdk
+            // session are only trusted after the device is verified.
+            if (kind == Backends::Kind::Matrix) {
+                QAction *verify = sub->addAction(tr("Verify this device …"));
+                verify->setObjectName(QStringLiteral("verifyDevice-") + Backends::id(kind));
+                verify->setEnabled(!account.isEmpty());
+                connect(verify, &QAction::triggered, this, &MainWindow::verifyMatrixDevice);
+            }
+
             // Adding an account works the same way for both backends: Signal links a
             // device with the phone, Matrix signs in with homeserver, user and password.
             sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
@@ -8532,7 +8639,25 @@ void MainWindow::setBackendEnabled(Backends::Kind which, bool on)
     }
     refreshList();
     refreshAccountsMenu();
+    updateChatMenuActions();
     syncSettingsDialog();
+}
+
+// A turned off backend keeps no entries in the Chat menu: nothing there could work.
+void MainWindow::updateChatMenuActions()
+{
+    // Like the Accounts menu: a backend that is off or not installed has no entry.
+    const bool signal = Backends::enabled(Backends::Kind::Signal) &&
+                        !Backends::resolve(Backends::Kind::Signal).isEmpty();
+    const bool matrix = Backends::enabled(Backends::Kind::Matrix) &&
+                        !Backends::resolve(Backends::Kind::Matrix).isEmpty();
+    for (QAction *action : m_signalChatActions)
+        if (action) action->setVisible(signal);
+    for (QAction *action : m_matrixChatActions)
+        if (action) action->setVisible(matrix);
+    // A submenu with no entry left would only show an empty box.
+    for (QMenu *menu : m_backendMenus)
+        if (menu) menu->menuAction()->setVisible(signal || matrix);
 }
 
 void MainWindow::activateBackend(int kindValue)

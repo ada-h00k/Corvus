@@ -159,6 +159,8 @@ private:
     void turnOffBackend(Backends::Kind which);
     // The on/off switch of one backend, used by Settings → Advanced and the menu.
     void setBackendEnabled(Backends::Kind which, bool on);
+    // Hides the Chat menu entries of a backend that is turned off.
+    void updateChatMenuActions();
     // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
     // id) together with its stored messages and attachments.
     // Removing an account: stop the program, forget the account, delete its chats.
@@ -259,6 +261,9 @@ private:
     void newMatrixGroup();                        // Chat > New group > Matrix …
     void joinMatrixGroup();                       // Chat > Join group > Matrix …
     void openMatrixGroup(const QString &roomId);  // opens a room the backend just created or joined
+    // Device verification: Corvus starts the flow and follows it with a dialog.
+    void verifyMatrixDevice();
+    void onBackendVerification(const QJsonObject &update);
     void openGroupSettings(const QString &key);   // members, permissions, invite link, leave
     QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
     QString memberName(const QString &id) const;
@@ -530,6 +535,10 @@ private:
     bool m_composerConnected = false;
     QHash<QString, qint64> m_voiceFiles;    // recorded, not yet sent files -> duration in ms
     QAction *m_invitesAction = nullptr;
+    // The Chat menu entries of each backend, hidden while the backend is off.
+    QList<QAction *> m_signalChatActions;
+    QList<QAction *> m_matrixChatActions;
+    QList<QMenu *> m_backendMenus; // New conversation, New group, Join group
     QList<GroupInfo::Info> m_invitations;          // groups we are invited to but have not joined
     QLabel *m_safetyLabel = nullptr;
     QHash<QString, PendingSend> m_pendingSends; // visible previews until signal-cli confirms the send

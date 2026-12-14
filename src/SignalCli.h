@@ -102,6 +102,9 @@ signals:
     // corvus-cli finished downloading an attachment in its background worker (F4): the id
     // is the name the file is stored under (getAttachment / deleteAttachment).
     void attachmentDownloaded(const QString &id);
+    // A backend's device-verification flow moved on (Matrix): the update says
+    // which step it is in (`state`), e.g. `compare` with the seven emojis.
+    void verificationUpdated(const QJsonObject &update);
     // The number of queued incoming messages changed (0: the backlog is through).
     void backlogChanged(int pending);
     void logLine(const QString &line);
