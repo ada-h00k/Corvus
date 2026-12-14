@@ -8285,13 +8285,13 @@ void MainWindow::addBackendAccount(int kindValue)
     }
     MatrixAccountDialog dlg(this);
     if (dlg.exec() != QDialog::Accepted) return;
-    runBackendLogin(kind, dlg.homeserver(), dlg.userId(), dlg.password());
+    runBackendLogin(kind, dlg.homeserver(), dlg.userId(), dlg.password(), dlg.recoveryKey());
 }
 
 // Runs `corvus-matrix login` and reports what it said. The password travels in the
 // environment, not on the command line, so it does not show up in the process list.
 void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user,
-                                 const QString &password)
+                                 const QString &password, const QString &recoveryKey)
 {
     const QString program = Backends::resolve(kind);
     auto *p = new QProcess(this);
@@ -8300,6 +8300,8 @@ void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver,
                      user});
     QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
     env.insert(QStringLiteral("CORVUS_MATRIX_PASSWORD"), password);
+    // The recovery key is as sensitive as the password and opens the older history.
+    if (!recoveryKey.isEmpty()) env.insert(QStringLiteral("CORVUS_MATRIX_RECOVERY_KEY"), recoveryKey);
     p->setProcessEnvironment(env);
 
     connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,

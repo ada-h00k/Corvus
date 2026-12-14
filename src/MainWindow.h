@@ -139,7 +139,8 @@ private:
     bool ensureExecutable();
     void chooseBackend(Backends::Kind kind);
     void refreshAccountsMenu();
-    void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password);
+    void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password,
+                         const QString &recoveryKey);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();

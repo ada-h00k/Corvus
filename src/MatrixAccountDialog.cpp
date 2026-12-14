@@ -35,7 +35,18 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     m_password->setObjectName(QStringLiteral("matrixPassword"));
     m_password->setEchoMode(QLineEdit::Password);
     form->addRow(tr("Password:"), m_password);
+
+    // Optional: unlocks the messages that were written before this device existed.
+    m_recovery = new QLineEdit;
+    m_recovery->setObjectName(QStringLiteral("matrixRecoveryKey"));
+    m_recovery->setPlaceholderText(tr("optional: restore the older history"));
+    form->addRow(tr("Recovery key:"), m_recovery);
     lay->addLayout(form);
+
+    auto *keyHint = new QLabel(tr("The recovery key is in Element under Settings → Encryption → Recovery key. "
+                                 "Without it, only messages that arrive from now on are shown."));
+    keyHint->setWordWrap(true);
+    lay->addWidget(keyHint);
 
     // Says which account and which server the sign-in will use, so a typo shows
     // up here and not as an error from the server.
@@ -107,4 +118,10 @@ QString MatrixAccountDialog::userId() const
 QString MatrixAccountDialog::password() const
 {
     return m_password->text();
+}
+
+QString MatrixAccountDialog::recoveryKey() const
+{
+    // Element shows the key in groups of four; the spaces carry no meaning.
+    return QString(m_recovery->text()).remove(QLatin1Char(' ')).trimmed();
 }

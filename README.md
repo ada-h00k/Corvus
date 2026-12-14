@@ -39,9 +39,10 @@ the backends you switched on and installed, each with its account, an entry to
 add another account and an entry to switch Corvus over to it. A backend whose
 program is not installed does not appear there at all. Version 0.1 covers
 logging in, encrypted rooms, direct and group chats, text, replies, files,
-avatars and read receipts; reactions, edits, polls, device verification and key
-backup are not there yet. One backend runs at a time; switching keeps the
-account of the other one remembered.
+avatars and read receipts; reactions, edits and polls are not there yet. The
+history of an encrypted account needs the recovery key of the key backup
+(Element → Settings → Encryption); without it only new messages show up. One
+backend runs at a time; switching keeps the account of the other one remembered.
 
 ## Install
 

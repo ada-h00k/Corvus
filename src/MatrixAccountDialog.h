@@ -22,6 +22,9 @@ public:
     // `alice` becomes `@alice:matrix.org`, taken from the homeserver.
     QString userId() const;
     QString password() const;
+    // The key backup's recovery key. Empty when the user has none or does not want
+    // to give it; without it only new messages show up.
+    QString recoveryKey() const;
 
     void accept() override;
 
@@ -31,5 +34,6 @@ private:
     QLineEdit *m_homeserver;
     QLineEdit *m_user;
     QLineEdit *m_password;
+    QLineEdit *m_recovery;
     QLabel *m_hint;
 };
