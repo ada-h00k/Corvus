@@ -1154,8 +1154,9 @@ MainWindow::MainWindow()
         menu.addAction(tr("Media gallery …"), this, [this, key] { openMediaGallery(key); });
         // Each backend has its own settings dialog: the Signal one has members,
         // permissions and the invite link, the Matrix one name, topic, members and
-        // leaving the room.
-        if (conversation.isGroup)
+        // leaving the room. A Matrix direct chat is a room too, so it gets the
+        // same dialog and not only a group chat.
+        if (conversation.isGroup || Backends::kindOfConversation(key) == Backends::Kind::Matrix)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Matrix)
             menu.addAction(tr("Invite …"), this, [this, key] { inviteToGroup(key); });
@@ -3035,7 +3036,9 @@ void MainWindow::onBackendVerification(const QJsonObject &update)
 void MainWindow::openGroupSettings(const QString &key)
 {
     const auto it = m_convs.constFind(key);
-    if (it == m_convs.constEnd() || !it->isGroup) return;
+    if (it == m_convs.constEnd()) return;
+    // Signal: groups only. Matrix: every chat, because a direct chat is a room.
+    if (!it->isGroup && Backends::kindOfConversation(key) != Backends::Kind::Matrix) return;
     if (Backends::kindOfConversation(key) == Backends::Kind::Matrix) {
         openMatrixGroupSettings(key);
         return;
@@ -3052,12 +3055,14 @@ void MainWindow::openGroupSettings(const QString &key)
     dialog->show();
 }
 
-// Right click on a Matrix group → Group settings …: name, topic, members and
-// leaving the room. The homeserver decides what we may change; the dialog asks
-// the backend for that before it enables a field.
+// Right click on a Matrix chat → Group settings …: name, topic, members and
+// leaving the room. A direct chat is a room on Matrix as well, so it opens the
+// same dialog. The homeserver decides what we may change; the dialog asks the
+// backend for that before it enables a field.
 void MainWindow::openMatrixGroupSettings(const QString &key)
 {
-    if (!key.startsWith(QLatin1String("g:!"))) return;
+    if (Backends::kindOfConversation(key) != Backends::Kind::Matrix) return;
+    const bool isGroup = key.startsWith(QLatin1String("g:!"));
     if (!m_matrixCli.isRunning()) {
         QMessageBox::warning(this, tr("Matrix"),
                              tr("Matrix is not connected. Check the account in the Accounts menu."));
@@ -3070,7 +3075,7 @@ void MainWindow::openMatrixGroupSettings(const QString &key)
         if (contact.id == m_matrixAccount || members.contains(contact.id)) continue;
         contacts.append({contact.id, contact.name});
     }
-    auto *dialog = new MatrixGroupSettingsDialog(m_matrixCli, key.mid(2), contacts, this);
+    auto *dialog = new MatrixGroupSettingsDialog(m_matrixCli, key, isGroup, contacts, this);
     connect(dialog, &MatrixGroupSettingsDialog::roomChanged, this,
             [this] { refreshGroups({}, Backends::Kind::Matrix); });
     connect(dialog, &MatrixGroupSettingsDialog::roomLeft, this, [this] {

@@ -20,9 +20,9 @@ namespace {
 constexpr int kIdRole = Qt::UserRole;
 }
 
-MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QString &roomId,
+MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QString &key, bool isGroup,
                                                      const QList<Contact> &contacts, QWidget *parent)
-    : QDialog(parent), m_cli(cli), m_roomId(roomId), m_contacts(contacts)
+    : QDialog(parent), m_cli(cli), m_key(key), m_isGroup(isGroup), m_contacts(contacts)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Group settings"));
@@ -36,7 +36,7 @@ MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QStri
     // --- Details: the name and the topic of the room
     auto *details = new QWidget;
     auto *form = new QFormLayout(details);
-    m_roomLabel = new QLabel(m_roomId);
+    m_roomLabel = new QLabel;
     m_roomLabel->setObjectName(QStringLiteral("matrixRoomId"));
     m_roomLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_roomLabel->setWordWrap(true);
@@ -72,7 +72,7 @@ MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QStri
     root->addWidget(m_status);
 
     auto *bottom = new QHBoxLayout;
-    m_leaveButton = new QPushButton(tr("Leave group …"));
+    m_leaveButton = new QPushButton(m_isGroup ? tr("Leave group …") : tr("Leave chat …"));
     m_leaveButton->setObjectName(QStringLiteral("matrixGroupLeave"));
     bottom->addWidget(m_leaveButton);
     bottom->addStretch(1);
@@ -93,10 +93,23 @@ MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QStri
     };
     connect(m_nameEdit, &QLineEdit::textChanged, this, edited);
     connect(m_topicEdit, &QPlainTextEdit::textChanged, this, edited);
+    // Inviting people into a direct chat would turn it into a group; that is
+    // started from the Chat menu, not from here.
+    m_inviteButton->setVisible(m_isGroup);
 
     setBusy(true);
     setStatus(tr("Loading …"), false);
     reload();
+}
+
+QJsonObject MatrixGroupSettingsDialog::roomParams() const
+{
+    QJsonObject params;
+    if (m_key.startsWith(QLatin1String("g:!")))
+        params[QStringLiteral("roomId")] = m_key.mid(2);
+    else
+        params[QStringLiteral("userId")] = m_key; // a direct chat: the backend finds its room
+    return params;
 }
 
 QString MatrixGroupSettingsDialog::labelFor(const QJsonObject &person) const
@@ -128,7 +141,7 @@ void MatrixGroupSettingsDialog::setBusy(bool busy)
 void MatrixGroupSettingsDialog::reload()
 {
     QPointer<MatrixGroupSettingsDialog> self(this);
-    m_cli.call(QStringLiteral("roomInfo"), {{QStringLiteral("roomId"), m_roomId}},
+    m_cli.call(QStringLiteral("roomInfo"), roomParams(),
                [self](const QJsonValue &res, const QString &err) {
                    if (!self) return;
                    if (!err.isEmpty()) {
@@ -149,8 +162,10 @@ void MatrixGroupSettingsDialog::showInfo(const QJsonObject &info)
     m_name = info.value(QStringLiteral("name")).toString();
     m_topic = info.value(QStringLiteral("topic")).toString();
 
+    const QString roomId = info.value(QStringLiteral("id")).toString();
     m_showing = true;
     setWindowTitle(m_name.isEmpty() ? tr("Group settings") : tr("Group settings – %1").arg(m_name));
+    m_roomLabel->setText(roomId.isEmpty() ? m_key : roomId);
     m_nameEdit->setText(m_name);
     m_topicEdit->setPlainText(m_topic);
     m_members->clear();
@@ -200,8 +215,7 @@ void MatrixGroupSettingsDialog::save()
     if (m_busy || !m_loaded || !m_canEdit) return;
     const QString name = m_nameEdit->text().trimmed();
     if (name.isEmpty()) return;
-    QJsonObject params;
-    params[QStringLiteral("roomId")] = m_roomId;
+    QJsonObject params = roomParams();
     params[QStringLiteral("name")] = name;
     params[QStringLiteral("topic")] = m_topicEdit->toPlainText().trimmed();
     setBusy(true);
@@ -215,7 +229,7 @@ void MatrixGroupSettingsDialog::save()
             return;
         }
         self->setStatus(tr("Saved."), false);
-        emit self->roomChanged(self->m_roomId);
+        emit self->roomChanged(self->m_key);
         self->setBusy(true); // the reload picks the new state up
         self->reload();
     });
@@ -229,7 +243,7 @@ void MatrixGroupSettingsDialog::invite()
         if (m_memberIds.contains(contact.id)) continue;
         contacts.append({contact.id, contact.name});
     }
-    InviteMembersDialog dialog(m_name.isEmpty() ? m_roomId : m_name, contacts, this);
+    InviteMembersDialog dialog(m_name.isEmpty() ? m_key : m_name, contacts, this);
     if (dialog.exec() != QDialog::Accepted) return;
     const QStringList ids = dialog.invitees();
     if (ids.isEmpty()) return;
@@ -237,9 +251,9 @@ void MatrixGroupSettingsDialog::invite()
     setBusy(true);
     setStatus(tr("Inviting …"), false);
     QPointer<MatrixGroupSettingsDialog> self(this);
-    m_cli.call(QStringLiteral("invite"),
-               {{QStringLiteral("roomId"), m_roomId},
-                {QStringLiteral("userIds"), QJsonArray::fromStringList(ids)}},
+    QJsonObject params = roomParams();
+    params[QStringLiteral("userIds")] = QJsonArray::fromStringList(ids);
+    m_cli.call(QStringLiteral("invite"), params,
                [self](const QJsonValue &res, const QString &err) {
                    if (!self) return;
                    if (!err.isEmpty()) {
@@ -251,7 +265,7 @@ void MatrixGroupSettingsDialog::invite()
                    for (const QJsonValue &who : res.toObject().value(QStringLiteral("invited")).toArray())
                        invited << who.toString();
                    self->setStatus(tr("Invited: %1").arg(invited.join(QStringLiteral(", "))), false);
-                   emit self->roomChanged(self->m_roomId);
+                   emit self->roomChanged(self->m_key);
                    self->reload();
                });
 }
@@ -259,8 +273,8 @@ void MatrixGroupSettingsDialog::invite()
 void MatrixGroupSettingsDialog::leave()
 {
     if (m_busy || !m_loaded) return;
-    const QString title = m_name.isEmpty() ? m_roomId : m_name;
-    if (QMessageBox::question(this, tr("Leave group"),
+    const QString title = m_name.isEmpty() ? m_key : m_name;
+    if (QMessageBox::question(this, m_isGroup ? tr("Leave group") : tr("Leave chat"),
                               tr("Leave “%1”? You will stop receiving its messages.").arg(title.toHtmlEscaped()))
         != QMessageBox::Yes)
         return;
@@ -268,7 +282,7 @@ void MatrixGroupSettingsDialog::leave()
     setBusy(true);
     setStatus(tr("Leaving …"), false);
     QPointer<MatrixGroupSettingsDialog> self(this);
-    m_cli.call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), m_roomId}},
+    m_cli.call(QStringLiteral("leaveRoom"), roomParams(),
                [self](const QJsonValue &, const QString &err) {
                    if (!self) return;
                    if (!err.isEmpty()) {
@@ -276,7 +290,7 @@ void MatrixGroupSettingsDialog::leave()
                        self->setStatus(tr("Could not leave the group: %1").arg(err), true);
                        return;
                    }
-                   emit self->roomLeft(self->m_roomId);
+                   emit self->roomLeft(self->m_key);
                    self->accept();
                });
 }

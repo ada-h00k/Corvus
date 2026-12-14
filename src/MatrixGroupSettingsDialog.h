@@ -6,6 +6,7 @@
 #include <QList>
 #include <QStringList>
 
+class QJsonObject;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -13,8 +14,10 @@ class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
 
-// Right click on a Matrix group → Group settings …: the name, the topic, the
-// people in the room, inviting more of them and leaving the group.
+// Right click on a Matrix chat → Group settings …: the name, the topic, the
+// people in the room, inviting more of them and leaving the room. A direct chat
+// is a room as well on Matrix, so it uses the same dialog; only the invitation
+// is missing there.
 //
 // A Matrix homeserver decides what an account may change. The backend reports
 // that with the room info, and the fields stay disabled when we may not use
@@ -29,12 +32,14 @@ public:
         QString name; // what the user sees, may be the id
     };
 
-    MatrixGroupSettingsDialog(SignalCli &cli, const QString &roomId, const QList<Contact> &contacts,
-                              QWidget *parent = nullptr);
+    // `key` is the conversation: "g:!room:server" for a group, "@name:server"
+    // for a direct chat. `isGroup` only picks the wording of the buttons.
+    MatrixGroupSettingsDialog(SignalCli &cli, const QString &key, bool isGroup,
+                              const QList<Contact> &contacts, QWidget *parent = nullptr);
 
 signals:
-    void roomChanged(const QString &roomId); // name, topic or members changed
-    void roomLeft(const QString &roomId);    // we are no longer a member
+    void roomChanged(const QString &key); // name, topic or members changed
+    void roomLeft(const QString &key);    // we are no longer a member
 
 private:
     void reload();
@@ -46,9 +51,12 @@ private:
     void setStatus(const QString &text, bool error);
     void setBusy(bool busy);
     QString labelFor(const QJsonObject &person) const;
+    // The backend call parameters of this chat: a room id, or the peer of a direct chat.
+    QJsonObject roomParams() const;
 
     SignalCli &m_cli;
-    QString m_roomId;
+    QString m_key;
+    bool m_isGroup = false;
     QList<Contact> m_contacts;
     bool m_loaded = false;
     bool m_busy = false;

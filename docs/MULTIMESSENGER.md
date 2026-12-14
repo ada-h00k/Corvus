@@ -402,7 +402,9 @@ project now starts with Matrix, so the phases are read like this:
   Matrix group offers **Invite …** (people from the contacts to check, and a field
   for user ids or plain user names, `invite`) and **Group settings …**: the room
   name and topic (`updateRoom`), the members and invited people with their names
-  (`roomInfo`) and leaving the room (`leaveRoom`). A safety number is a Signal
+  (`roomInfo`) and leaving the room (`leaveRoom`). A normal Matrix chat opens the
+  same dialog, because a direct chat is a room as well; the backend finds the
+  room from the peer's user id and creates none. A safety number is a Signal
   thing, so a Matrix chat has no **View safety number** entry. A group chat
   takes its title from the room name the backend sends with every group message
   (`groupName`), so a chat that only a message created is never called "Group".

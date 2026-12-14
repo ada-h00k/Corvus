@@ -53,7 +53,8 @@ compares seven emojis with another device of the account and verifies this one.
 A right click on a Matrix group offers **Invite …** (pick people from the contacts
 or type user ids and plain user names such as `alice`) and **Group settings …**:
 the name, the topic, the members with their invited state, inviting more people
-and leaving the room. The homeserver decides what an account may change; the
+and leaving the room. A normal Matrix chat has the same settings, because Matrix
+keeps it in a room as well. The homeserver decides what an account may change; the
 fields stay disabled when it may not. A safety number is a Signal thing, so that
 entry is not in the menu of a Matrix chat — a Matrix device is verified instead.
 The **Chat** menu has one entry per backend for a new conversation, a new group
