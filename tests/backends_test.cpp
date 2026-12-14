@@ -109,6 +109,16 @@ int main(int argc, char **argv)
     CHECK(!Backends::kindOfVersionLine(QString(), &kind));
     CHECK(!Backends::kindOfVersionLine(QStringLiteral("corvus-cli"), &kind));
 
+    // A chat key says which backend owns the chat, so the list can hide the chats
+    // of a turned off backend and leave the other ones alone.
+    CHECK(Backends::kindOfConversation(QStringLiteral("@alice:example.org")) == Kind::Matrix);
+    CHECK(Backends::kindOfConversation(QStringLiteral("@me:matrix.org")) == Kind::Matrix);
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:!room:example.org")) == Kind::Matrix);
+    CHECK(Backends::kindOfConversation(QStringLiteral("+4915112345678")) == Kind::Signal);
+    CHECK(Backends::kindOfConversation(QStringLiteral("5f1c3a9e-1111-2222-3333-444455556666")) == Kind::Signal);
+    // A Signal group id is base64: no "!" after "g:", so it stays Signal.
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:AbCdEf0123456789")) == Kind::Signal);
+
     if (g_failed == 0)
         std::printf("backends_test: ok\n");
     else

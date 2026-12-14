@@ -135,6 +135,16 @@ QString accountKey(Kind kind)
     return QStringLiteral("backend/") + id(kind) + QStringLiteral("/account");
 }
 
+Kind kindOfConversation(const QString &key)
+{
+    // A Matrix group: "g:" and a room id, which starts with "!". Signal group ids
+    // are base64, so they never start with "!".
+    if (key.startsWith(QLatin1String("g:!"))) return Kind::Matrix;
+    // A Matrix direct chat: the peer's user id, "@name:server".
+    if (key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'))) return Kind::Matrix;
+    return Kind::Signal;
+}
+
 bool kindOfVersionLine(const QString &line, Kind *kind)
 {
     static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix)\s+\S)"));

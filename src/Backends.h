@@ -45,6 +45,12 @@ void setActive(Kind kind);
 // Where the last account of this backend is remembered.
 QString accountKey(Kind kind);
 
+// Which backend a chat belongs to, judged by its key: a Matrix chat is keyed by
+// the peer's user id (`@alice:example.org`) or by `g:` and a room id
+// (`g:!room:example.org`). A Signal chat is keyed by a phone number or a uuid.
+// The two never look alike, so the history can hold both at the same time.
+Kind kindOfConversation(const QString &key);
+
 // Reads "corvus-cli 1.9.0 (abc1234) compatible with signal-cli 0.14.9" and
 // "corvus-matrix 0.1.0" and says which backend reported it.
 bool kindOfVersionLine(const QString &line, Kind *kind);

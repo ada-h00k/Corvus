@@ -4235,6 +4235,13 @@ void MainWindow::updateConversationRow(const QString &key)
     updateTray();
 }
 
+// A turned off backend owns no visible chat: its history stays on disk and comes
+// back when the backend is turned on again.
+static bool backendOfChatIsOn(const QString &key)
+{
+    return Backends::enabled(Backends::kindOfConversation(key));
+}
+
 void MainWindow::refreshList()
 {
     // During the catch-up hundreds of messages arrive within seconds, and every one of them
@@ -4264,7 +4271,7 @@ void MainWindow::rebuildList()
 {
     // Note to Self: exists as soon as the account is known and is always visible,
     // pinned at the top of the list (like the official Signal Desktop client).
-    if (!m_account.isEmpty()) {
+    if (!m_account.isEmpty() && backendOfChatIsOn(m_account)) {
         const Conversation self = conv(m_account, tr("Note to Self"));
         if (self.title != tr("Note to Self")) m_convs.setField(m_account, QStringLiteral("title"), tr("Note to Self"));
     }
@@ -4284,6 +4291,7 @@ void MainWindow::rebuildList()
 
     int archivedCount = 0, archivedUnread = 0;
     for (const Conversation &c : snapshot) {
+        if (!backendOfChatIsOn(c.key)) continue;
         if (isHiddenChat(c)) continue;
         if (c.archived) {
             ++archivedCount;
@@ -4305,6 +4313,7 @@ void MainWindow::rebuildList()
 
     QList<const Conversation *> items;
     for (const Conversation &c : snapshot) {
+        if (!backendOfChatIsOn(c.key)) continue;
         if (!c.archived && isNoteToSelf(c.key)) continue; // pinned separately below (an archived one lives in the folder)
         if (isHiddenChat(c)) continue;
         if (c.archived == m_showArchived && matchesNeedle(c.key, c.title)) items.append(&c);
@@ -8204,17 +8213,35 @@ void MainWindow::refreshAccountsMenu()
     m_accountsMenu->clear();
 
     for (const Backends::Kind kind : Backends::all()) {
-        if (!Backends::enabled(kind)) continue;
         const QString path = Backends::resolve(kind);
         if (path.isEmpty()) continue; // not installed: nothing to configure
 
-        const bool isActive = kind == m_backend;
+        const bool on = Backends::enabled(kind);
+        const bool isActive = on && kind == m_backend;
         QString account = isActive ? m_account
                                    : QSettings().value(Backends::accountKey(kind)).toString();
-        QMenu *sub = m_accountsMenu->addMenu(
-            account.isEmpty() ? tr("%1 — no account").arg(Backends::name(kind))
-                              : tr("%1 — %2").arg(Backends::name(kind), SignalCli::maskNumbers(account)));
+        // Both backends are in the menu whether they are on or off: a turned off
+        // backend must still be reachable, and its chats are gone from the list
+        // until it is turned on again.
+        const QString title = !on ? tr("%1 — turned off").arg(Backends::name(kind))
+                                  : account.isEmpty()
+                                        ? tr("%1 — no account").arg(Backends::name(kind))
+                                        : tr("%1 — %2").arg(Backends::name(kind), SignalCli::maskNumbers(account));
+        QMenu *sub = m_accountsMenu->addMenu(title);
         sub->setObjectName(QStringLiteral("accountsMenu-") + Backends::id(kind));
+
+        if (!on) {
+            QAction *turnOn = sub->addAction(tr("Turn on this backend"));
+            turnOn->setObjectName(QStringLiteral("turnOnBackend-") + Backends::id(kind));
+            connect(turnOn, &QAction::triggered, this, [this, kind] {
+                Backends::setEnabled(kind, true);
+                activateBackend(static_cast<int>(kind));
+                syncSettingsDialog();
+            });
+            sub->addSeparator();
+            sub->addAction(tr("Choose program …"), this, [this, kind] { chooseBackend(kind); });
+            continue;
+        }
 
         QAction *use = sub->addAction(tr("Use this backend"));
         use->setObjectName(QStringLiteral("useBackend-") + Backends::id(kind));
@@ -8222,6 +8249,8 @@ void MainWindow::refreshAccountsMenu()
         use->setChecked(isActive && m_cli.isRunning());
         connect(use, &QAction::triggered, this, [this, kind] { activateBackend(static_cast<int>(kind)); });
 
+        // Adding an account works the same way for both backends: Signal links a
+        // device with the phone, Matrix signs in with homeserver, user and password.
         sub->addAction(tr("Add account …"), this, [this, kind] { addBackendAccount(static_cast<int>(kind)); });
         // Removing an account needs a backend that can forget it. Matrix can
         // (`logout` deletes the session and the local data); a Signal device is
@@ -8239,6 +8268,50 @@ void MainWindow::refreshAccountsMenu()
 
     m_accountsMenu->addSeparator();
     m_accountsMenu->addAction(tr("Backend settings …"), this, [this] { openSettings(5); });
+}
+
+void MainWindow::turnOffBackend(Backends::Kind which)
+{
+    // The account stays remembered, so turning the backend on again finds it.
+    if (which == m_backend && !m_account.isEmpty())
+        QSettings().setValue(Backends::accountKey(which), m_account);
+
+    if (which != m_backend) {
+        refreshList();
+        return;
+    }
+
+    // Hand over to the other backend when it is on and has an account. Otherwise
+    // Corvus has no connection, and its chats stay hidden until one is turned on.
+    Backends::Kind next = which;
+    for (const Backends::Kind other : Backends::all()) {
+        if (other == which || !Backends::enabled(other) || Backends::resolve(other).isEmpty()) continue;
+        if (QSettings().value(Backends::accountKey(other)).toString().isEmpty()) continue;
+        next = other;
+        break;
+    }
+
+    if (next != which) {
+        activateBackend(static_cast<int>(next));
+        return;
+    }
+
+    // Nothing left to run: the program goes, and so does the account shown here.
+    m_cli.stop();
+    setConnected(false);
+    m_account.clear();
+    QSettings().remove(QStringLiteral("account"));
+    if (Backends::kindOfConversation(m_current) == which) {
+        m_current.clear();
+        m_input->clear();
+        m_replyQuote = Quote();
+        m_pendingFiles.clear();
+        m_pendingGifAnalyticsUrl.clear();
+        updateReplyBar();
+        updateAttachBar();
+    }
+    refreshList();
+    showConversation();
 }
 
 // Switches Corvus over to another backend. One backend runs at a time: the line
@@ -8361,19 +8434,11 @@ void MainWindow::removeBackendAccount(int kindValue)
     p->start();
 }
 
-// A Matrix chat is keyed by the peer's user id or by `g:` and a room id. A Signal
-// chat is keyed by a phone number or a uuid, so the two never look alike.
-static bool isMatrixConversationKey(const QString &key)
-{
-    if (key.startsWith(QLatin1String("g:!"))) return true;
-    return key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'));
-}
-
 void MainWindow::forgetMatrixHistory()
 {
     QStringList mine;
     for (const QString &key : m_convs.keys())
-        if (isMatrixConversationKey(key)) mine << key;
+        if (Backends::kindOfConversation(key) == Backends::Kind::Matrix) mine << key;
     if (mine.isEmpty()) return;
 
     if (mine.contains(m_editKey)) cancelEdit();
@@ -9203,12 +9268,14 @@ void MainWindow::openSettings(int page)
     connect(adv, &AdvancedPage::backendEnabledChanged, this, [this](int kind, bool on) {
         const auto which = static_cast<Backends::Kind>(kind);
         Backends::setEnabled(which, on);
-        // Switching off the backend that is running leaves Corvus without a
-        // connection: fall back to Signal when it is there.
-        if (!on && which == m_backend && !Backends::resolve(Backends::Kind::Signal).isEmpty()) {
-            if (Backends::enabled(Backends::Kind::Signal))
-                activateBackend(static_cast<int>(Backends::Kind::Signal));
+        // Switching off the backend that is running stops its program and takes its
+        // chats out of the list; Corvus moves to the other backend when it can.
+        if (!on) {
+            turnOffBackend(which);
+        } else if (which == m_backend && !m_cli.isRunning()) {
+            connectAccount();
         }
+        refreshList();
         refreshAccountsMenu();
         syncSettingsDialog();
     });

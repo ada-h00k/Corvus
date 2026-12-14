@@ -386,10 +386,18 @@ project now starts with Matrix, so the phases are read like this:
   Signal client without it.
 * **v0 runs one backend at a time.** Settings → Advanced has a block per
   backend (`corvus-cli`, `corvus-matrix`) with a switch and the program path; the
-  **Accounts** menu next to **File** lists the backends that are switched on and
-  installed, with their account. It switches Corvus over to one of them. This
-  needs no account session split and no key namespace change yet, which is why
-  Matrix can ship first. Both accounts are remembered, only one process runs.
+  **Accounts** menu next to **File** lists the installed backends with their
+  account, and both can be added from that menu (Signal links a device with the
+  phone, Matrix signs in with homeserver, user and password). It switches Corvus
+  over to one of them. This needs no account session split and no key namespace
+  change yet, which is why Matrix can ship first. Both accounts are remembered,
+  only one process runs.
+* **A switched off backend owns no visible chat.** Unchecking its switch stops
+  its program at once, and its chats leave the list: a chat key says which
+  backend it belongs to (`@name:server` and `g:!room:server` are Matrix, a phone
+  number or uuid is Signal, see `Backends::kindOfConversation`). Nothing is
+  deleted, so the chats come back when the backend is switched on again. Only
+  **Remove account** deletes them.
 * **The protocol handshake is written but not read yet.** `corvus-matrix`
   answers `describe`; Corvus 1.9 still decides features from the version line and
   reports no Signal-compatible version for Matrix, so every Signal-only control
