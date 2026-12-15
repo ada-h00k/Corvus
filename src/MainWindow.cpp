@@ -7299,9 +7299,10 @@ void MainWindow::editLastMessage()
         return;
 
     const Conversation &conversation = m_convs.value(m_current);
+    const QString selfKey = accountOfChat(conversation.key);
     for (int i = conversation.msgs.size() - 1; i >= 0; --i) {
         const Message &message = conversation.msgs[i];
-        if (!message.outgoing || message.authorKey != m_account) continue;
+        if (!message.outgoing || (!selfKey.isEmpty() && effectiveAuthor(conversation, message) != selfKey)) continue;
         bool pending = false;
         for (auto it = m_pendingSends.cbegin(); it != m_pendingSends.cend(); ++it) {
             if (it->conversationKey == conversation.key && it->temporaryTimestamp == message.ts()) {
@@ -7353,7 +7354,8 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
         return;
     }
     const Conversation c = it.value();
-    const int i = findMessage(c, m_editTs, {m_account});
+    const QString selfKey = accountOfChat(c.key);
+    const int i = findMessage(c, m_editTs, {selfKey});
     if (i < 0) {
         cancelEdit();
         return;
@@ -7386,14 +7388,14 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
 
     const QString key = c.key;
     const qint64 origTs = m.ts();
-    cli().call(QStringLiteral("send"), p, [this, key, origTs, text, textStyles, mentions](const QJsonValue &res, const QString &err) {
+    cli().call(QStringLiteral("send"), p, [this, key, origTs, selfKey, text, textStyles, mentions](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             // The composer is already available; keep the failure visible without replacing its draft.
             return;
         }
         qint64 ts = res.toObject().value(QStringLiteral("timestamp")).toVariant().toLongLong();
         if (ts <= 0) ts = QDateTime::currentMSecsSinceEpoch();
-        applyEdit(key, origTs, {m_account}, text, ts, styleRangesFromJson(textStyles), mentions);
+        applyEdit(key, origTs, {selfKey}, text, ts, styleRangesFromJson(textStyles), mentions);
     });
     // The RPC is asynchronous; leave edit mode now so the composer is immediately
     // available for a new message. The callback only updates the original message.
