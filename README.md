@@ -28,11 +28,12 @@ Corvus is a graphical client; the connection to Signal is handled by `corvus-cli
 
 `corvus-cli` uses JSON-RPC to communicate with Corvus and keeps its own device link and account data. Link the computer with your phone as a new device when setting it up; Corvus keeps its local chat history.
 
-### Matrix (optional, in progress)
+### Matrix (optional, beta)
 
 [`corvus-matrix`](../corvus-matrix/) is a second backend that teaches Corvus to
-speak Matrix. It is a separate program: install it if you want it, switch it on
-under **Settings → Advanced**, and sign in from the **Accounts** menu.
+speak Matrix. It is a separate program: the Flatpak and the AppImage include it,
+on other systems install it yourself. Switch it on under **Settings → Advanced**
+and sign in from the **Accounts** menu.
 **Settings → Advanced** has one block per messenger — Signal and Matrix — with the
 program path and a switch. The **Accounts** menu sits next to **Chat** and lists
 the backends you switched on and installed, each with its account, its
