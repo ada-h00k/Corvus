@@ -24,10 +24,11 @@
       <li>Edit or delete messages, manage archived chats and disappearing messages</li>
       <li>Desktop notifications, notification sounds and a tray icon</li>
       <li>Encrypted local chat history, protected by the system keyring or a passphrase</li>
+      <li>Optional Matrix backend (beta) for a second messenger</li>
     </ul>
     <p>
-      This package includes corvus-cli, the Signal backend. Corvus is an unofficial client and is not affiliated with
-      Signal.
+      This package includes corvus-cli, the Signal backend, and corvus-matrix, the optional Matrix backend. Corvus is
+      an unofficial client and is not affiliated with Signal.
     </p>
   </description>
 
@@ -57,6 +58,16 @@
   </content_rating>
 
   <releases>
+    <release version="2.0.0-beta.1" date="2026-12-15">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0-beta.1</url>
+      <description>
+        <p>Beta release 2.0.0.</p>
+        <p>
+          Corvus can now talk to Matrix as a second messenger. The Flatpak and the AppImage include
+          both backends, corvus-cli for Signal and corvus-matrix for Matrix.
+        </p>
+      </description>
+    </release>
     <release version="1.9.0" date="2026-12-09">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v1.9.0</url>
       <description>

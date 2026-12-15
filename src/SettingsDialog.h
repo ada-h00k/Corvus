@@ -1,13 +1,13 @@
 #pragma once
 
 #include <QDialog>
+#include <QHash>
 
 #include "Appearance.h"
 #include "NotificationSettings.h"
 
 class AppearancePage;
 class NotificationPage;
-class ProfilePage;
 class Notifier;
 class SoundPlayer;
 struct AppLockSettings;
@@ -23,13 +23,13 @@ class QStackedWidget;
 //   General        window & tray, contact list, message field
 //   Appearance     bubble colours, corner radius, app icon (with live preview)
 //   Notifications  desktop notifications and sound
-//   Profile        Signal username, display name, avatar
 //   Privacy        protection of the local chat history and the app lock
-//   Advanced       corvus-cli and the GIPHY API key
+//   Advanced       the backend programs (Signal, Matrix) and the GIPHY API key
 //
 // General, Appearance and Notifications are applied with OK / Apply (and can be cancelled).
-// Buttons on the Profile, Privacy and Advanced pages act immediately because they change
-// something outside this window (Signal, the keychain, the corvus-cli process).
+// Buttons on the Privacy and Advanced pages act immediately because they change
+// something outside this window (the keychain, the backend processes). The profile of
+// an account lives in its own window (Accounts → Profile …).
 // The dialog never touches the application itself: MainWindow reacts to the signals.
 
 // --- General --------------------------------------------------------------------------------
@@ -94,22 +94,31 @@ private:
 };
 
 // --- Advanced -------------------------------------------------------------------------------
+// One block per backend: the program, its version, and a switch that says whether
+// Corvus may use it at all. `kind` is a Backends::Kind as int, so this header
+// stays free of the backend list.
 class AdvancedPage : public QWidget
 {
     Q_OBJECT
 public:
     explicit AdvancedPage(QWidget *parent = nullptr);
-    void setSignalCli(const QString &path, const QString &version);
+    void setBackend(int kind, const QString &path, const QString &version, bool enabled);
     void setGiphyKeyState(bool known, bool set);
 signals:
-    void chooseExecutableRequested();
+    void chooseBackendRequested(int kind);
+    void backendEnabledChanged(int kind, bool enabled);
     void checkForUpdateRequested();
     void reconnectRequested();
     void giphyKeyRequested();
+    void addAccountRequested(int kind);
 
 private:
-    QLabel *m_path;
-    QLabel *m_version;
+    struct Row {
+        QLabel *path = nullptr;
+        QLabel *version = nullptr;
+        QCheckBox *enabled = nullptr;
+    };
+    QHash<int, Row> m_rows;
     QLabel *m_giphy;
 };
 
@@ -118,7 +127,8 @@ class SettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
-    enum Page { General, AppearanceSettings, Notifications, Profile, Privacy, Advanced };
+    enum Page { General, AppearanceSettings, Notifications, Privacy, Advanced };
+
 
     SettingsDialog(const Appearance &ap, const NotificationSettings &ns, SoundPlayer *sound, Notifier *notifier,
                    bool trayAvailable, QWidget *parent = nullptr);
@@ -129,7 +139,6 @@ public:
     Appearance appearance() const;
     NotificationSettings notifications() const;
 
-    ProfilePage *profilePage() const { return m_profile; }
     PrivacyPage *privacyPage() const { return m_privacy; }
     AdvancedPage *advancedPage() const { return m_advanced; }
 
@@ -148,7 +157,6 @@ private:
     GeneralPage *m_general;
     AppearancePage *m_appearance;
     NotificationPage *m_notify;
-    ProfilePage *m_profile;
     PrivacyPage *m_privacy;
     AdvancedPage *m_advanced;
     QPushButton *m_applyButton;

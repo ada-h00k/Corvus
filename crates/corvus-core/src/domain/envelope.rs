@@ -140,6 +140,9 @@ pub struct Parsed {
     pub src_uuid: String,
     pub destination: String,
     pub group_id: String,
+    /// The room name of a group, when the backend knows one: a chat that only
+    /// exists because a message arrived gets its real title this way.
+    pub group_name: String,
     pub expiration_seconds: i32,
     pub untrusted_identity: bool,
     pub msg: Message,
@@ -168,6 +171,7 @@ impl Default for Parsed {
             src_uuid: String::new(),
             destination: String::new(),
             group_id: String::new(),
+            group_name: String::new(),
             expiration_seconds: 0,
             untrusted_identity: false,
             msg: Message::default(),
@@ -269,7 +273,9 @@ impl Parsed {
     /// The body of a `dataMessage` — also used for a `sentMessage` of our own
     /// other devices, which has the same shape.
     fn parse_body(&mut self, data_message: &Map<String, Value>, envelope_ts: i64) {
-        self.group_id = object(data_message.get("groupInfo")).map(|g| text(g.get("groupId"))).unwrap_or("").to_owned();
+        let group_info = object(data_message.get("groupInfo"));
+        self.group_id = group_info.map(|g| text(g.get("groupId"))).unwrap_or("").to_owned();
+        self.group_name = group_info.map(|g| text(g.get("groupName"))).unwrap_or("").to_owned();
         self.expiration_seconds = int(data_message.get("expiresInSeconds"), 0);
         if boolean(data_message.get("isExpirationUpdate")) {
             self.kind = KIND_EXPIRATION_UPDATE;
@@ -401,7 +407,9 @@ impl Parsed {
         self.msg.text_styles = parse_text_styles(array(data_message.get("textStyle")));
         self.msg.mentions = parse_mentions(data_message, &self.msg.text);
         self.msg.time_ms = ts;
-        self.group_id = object(data_message.get("groupInfo")).map(|g| text(g.get("groupId"))).unwrap_or("").to_owned();
+        let group_info = object(data_message.get("groupInfo"));
+        self.group_id = group_info.map(|g| text(g.get("groupId"))).unwrap_or("").to_owned();
+        self.group_name = group_info.map(|g| text(g.get("groupName"))).unwrap_or("").to_owned();
     }
 
     /// The shape the adapter in `src/Envelope.cpp` reads back.
@@ -414,6 +422,7 @@ impl Parsed {
             "srcUuid": self.src_uuid,
             "destination": self.destination,
             "groupId": self.group_id,
+            "groupName": self.group_name,
             "expirationSeconds": self.expiration_seconds,
             "untrustedIdentity": self.untrusted_identity,
             "msg": {
@@ -736,7 +745,7 @@ mod tests {
             "dataMessage": {
                 "message": "hello",
                 "timestamp": 1_790_000_000_500i64,
-                "groupInfo": {"groupId": "group-1"},
+                "groupInfo": {"groupId": "group-1", "groupName": "Team"},
                 "expiresInSeconds": 3600,
                 "textStyle": ["0:5:BOLD"],
                 "attachments": [{"id": "a1", "contentType": "image/png", "filename": "x.png",
@@ -748,6 +757,7 @@ mod tests {
         assert_eq!(parsed["srcName"], json!("Alice"));
         assert_eq!(parsed["srcUuid"], json!("peer-uuid"));
         assert_eq!(parsed["groupId"], json!("group-1"));
+        assert_eq!(parsed["groupName"], json!("Team"));
         assert_eq!(parsed["expirationSeconds"], json!(3600));
         assert_eq!(parsed["msg"]["timeMs"], json!(1_790_000_000_500i64));
         assert_eq!(parsed["msg"]["text"], json!("hello"));
@@ -889,6 +899,28 @@ mod tests {
         assert_eq!(parsed["destination"], json!("+49222"));
         assert_eq!(parsed["msg"]["outgoing"], json!(true));
         assert_eq!(parsed["msg"]["text"], json!("from my phone"));
+    }
+
+    /// A Matrix user id is the destination of our own message, so the sender can
+    /// be a user id too and not only a phone number.
+    #[test]
+    fn reads_a_sent_message_of_a_matrix_backend() {
+        let parsed = parse_value(json!({
+            "timestamp": 1_700_000_000_000i64,
+            "sourceUuid": "@me:example.org",
+            "source": "@me:example.org",
+            "syncMessage": {"sentMessage": {
+                "timestamp": 1_700_000_000_000i64,
+                "destinationNumber": "@alice:example.org",
+                "message": "hi from matrix",
+                "expiresInSeconds": 0
+            }}
+        }));
+        assert_eq!(kind(&parsed), KIND_MESSAGE);
+        assert_eq!(parsed["outgoing"], json!(true));
+        assert_eq!(parsed["destination"], json!("@alice:example.org"));
+        assert_eq!(parsed["msg"]["outgoing"], json!(true));
+        assert_eq!(parsed["msg"]["text"], json!("hi from matrix"));
     }
 
     #[test]

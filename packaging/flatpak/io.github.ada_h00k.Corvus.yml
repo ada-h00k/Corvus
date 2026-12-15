@@ -228,6 +228,26 @@ modules:
           tag-pattern: ^v(\d+\.\d+\.\d+)$
       - corvus-cli-cargo-sources.json
 
+  # The optional Matrix backend. It is pinned to a published release tag and its
+  # commit, never to the main branch; release.yml pins the same release.
+  - name: corvus-matrix
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      env:
+        CARGO_HOME: /run/build/corvus-matrix/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+    build-commands:
+      - cargo build --release --offline --locked
+      - install -Dm755 target/release/corvus-matrix /app/bin/corvus-matrix
+    sources:
+      - type: git
+        url: https://github.com/ada-h00k/corvus-matrix.git
+        tag: v0.1.0
+        commit: b3f4d6257c8680a4d308975f975c05f0e6df94a2
+      - corvus-matrix-cargo-sources.json
+
   - name: corvus
     buildsystem: cmake-ninja
     builddir: true
@@ -247,7 +267,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v1.9.0
+        tag: v2.0.0-beta.1
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

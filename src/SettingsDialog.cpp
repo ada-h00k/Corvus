@@ -18,8 +18,8 @@
 
 #include "AppearancePage.h"
 #include "AppLockSettings.h"
+#include "Backends.h"
 #include "NotificationPage.h"
-#include "ProfilePage.h"
 #include "SpellChecker.h"
 
 static QLabel *hint(const QString &text)
@@ -322,35 +322,64 @@ AdvancedPage::AdvancedPage(QWidget *parent) : QWidget(parent)
     setObjectName(QStringLiteral("advancedPage"));
     auto *lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(12);
 
-    auto *cliBox = new QGroupBox(tr("Signal backend (corvus-cli)"));
-    auto *cl = new QVBoxLayout(cliBox);
-    auto *pathRow = new QHBoxLayout;
-    pathRow->addWidget(new QLabel(tr("Path:")));
-    m_path = new QLabel;
-    m_path->setObjectName(QStringLiteral("signalCliPath"));
-    m_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_path->setWordWrap(true);
-    pathRow->addWidget(m_path, 1);
-    cl->addLayout(pathRow);
-    auto *verRow = new QHBoxLayout;
-    verRow->addWidget(new QLabel(tr("Version:")));
-    m_version = new QLabel;
-    verRow->addWidget(m_version, 1);
-    cl->addLayout(verRow);
-    auto *buttons = new QHBoxLayout;
-    auto *choose = new QPushButton(tr("Choose …"));
-    auto *reconnect = new QPushButton(tr("Reconnect"));
-    buttons->addWidget(choose);
-    if (qEnvironmentVariableIsEmpty("FLATPAK_ID")) {
-        auto *update = new QPushButton(tr("Check for update"));
-        buttons->addWidget(update);
-        connect(update, &QPushButton::clicked, this, &AdvancedPage::checkForUpdateRequested);
+    auto *intro = new QLabel(tr("Corvus starts one program per messenger. A backend you switch off is hidden "
+                                "in the Accounts menu; a backend whose program is not installed is hidden too."));
+    intro->setWordWrap(true);
+    lay->addWidget(intro);
+
+    QPushButton *reconnect = new QPushButton(tr("Reconnect"));
+
+    for (const Backends::Kind kind : Backends::all()) {
+        const int id = static_cast<int>(kind);
+        auto *box = new QGroupBox(Backends::name(kind));
+        auto *bl = new QVBoxLayout(box);
+
+        auto *enabled = new QCheckBox(tr("Use %1 in Corvus (program: %2)").arg(Backends::name(kind), Backends::program(kind)));
+        enabled->setObjectName(QStringLiteral("backendEnabled-") + Backends::id(kind));
+        bl->addWidget(enabled);
+
+        auto *pathRow = new QHBoxLayout;
+        pathRow->addWidget(new QLabel(tr("Path:")));
+        auto *path = new QLabel;
+        path->setObjectName(QStringLiteral("backendPath-") + Backends::id(kind));
+        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        path->setWordWrap(true);
+        pathRow->addWidget(path, 1);
+        bl->addLayout(pathRow);
+
+        auto *verRow = new QHBoxLayout;
+        verRow->addWidget(new QLabel(tr("Version:")));
+        auto *version = new QLabel;
+        version->setObjectName(QStringLiteral("backendVersion-") + Backends::id(kind));
+        verRow->addWidget(version, 1);
+        bl->addLayout(verRow);
+
+        auto *buttons = new QHBoxLayout;
+        auto *choose = new QPushButton(tr("Choose …"));
+        auto *add = new QPushButton(tr("Add account …"));
+        buttons->addWidget(choose);
+        buttons->addWidget(add);
+        if (kind == Backends::Kind::Signal && qEnvironmentVariableIsEmpty("FLATPAK_ID")) {
+            auto *update = new QPushButton(tr("Check for update"));
+            buttons->addWidget(update);
+            connect(update, &QPushButton::clicked, this, &AdvancedPage::checkForUpdateRequested);
+        }
+        buttons->addStretch(1);
+        bl->addLayout(buttons);
+        lay->addWidget(box);
+
+        m_rows.insert(id, Row{path, version, enabled});
+        connect(choose, &QPushButton::clicked, this, [this, id] { emit chooseBackendRequested(id); });
+        connect(add, &QPushButton::clicked, this, [this, id] { emit addAccountRequested(id); });
+        connect(enabled, &QCheckBox::toggled, this, [this, id](bool on) { emit backendEnabledChanged(id, on); });
     }
-    buttons->addWidget(reconnect);
-    buttons->addStretch(1);
-    cl->addLayout(buttons);
-    lay->addWidget(cliBox);
+
+    auto *bottom = new QHBoxLayout;
+    bottom->addWidget(reconnect);
+    bottom->addStretch(1);
+    lay->addLayout(bottom);
 
     auto *giphyBox = new QGroupBox(tr("GIPHY"));
     auto *gl = new QHBoxLayout(giphyBox);
@@ -362,15 +391,19 @@ AdvancedPage::AdvancedPage(QWidget *parent) : QWidget(parent)
     lay->addWidget(giphyBox);
     lay->addStretch(1);
 
-    connect(choose, &QPushButton::clicked, this, &AdvancedPage::chooseExecutableRequested);
     connect(reconnect, &QPushButton::clicked, this, &AdvancedPage::reconnectRequested);
     connect(key, &QPushButton::clicked, this, &AdvancedPage::giphyKeyRequested);
 }
 
-void AdvancedPage::setSignalCli(const QString &path, const QString &version)
+void AdvancedPage::setBackend(int kind, const QString &path, const QString &version, bool enabled)
 {
-    m_path->setText(path.isEmpty() ? tr("not found") : path);
-    m_version->setText(version.isEmpty() ? QStringLiteral("–") : version);
+    const auto it = m_rows.find(kind);
+    if (it == m_rows.end())
+        return;
+    it->path->setText(path.isEmpty() ? tr("not found") : path);
+    it->version->setText(version.isEmpty() ? QStringLiteral("–") : version);
+    const QSignalBlocker block(it->enabled);
+    it->enabled->setChecked(enabled);
 }
 
 void AdvancedPage::setGiphyKeyState(bool known, bool set)
@@ -399,7 +432,6 @@ SettingsDialog::SettingsDialog(const Appearance &ap, const NotificationSettings 
     m_general = new GeneralPage(ap, ns, trayAvailable);
     m_appearance = new AppearancePage(ap);
     m_notify = new NotificationPage(ns, sound, notifier);
-    m_profile = new ProfilePage;
     m_privacy = new PrivacyPage(ns);
     m_advanced = new AdvancedPage;
 
@@ -414,7 +446,6 @@ SettingsDialog::SettingsDialog(const Appearance &ap, const NotificationSettings 
         {tr("General"), QStringLiteral("preferences-system"), m_general},
         {tr("Appearance"), QStringLiteral("preferences-desktop-theme"), m_appearance},
         {tr("Notifications"), QStringLiteral("preferences-desktop-notification"), m_notify},
-        {tr("Profile"), QStringLiteral("user-identity"), m_profile},
         {tr("Privacy"), QStringLiteral("security-high"), m_privacy},
         {tr("Advanced"), QStringLiteral("applications-development"), m_advanced},
     };

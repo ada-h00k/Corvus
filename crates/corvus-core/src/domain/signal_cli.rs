@@ -583,6 +583,17 @@ pub fn classify(line: &str) -> String {
             .unwrap_or(serde_json::Value::Null);
         return serde_json::json!({"kind": "envelope", "envelope": envelope}).to_string();
     }
+    if method == "verification" {
+        // Device verification progress of a backend (Matrix). Corvus follows the
+        // flow with a dialog, so the update is passed on unchanged.
+        let update = object.get("params").cloned().unwrap_or(serde_json::Value::Null);
+        return serde_json::json!({"kind": "verification", "update": update}).to_string();
+    }
+    if method == "roomsChanged" {
+        // A backend's room list changed (an invitation arrived, or one was
+        // accepted or declined on another device). Corvus reads it again.
+        return serde_json::json!({"kind": "roomsChanged"}).to_string();
+    }
     if method == "attachmentDownloaded" {
         let id = object
             .get("params")
@@ -672,6 +683,22 @@ mod dispatch_tests {
         let message = classify_value("{\"method\":\"receive\",\"params\":{\"envelope\":{\"sourceNumber\":\"+49222\",\"timestamp\":7}}}");
         assert_eq!(message["kind"], json!("envelope"));
         assert_eq!(message["envelope"]["sourceNumber"], json!("+49222"));
+    }
+
+    #[test]
+    fn a_verification_update_is_passed_on() {
+        let update = classify_value(
+            "{\"method\":\"verification\",\"params\":{\"state\":\"compare\",\"flowId\":\"f1\"}}",
+        );
+        assert_eq!(update["kind"], json!("verification"));
+        assert_eq!(update["update"]["state"], json!("compare"));
+        assert_eq!(update["update"]["flowId"], json!("f1"));
+    }
+
+    #[test]
+    fn a_rooms_changed_notice_is_recognised() {
+        let notice = classify_value("{\"method\":\"roomsChanged\",\"params\":{}}");
+        assert_eq!(notice["kind"], json!("roomsChanged"));
     }
 
     #[test]

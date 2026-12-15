@@ -29,6 +29,9 @@ concurrency:
 env:
   BUILD_TYPE: Release
   QT_VERSION: "6.12.0"
+  # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
+  # "false" for a stable release.
+  CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # Windows keeps a separately pinned corvus-cli release with its own SHA-256 values. The
   # Flatpak job resolves the latest published Linux release and calculates its SHA-256 at
@@ -37,6 +40,12 @@ env:
   CORVUS_CLI_COMMIT: "a9f6e79a138152c9c01fb6ea1b06b03abc00732d"
   CORVUS_CLI_WINDOWS_EXE_SHA256: "27ba1743bdfa65767c4b06140026c5fa30a06271b0a266fb5636c5b10343631a"
   CORVUS_CLI_WINDOWS_DLL_SHA256: "adca0666d469c322f1e9affe510ad250c38fe6e1020b02dc619b34072db48764"
+  # corvus-matrix is used from a pinned release, never from the main branch. The
+  # AppImage downloads and checks the release archive; the Flatpak builds the same
+  # release tag and commit from source.
+  CORVUS_MATRIX_VERSION: "0.1.0"
+  CORVUS_MATRIX_COMMIT: "b3f4d6257c8680a4d308975f975c05f0e6df94a2"
+  CORVUS_MATRIX_LINUX_SHA256: "dee1bde7c09351cbe8a0e4abe8c4cf9c00a2d2d2a37cb25bddea4c0b95696188"
 
 jobs:
   build:
@@ -308,6 +317,18 @@ jobs:
           printf '%s  %s\n' "${CLI_ASSET[1]}" "$APPDIR/usr/bin/corvus-cli" | sha256sum --check
           chmod 755 "$APPDIR/usr/bin/corvus-cli"
 
+          # corvus-matrix is the optional Matrix backend. Use the pinned release
+          # archive and verify the digest pinned here, not a build of main.
+          curl --fail --location --retry 3 \
+            "https://github.com/ada-h00k/corvus-matrix/releases/download/v${CORVUS_MATRIX_VERSION}/corvus-matrix-${CORVUS_MATRIX_VERSION}-linux-x86_64.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz"
+          printf '%s  %s\n' "$CORVUS_MATRIX_LINUX_SHA256" \
+            "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/corvus-matrix"
+          tar -xzf "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-matrix"
+          install -m 755 "$RUNNER_TEMP/corvus-matrix/corvus-matrix" \
+            "$APPDIR/usr/bin/corvus-matrix"
+
           # Ship a useful baseline of Hunspell dictionaries. User dictionaries
           # and any additional host dictionaries continue to work as usual.
           for dictionary_dir in /usr/share/hunspell /usr/share/myspell /usr/share/myspell/dicts; do
@@ -381,6 +402,7 @@ jobs:
             --appdir "$APPDIR" \
             --executable "$APPDIR/usr/bin/corvus" \
             --executable "$APPDIR/usr/bin/corvus-cli" \
+            --executable "$APPDIR/usr/bin/corvus-matrix" \
             --executable "$APPDIR/usr/bin/qrencode" \
             --desktop-file "$APPDIR/usr/share/applications/corvus.desktop" \
             --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg" \
@@ -415,6 +437,7 @@ jobs:
           EXTRACTED="$RUNNER_TEMP/appimage-output/squashfs-root"
           test -x "$EXTRACTED/usr/bin/corvus"
           test -x "$EXTRACTED/usr/bin/corvus-cli"
+          test -x "$EXTRACTED/usr/bin/corvus-matrix"
           test -x "$EXTRACTED/usr/bin/qrencode"
           test -s "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so"
           test -s "$EXTRACTED/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
@@ -427,7 +450,7 @@ jobs:
           fi
 
           export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/x86_64-linux-gnu"
-          for executable in corvus corvus-cli qrencode; do
+          for executable in corvus corvus-cli corvus-matrix qrencode; do
             missing="$(ldd "$EXTRACTED/usr/bin/$executable" 2>&1 | grep 'not found' || true)"
             if [[ -n "$missing" ]]; then
               printf '%s\n' "$executable: $missing" >&2
@@ -436,6 +459,7 @@ jobs:
           done
 
           "$EXTRACTED/usr/bin/corvus-cli" --version
+          "$EXTRACTED/usr/bin/corvus-matrix" --version
           "$EXTRACTED/usr/bin/qrencode" -V
           APPDIR="$EXTRACTED" \
             QT_QPA_PLATFORM=offscreen \
@@ -549,6 +573,8 @@ jobs:
 
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             base="${GITHUB_REF_NAME#v}"
+            # pacman does not allow hyphens in pkgver: 2.0.0-beta.2 becomes 2.0.0.beta.2.
+            base="${base//-/.}"
           else
             base="$(sed -n 's/^project(corvus VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
           fi
@@ -615,7 +641,7 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------
-  # Flatpak (KDE runtime, sandboxed, ships corvus-cli and qrencode)
+  # Flatpak (KDE runtime, sandboxed, ships corvus-cli, corvus-matrix and qrencode)
   # ------------------------------------------------------
   flatpak:
     name: Build Flatpak (x86_64)
@@ -802,6 +828,49 @@ jobs:
           print(f"Building corvus-cli from source at: {tag} ({commit[:12]})")
           PY
 
+      # corvus-matrix is taken from its pinned release, never from the main branch.
+      # Put the same release tag and commit into the Flatpak manifest that the
+      # AppImage archive uses.
+      - name: Pin corvus-matrix release
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = "v" + os.environ["CORVUS_MATRIX_VERSION"]
+          commit = os.environ["CORVUS_MATRIX_COMMIT"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"Invalid pinned corvus-matrix release tag: {tag!r}")
+          if not re.fullmatch(r"[0-9a-f]{40}", commit):
+              raise SystemExit(f"Invalid pinned corvus-matrix commit: {commit!r}")
+
+          manifest = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml")
+          content = manifest.read_text()
+          content, tag_count = re.subn(
+              r"(  - name: corvus-matrix\n.*?        (?:branch|tag): )\S+",
+              r"\g<1>" + tag,
+              content,
+              count=1,
+              flags=re.DOTALL,
+          )
+          content, commit_count = re.subn(
+              r"(  - name: corvus-matrix\n.*?        commit: )[0-9a-f]{40}",
+              r"\g<1>" + commit,
+              content,
+              count=1,
+              flags=re.DOTALL,
+          )
+          if (tag_count, commit_count) != (1, 1):
+              raise SystemExit("Could not locate the corvus-matrix source in the Flatpak manifest")
+          manifest.write_text(content)
+
+          print(f"Building corvus-matrix from source at pinned release {tag} ({commit[:12]})")
+          PY
+
       - name: Install Flatpak tooling
         shell: bash
         run: |
@@ -884,11 +953,38 @@ jobs:
 
           test -s packaging/flatpak/corvus-cli-cargo-sources.json
 
+          # corvus-matrix is built from source too: vendor its crates from the
+          # Cargo.lock at the commit pinned in the manifest.
+          python3 - <<'PY' > "$RUNNER_TEMP/corvus-matrix-commit.txt"
+          import re
+          from pathlib import Path
+
+          content = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml").read_text()
+          match = re.search(
+              r"  - name: corvus-matrix\n.*?        commit: ([0-9a-f]{40})",
+              content,
+              re.DOTALL,
+          )
+          if match is None:
+              raise SystemExit("Could not locate the corvus-matrix commit in the Flatpak manifest")
+          print(match.group(1))
+          PY
+          CORVUS_MATRIX_COMMIT=$(cat "$RUNNER_TEMP/corvus-matrix-commit.txt")
+
+          curl -fsSL -o packaging/flatpak/corvus-matrix-Cargo.lock \
+            "https://raw.githubusercontent.com/ada-h00k/corvus-matrix/${CORVUS_MATRIX_COMMIT}/Cargo.lock"
+
+          "$RUNNER_TEMP/cargo-gen/bin/python" "$RUNNER_TEMP/flatpak-cargo-generator.py" \
+            packaging/flatpak/corvus-matrix-Cargo.lock \
+            -o packaging/flatpak/corvus-matrix-cargo-sources.json
+
+          test -s packaging/flatpak/corvus-matrix-cargo-sources.json
+
       - name: Cache Flatpak sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .flatpak-builder/downloads
-          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
+          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'packaging/flatpak/corvus-matrix-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
           restore-keys: |
             flatpak-sources-
 
@@ -1020,6 +1116,7 @@ jobs:
           for path in \
             bin/corvus \
             bin/corvus-cli \
+            bin/corvus-matrix \
             bin/qrencode \
             "share/applications/$FLATPAK_APP_ID.desktop" \
             "share/metainfo/$FLATPAK_APP_ID.metainfo.xml" \
@@ -1059,7 +1156,7 @@ jobs:
               set -eu
               export LD_LIBRARY_PATH="$1/lib"
               export PATH="$1/bin:$PATH"
-              for exe in corvus corvus-cli qrencode; do
+              for exe in corvus corvus-cli corvus-matrix qrencode; do
                 missing="$(ldd "$1/bin/$exe" | grep "not found" || true)"
                 if [ -n "$missing" ]; then
                   echo "$exe: $missing"
@@ -1067,6 +1164,7 @@ jobs:
                 fi
               done
               corvus-cli --version
+              corvus-matrix --version
               qrencode -V
             ' sh "$extra"
 
@@ -1082,6 +1180,7 @@ jobs:
           flatpak info --user --show-permissions "$FLATPAK_APP_ID"
 
           flatpak run --command=corvus-cli "$FLATPAK_APP_ID" --version
+          flatpak run --command=corvus-matrix "$FLATPAK_APP_ID" --version
           flatpak run --command=qrencode "$FLATPAK_APP_ID" -V
 
           # every shared library of the executable must be found inside the sandbox
@@ -1093,15 +1192,17 @@ jobs:
             fi
           '
 
-          # corvus-cli has to be found by Corvus through PATH, and all its shared libraries
-          # must be available inside the sandbox
+          # corvus-cli and corvus-matrix have to be found by Corvus through PATH, and all
+          # their shared libraries must be available inside the sandbox
           flatpak run --command=sh "$FLATPAK_APP_ID" -c '
-            command -v corvus-cli
-            missing="$(ldd "$(command -v corvus-cli)" | grep "not found" || true)"
-            if [ -n "$missing" ]; then
-              echo "$missing"
-              exit 1
-            fi
+            for exe in corvus-cli corvus-matrix; do
+              command -v "$exe"
+              missing="$(ldd "$(command -v "$exe")" | grep "not found" || true)"
+              if [ -n "$missing" ]; then
+                echo "$exe: $missing"
+                exit 1
+              fi
+            done
           '
 
       # The unsigned OSTree repository for the Pages job (only if publishing is enabled).
@@ -1783,9 +1884,11 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: Corvus ${{ github.ref_name }}
+          name: Corvus ${{ github.ref_name }}${{ env.CORVUS_PRERELEASE == 'true' && !contains(github.ref_name, 'beta') && ' (beta)' || '' }}
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
+
+            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
@@ -1793,19 +1896,21 @@ jobs:
             Files:
             - `corvus-linux-x86_64` — plain executable
             - `corvus-linux-x86_64-installer.tar.gz` — executable, per-user installer, and menu resources
-            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, qrencode, Hunspell dictionaries, desktop integration and system-theme support
+            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, corvus-matrix, qrencode, Hunspell dictionaries, desktop integration and system-theme support
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
-            - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
-            - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, qrencode and libraries) used by the FlatPark package; not meant for manual installation
+            - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli and corvus-matrix (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
+            - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, qrencode and libraries) used by the FlatPark package; not meant for manual installation
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli
             - `corvus-windows-x64-portable.zip` — Windows, no installation (unzip and run `corvus.exe`), includes corvus-cli
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak and the Windows builds include corvus-cli and need nothing else.
-          draft: false
-          prerelease: false
-          make_latest: true
+            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak, the AppImage and the Windows builds include corvus-cli and need nothing else. The Flatpak and the AppImage also include corvus-matrix, the optional Matrix backend.
+          # Published only after the assets are uploaded (see "Publish release"):
+          # an immutable release rejects asset uploads once it is published.
+          draft: true
+          prerelease: ${{ env.CORVUS_PRERELEASE == 'true' }}
+          make_latest: ${{ env.CORVUS_PRERELEASE != 'true' }}
           fail_on_unmatched_files: true
           files: |
             dist/corvus-linux-x86_64
@@ -1818,6 +1923,23 @@ jobs:
             dist/corvus-windows-x64-setup.exe
             dist/corvus-windows-x64-portable.zip
             dist/SHA256SUMS
+
+      # The draft release holds every asset already. Publishing it makes it visible
+      # (as a pre-release while CORVUS_PRERELEASE is "true").
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ env.CORVUS_PRERELEASE }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=true --latest=false
+          else
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=false --latest=true
+          fi
 
       # The release above is created with GITHUB_TOKEN, so GitHub does not
       # emit a release:published event for a separate workflow. Notify FlatPark

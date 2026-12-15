@@ -1,13 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Stable local/default version; release builds take their version from the vX.Y.Z Git tag.
-set(CORVUS_VERSION "1.9.0")
+# Stable local/default version; release builds take their version from the
+# vX.Y.Z or pre-release vX.Y.Z-beta.N Git tag. The numeric part feeds project()
+# and the package metadata; the suffix is only shown in the app's About dialog.
+set(CORVUS_VERSION "2.0.0")
+set(CORVUS_VERSION_SUFFIX "")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
-    if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)$")
-        message(FATAL_ERROR "Release tags must use the vMAJOR.MINOR.PATCH format (for example v1.0.0)")
+    if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.]+)?$")
+        message(FATAL_ERROR "Release tags must use the vMAJOR.MINOR.PATCH format, optionally with a suffix such as -beta.1 (for example v1.0.0)")
     endif()
     set(CORVUS_VERSION "${CMAKE_MATCH_1}")
+    set(CORVUS_VERSION_SUFFIX "${CMAKE_MATCH_2}")
 endif()
 
 project(corvus VERSION ${CORVUS_VERSION} LANGUAGES CXX)
@@ -146,6 +150,18 @@ set(APP_SOURCES
     src/AppearancePage.cpp
     src/ProfilePage.h
     src/ProfilePage.cpp
+    src/ProfileDialog.h
+    src/ProfileDialog.cpp
+    src/MatrixGroupDialog.h
+    src/MatrixGroupDialog.cpp
+    src/MatrixGroupSettingsDialog.h
+    src/MatrixGroupSettingsDialog.cpp
+    src/MatrixJoinDialog.h
+    src/MatrixJoinDialog.cpp
+    src/InviteMembersDialog.h
+    src/InviteMembersDialog.cpp
+    src/MatrixVerifyDialog.h
+    src/MatrixVerifyDialog.cpp
     src/SettingsDialog.h
     src/SettingsDialog.cpp
     src/Attachments.h
@@ -172,6 +188,10 @@ set(APP_SOURCES
     src/MediaGallery.cpp
     src/SignalCli.h
     src/SignalCli.cpp
+    src/Backends.h
+    src/Backends.cpp
+    src/MatrixAccountDialog.h
+    src/MatrixAccountDialog.cpp
     src/HistoryStore.h
     src/HistoryStore.cpp
     src/HistoryKeychain.h
@@ -214,7 +234,7 @@ set(APP_SOURCES
 
 add_library(app_core STATIC ${APP_SOURCES})
 target_include_directories(app_core PUBLIC src)
-target_compile_definitions(app_core PUBLIC APP_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(app_core PUBLIC APP_VERSION="${PROJECT_VERSION}${CORVUS_VERSION_SUFFIX}")
 
 target_link_libraries(app_core PUBLIC
     Qt6::Widgets
@@ -600,6 +620,14 @@ if(CORVUS_TESTS)
     # Chat-switch benchmark (run by hand: ./conversations_bench [messages]); not part of ctest.
     add_executable(conversations_bench tests/conversations_bench.cpp)
     target_link_libraries(conversations_bench PRIVATE app_core)
+
+    add_executable(backends_test tests/backends_test.cpp)
+    target_link_libraries(backends_test PRIVATE app_core)
+    add_test(NAME backends COMMAND backends_test)
+    set_tests_properties(backends PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+    )
 
     add_executable(chatview_test tests/chatview_test.cpp)
     target_link_libraries(chatview_test PRIVATE app_core Qt6::Test)

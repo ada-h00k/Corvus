@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
@@ -91,6 +92,53 @@ static QAction *action(MainWindow &w, const QString &text)
     return nullptr;
 }
 
+// The entry `text` in the submenu `submenu` of the top-level menu `menuText`
+// (e.g. Chat > New group > Signal ...).
+static QAction *submenuAction(MainWindow &w, const QString &menuText, const QString &submenu, const QString &text)
+{
+    for (QAction *menuAction : w.menuBar()->actions()) {
+        if (menuAction->text() != menuText || !menuAction->menu()) continue;
+        for (QAction *inner : menuAction->menu()->actions()) {
+            if (inner->text() != submenu || !inner->menu()) continue;
+            for (QAction *entry : inner->menu()->actions())
+                if (entry->text() == text) return entry;
+        }
+    }
+    return nullptr;
+}
+
+// Opens the context menu of the chat `needle` and triggers the action whose text
+// contains `text` (Group settings is only there, not in the menu bar).
+static bool chooseChatAction(MainWindow &w, QListWidget *list, const QString &needle, const QString &text)
+{
+    QListWidgetItem *item = nullptr;
+    for (int i = 0; i < list->count(); ++i) {
+        if (list->item(i)->text().contains(needle)) {
+            item = list->item(i);
+            break;
+        }
+    }
+    if (!item) return false;
+
+    const QPoint pos = list->visualItemRect(item).center();
+    bool triggered = false;
+    QTimer::singleShot(0, &w, [text, &triggered] {
+        for (QWidget *top : QApplication::topLevelWidgets()) {
+            auto *menu = qobject_cast<QMenu *>(top);
+            if (!menu) continue;
+            for (QAction *candidate : menu->actions()) {
+                if (!candidate->text().contains(text)) continue;
+                triggered = true;
+                candidate->trigger();
+                menu->close();
+                return;
+            }
+        }
+    });
+    QMetaObject::invokeMethod(list, "customContextMenuRequested", Qt::DirectConnection, Q_ARG(QPoint, pos));
+    return waitFor([&] { return triggered; }, 3000);
+}
+
 static GroupDialog *dialogWith(MainWindow &w, const char *childName)
 {
     for (GroupDialog *d : w.findChildren<GroupDialog *>())
@@ -132,11 +180,10 @@ int main(int argc, char **argv)
     if (!list) return 1;
     CHECK(waitFor([&] { return listHas(list, "Team") && listHas(list, "Club"); }));
 
-    QAction *settings = action(w, "Group settings …");
-    QAction *newGroup = action(w, "New group …");
-    QAction *join = action(w, "Join group via link …");
-    CHECK(settings && newGroup && join);
-    if (!settings || !newGroup || !join) return 1;
+    QAction *newGroup = submenuAction(w, "&Chat", "New group", "Signal …");
+    QAction *join = submenuAction(w, "&Chat", "Join group", "Signal via link …");
+    CHECK(newGroup && join);
+    if (!newGroup || !join) return 1;
 
     std::printf("0: open invitations are listed apart from the chats\n");
     QAction *invites = action(w, "Group invitations …");
@@ -148,8 +195,7 @@ int main(int argc, char **argv)
 
     std::printf("1: group settings of the selected group, rename\n");
     selectItem(list, "Team");
-    CHECK(waitFor([&] { return settings->isEnabled(); }));
-    settings->trigger();
+    CHECK(chooseChatAction(w, list, "Team", "Group settings"));
     GroupDialog *dialog = nullptr;
     CHECK(waitFor([&] { return (dialog = dialogWith(w, "groupName")) != nullptr; }));
     if (dialog) {
@@ -183,7 +229,6 @@ int main(int argc, char **argv)
                 if (l->isVisible() && l->text() == "Weekend") return true;
             return false;
         }));
-        CHECK(waitFor([&] { return settings->isEnabled(); })); // the new group is the current chat
     }
 
     std::printf("4: join by link\n");

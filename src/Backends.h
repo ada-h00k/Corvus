@@ -1,0 +1,63 @@
+#pragma once
+
+#include <QList>
+#include <QString>
+
+// The messenger programs Corvus can run.
+//
+// Corvus does not link a messenger library. It starts one program per messenger
+// and talks to it over JSON-RPC, so a second messenger is a second program, not
+// a second client inside the window.
+namespace Backends {
+
+enum class Kind { Signal, Matrix };
+
+struct Info {
+    Kind kind;
+    QString id;      // "signal" – also the settings namespace
+    QString name;    // "Signal" – what the user sees
+    QString program; // "corvus-cli"
+    QString path;    // the program that would run, empty when it is not installed
+};
+
+// Both backends, in the order the menu shows them.
+QList<Kind> all();
+
+QString id(Kind kind);
+QString name(Kind kind);
+QString program(Kind kind);
+
+// The program that would run for this backend: the chosen one, else one on PATH.
+// Empty means the backend is not installed.
+QString resolve(Kind kind);
+QString storedPath(Kind kind);
+void setPath(Kind kind, const QString &path);
+
+// A backend the user switched off in the settings is not used, even if its
+// program is installed.
+bool enabled(Kind kind);
+void setEnabled(Kind kind, bool on);
+
+// The backend Corvus is connected to right now.
+Kind active();
+void setActive(Kind kind);
+
+// Where the last account of this backend is remembered.
+QString accountKey(Kind kind);
+
+// Accounts the user removed from Corvus. The backend program still knows some of
+// them (a Signal device stays linked until the phone unlinks it), so they must not
+// come back on their own.
+QString removedAccountsKey(Kind kind);
+
+// Which backend a chat belongs to, judged by its key: a Matrix chat is keyed by
+// the peer's user id (`@alice:example.org`) or by `g:` and a room id
+// (`g:!room:example.org`). A Signal chat is keyed by a phone number or a uuid.
+// The two never look alike, so the history can hold both at the same time.
+Kind kindOfConversation(const QString &key);
+
+// Reads "corvus-cli 1.9.0 (abc1234) compatible with signal-cli 0.14.9" and
+// "corvus-matrix 0.1.0" and says which backend reported it.
+bool kindOfVersionLine(const QString &line, Kind *kind);
+
+} // namespace Backends

@@ -132,6 +132,7 @@ ParsedEnvelope parseEnvelope(const QJsonObject &env)
     out.srcUuid = o.value(QStringLiteral("srcUuid")).toString();
     out.destination = o.value(QStringLiteral("destination")).toString();
     out.groupId = o.value(QStringLiteral("groupId")).toString();
+    out.groupName = o.value(QStringLiteral("groupName")).toString();
     out.expirationSeconds = o.value(QStringLiteral("expirationSeconds")).toInt();
     out.untrustedIdentity = o.value(QStringLiteral("untrustedIdentity")).toBool();
 

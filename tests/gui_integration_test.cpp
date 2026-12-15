@@ -9,6 +9,7 @@
 #include "MessageInput.h"
 #include "MessageRequestsDialog.h"
 #include "PassphraseDialog.h"
+#include "ProfileDialog.h"
 #include "ProfilePage.h"
 #include "SettingsDialog.h"
 
@@ -311,21 +312,26 @@ static bool chooseChatAction(MainWindow &window, QListWidget *list, const QStrin
 
 static bool startConversation(MainWindow &window, const QString &recipient)
 {
-    QMenu *fileMenu = nullptr;
+    QMenu *chatMenu = nullptr;
     for (QAction *menuAction : window.menuBar()->actions()) {
-        if (menuAction->text().contains(QStringLiteral("File"))) {
-            fileMenu = menuAction->menu();
+        if (menuAction->text().contains(QStringLiteral("Chat"))) {
+            chatMenu = menuAction->menu();
             break;
         }
     }
-    if (!fileMenu) return false;
+    if (!chatMenu) return false;
 
+    // New conversation is a submenu with one entry per backend; this helper drives Signal.
     QAction *newConversationAction = nullptr;
-    for (QAction *action : fileMenu->actions()) {
-        if (action->text().contains(QStringLiteral("New conversation"))) {
-            newConversationAction = action;
-            break;
+    for (QAction *action : chatMenu->actions()) {
+        if (!action->text().contains(QStringLiteral("New conversation")) || !action->menu()) continue;
+        for (QAction *entry : action->menu()->actions()) {
+            if (entry->text().contains(QStringLiteral("Signal"))) {
+                newConversationAction = entry;
+                break;
+            }
         }
+        break;
     }
     if (!newConversationAction) return false;
 
@@ -382,7 +388,7 @@ static int countCalls(const QString &log, const QString &method)
     return count;
 }
 
-// Settings → "Configure Corvus …" opens the settings window; the Profile page lives in it.
+// Settings → "Configure Corvus …" opens the settings window.
 static QAction *settingsAction(MainWindow &window)
 {
     for (QAction *menuAction : window.menuBar()->actions()) {
@@ -689,10 +695,40 @@ int main(int argc, char **argv)
             SettingsDialog *settingsDlg = findSettingsDialog();
             CHECK(settingsDlg != nullptr);
             if (!settingsDlg) return;
-            settingsDlg->showPage(SettingsDialog::Profile);
-            ProfilePage *profile = settingsDlg->profilePage();
-            CHECK(profile != nullptr);
             CHECK(settingsDlg->windowTitle().contains(QStringLiteral("Settings")));
+            // The profile has its own window now, so the settings window has no page for it.
+            CHECK(settingsDlg->findChild<ProfilePage *>() == nullptr);
+            settingsDriven = true;
+            settingsDlg->reject();
+        });
+        if (settingsAct) settingsAct->trigger(); // returns when the dialog is closed
+        CHECK(settingsDriven);
+
+        // Accounts → Signal → Profile …: the profile window of the Signal account.
+        QAction *profileAct = nullptr;
+        for (QAction *menuAction : w.menuBar()->actions()) {
+            if (!menuAction->text().contains(QStringLiteral("Accounts"))) continue;
+            for (QAction *sub : menuAction->menu()->actions()) {
+                if (!sub->menu()) continue;
+                for (QAction *action : sub->menu()->actions())
+                    if (action->objectName() == QStringLiteral("profile-signal")) profileAct = action;
+            }
+        }
+        CHECK(profileAct != nullptr);
+        bool profileDriven = false;
+        QTimer::singleShot(300, &w, [&] {
+            ProfileDialog *dialog = nullptr;
+            waitFor([&] {
+                for (QWidget *widget : QApplication::topLevelWidgets())
+                    if (auto *d = qobject_cast<ProfileDialog *>(widget)) { dialog = d; return d->isVisible(); }
+                return false;
+            }, 3000);
+            CHECK(dialog != nullptr);
+            if (!dialog) return;
+            ProfilePage *profile = dialog->findChild<ProfilePage *>();
+            CHECK(profile != nullptr);
+            CHECK(dialog->windowTitle().contains(QStringLiteral("Signal")));
+            if (!profile) return;
             CHECK(profile->findChild<QPushButton *>(QStringLiteral("avatarChoose")) != nullptr);
             // the page shows the current display name and the current avatar
             auto *nameEdit = profile->findChild<QLineEdit *>(QStringLiteral("displayNameEdit"));
@@ -705,11 +741,11 @@ int main(int argc, char **argv)
             CHECK(changeSignalUsername(profile, QStringLiteral("newname"), logFile));
             CHECK(changeProfileDisplayName(profile, QStringLiteral("New Display Name"), logFile));
             CHECK(removeProfileAvatar(profile, logFile));
-            settingsDriven = true;
-            settingsDlg->reject();
+            profileDriven = true;
+            dialog->reject();
         });
-        if (settingsAct) settingsAct->trigger(); // returns when the dialog is closed
-        CHECK(settingsDriven);
+        if (profileAct) profileAct->trigger(); // returns when the window is closed
+        CHECK(profileDriven);
 
         CHECK(chooseChatExpiration(w, list, "Team", 4)); // 1 hour
         CHECK(waitFor([&] { return !findCall(logFile, "updateGroup").isEmpty(); }));
