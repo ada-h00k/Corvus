@@ -1,13 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Stable local/default version; release builds take their version from the vX.Y.Z Git tag.
+# Stable local/default version; release builds take their version from the
+# vX.Y.Z or pre-release vX.Y.Z-beta.N Git tag. The numeric part feeds project()
+# and the package metadata; the suffix is only shown in the app's About dialog.
 set(CORVUS_VERSION "2.0.0")
+set(CORVUS_VERSION_SUFFIX "")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
-    if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)$")
-        message(FATAL_ERROR "Release tags must use the vMAJOR.MINOR.PATCH format (for example v1.0.0)")
+    if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.]+)?$")
+        message(FATAL_ERROR "Release tags must use the vMAJOR.MINOR.PATCH format, optionally with a suffix such as -beta.1 (for example v1.0.0)")
     endif()
     set(CORVUS_VERSION "${CMAKE_MATCH_1}")
+    set(CORVUS_VERSION_SUFFIX "${CMAKE_MATCH_2}")
 endif()
 
 project(corvus VERSION ${CORVUS_VERSION} LANGUAGES CXX)
@@ -230,7 +234,7 @@ set(APP_SOURCES
 
 add_library(app_core STATIC ${APP_SOURCES})
 target_include_directories(app_core PUBLIC src)
-target_compile_definitions(app_core PUBLIC APP_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(app_core PUBLIC APP_VERSION="${PROJECT_VERSION}${CORVUS_VERSION_SUFFIX}")
 
 target_link_libraries(app_core PUBLIC
     Qt6::Widgets

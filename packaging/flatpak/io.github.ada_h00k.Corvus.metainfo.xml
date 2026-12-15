@@ -58,8 +58,8 @@
   </content_rating>
 
   <releases>
-    <release version="2.0.0" date="2026-12-15">
-      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0</url>
+    <release version="2.0.0-beta.1" date="2026-12-15">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0-beta.1</url>
       <description>
         <p>Beta release 2.0.0.</p>
         <p>
