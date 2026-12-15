@@ -228,8 +228,8 @@ modules:
           tag-pattern: ^v(\d+\.\d+\.\d+)$
       - corvus-cli-cargo-sources.json
 
-  # The optional Matrix backend. It publishes no releases, so the build pins the
-  # newest commit of its main branch; release.yml refreshes branch and commit.
+  # The optional Matrix backend. It is pinned to a published release tag and its
+  # commit, never to the main branch; release.yml pins the same release.
   - name: corvus-matrix
     buildsystem: simple
     build-options:
@@ -244,8 +244,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-matrix.git
-        branch: main
-        commit: e82412966d7ea21f0ea88eb1527f06be7203bfd0
+        tag: v0.1.0
+        commit: b3f4d6257c8680a4d308975f975c05f0e6df94a2
       - corvus-matrix-cargo-sources.json
 
   - name: corvus

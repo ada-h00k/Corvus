@@ -18,7 +18,10 @@ public:
     explicit MatrixAccountDialog(QWidget *parent = nullptr);
 
     // `matrix.org` becomes `https://matrix.org`, and a trailing slash is dropped.
+    // Only HTTPS is used: an `http://` entry is changed to `https://`.
     QString homeserver() const;
+    // True when the homeserver is a usable https:// address with a host.
+    bool hasValidHomeserver() const;
     // `alice` becomes `@alice:matrix.org`, taken from the homeserver. A full id
     // typed by the user is kept as it is.
     QString userId() const;

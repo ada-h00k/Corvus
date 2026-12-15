@@ -38,6 +38,7 @@ MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QStri
     auto *form = new QFormLayout(details);
     m_roomLabel = new QLabel;
     m_roomLabel->setObjectName(QStringLiteral("matrixRoomId"));
+    m_roomLabel->setTextFormat(Qt::PlainText); // room ids come from the server
     m_roomLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_roomLabel->setWordWrap(true);
     m_roomLabel->setEnabled(false); // muted colour: it is there to copy, not to edit
@@ -68,6 +69,7 @@ MatrixGroupSettingsDialog::MatrixGroupSettingsDialog(SignalCli &cli, const QStri
     m_tabs->addTab(members, tr("Members"));
 
     m_status = new QLabel;
+    m_status->setTextFormat(Qt::PlainText); // error texts can carry remote data
     m_status->setWordWrap(true);
     root->addWidget(m_status);
 

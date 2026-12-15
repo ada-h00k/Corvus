@@ -114,6 +114,7 @@ MatrixJoinDialog::MatrixJoinDialog(SignalCli &cli, QWidget *parent) : QDialog(pa
     root->addLayout(directRow);
 
     m_status = new QLabel;
+    m_status->setTextFormat(Qt::PlainText); // error texts can carry remote data
     m_status->setWordWrap(true);
     root->addWidget(m_status);
 

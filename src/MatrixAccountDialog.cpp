@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
@@ -24,7 +25,7 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     m_homeserver->setObjectName(QStringLiteral("matrixHomeserver"));
     m_homeserver->setPlaceholderText(QStringLiteral("example.org"));
     m_homeserver->setToolTip(tr("The domain is enough: example.org. A full address such as "
-                               "https://example.org works too."));
+                               "https://example.org works too. Only HTTPS is used."));
     form->addRow(tr("Homeserver:"), m_homeserver);
 
     // Only the name, like in Element: the server part comes from the homeserver.
@@ -57,6 +58,7 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
     // up here and not as an error from the server.
     m_hint = new QLabel;
     m_hint->setObjectName(QStringLiteral("matrixHint"));
+    m_hint->setTextFormat(Qt::PlainText);
     m_hint->setWordWrap(true);
     lay->addWidget(m_hint);
 
@@ -79,7 +81,7 @@ MatrixAccountDialog::MatrixAccountDialog(QWidget *parent) : QDialog(parent)
 void MatrixAccountDialog::accept()
 {
     refreshOk();
-    if (userId().isEmpty() || password().isEmpty())
+    if (userId().isEmpty() || password().isEmpty() || !hasValidHomeserver())
         return;
     QDialog::accept();
 }
@@ -87,13 +89,18 @@ void MatrixAccountDialog::accept()
 void MatrixAccountDialog::refreshOk()
 {
     const QString user = userId();
-    const bool ready = !user.isEmpty() && !password().isEmpty();
+    const bool validServer = hasValidHomeserver();
+    const bool ready = !user.isEmpty() && !password().isEmpty() && validServer;
     if (auto *buttons = findChild<QDialogButtonBox *>()) {
         if (auto *ok = buttons->button(QDialogButtonBox::Ok))
             ok->setEnabled(ready);
     }
-    if (!ready) {
+    if (user.isEmpty() || password().isEmpty()) {
         m_hint->setText(tr("Enter the user name and the password."));
+        return;
+    }
+    if (!validServer) {
+        m_hint->setText(tr("Enter a valid HTTPS address for the homeserver."));
         return;
     }
     m_hint->setText(tr("Signs in as %1 on %2.").arg(user, homeserver()));
@@ -103,10 +110,25 @@ QString MatrixAccountDialog::homeserver() const
 {
     QString text = m_homeserver->text().trimmed();
     if (text.isEmpty()) text = QStringLiteral("https://matrix.org");
-    if (!text.startsWith(QLatin1String("http://")) && !text.startsWith(QLatin1String("https://")))
+    if (text.startsWith(QLatin1String("http://"), Qt::CaseInsensitive)) {
+        // Never sign in over plain HTTP: use the HTTPS address instead.
+        text = QStringLiteral("https://") + text.mid(7);
+    } else if (!text.startsWith(QLatin1String("https://"), Qt::CaseInsensitive)) {
+        if (text.contains(QLatin1String("://"))) return QString();
         text.prepend(QStringLiteral("https://"));
+    }
     while (text.endsWith(QLatin1Char('/'))) text.chop(1);
     return text;
+}
+
+bool MatrixAccountDialog::hasValidHomeserver() const
+{
+    const QString address = homeserver();
+    if (address.isEmpty()) return false;
+    const QUrl url(address, QUrl::StrictMode);
+    return url.isValid() && url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0
+           && !url.host().isEmpty() && url.userInfo().isEmpty() && !url.hasQuery()
+           && !url.hasFragment();
 }
 
 // QUrl drops the port of a host, but a Matrix id may keep it, so the address is read

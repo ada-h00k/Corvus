@@ -164,6 +164,17 @@ static void wipeCorvusCliAccounts(const QString &dir)
     }
 }
 
+// Same lookup as corvus-matrix's accounts::root: XDG_DATA_HOME/corvus-matrix,
+// then $HOME/.local/share/corvus-matrix, then the temporary directory.
+static QString corvusMatrixDataDir()
+{
+    const QString xdg = qEnvironmentVariable("XDG_DATA_HOME");
+    if (!xdg.isEmpty()) return QDir(xdg).filePath(QStringLiteral("corvus-matrix"));
+    const QString home = qEnvironmentVariable("HOME");
+    if (!home.isEmpty()) return QDir(home).filePath(QStringLiteral(".local/share/corvus-matrix"));
+    return QDir(QDir::tempPath()).filePath(QStringLiteral("corvus-matrix"));
+}
+
 static const qint64 kMaxThumbSource = 30LL * 1024 * 1024;
 static constexpr int kCatchUpFirstMs = 8000; // wait for the first envelope of the backlog this long
 static constexpr int kCatchUpInlineAlerts = 3; // notifications shown one by one before the rest is summarised
@@ -2844,7 +2855,7 @@ void MainWindow::declineMatrixInvite(const QString &key)
     const QString roomId = key.startsWith(QLatin1String("g:")) ? key.mid(2) : key;
     const QString title = m_convs.contains(key) ? m_convs.value(key).title : tr("the group");
     if (QMessageBox::question(this, tr("Decline invitation"),
-                              tr("Decline the invitation to “%1”?").arg(title)) != QMessageBox::Yes)
+                              tr("Decline the invitation to “%1”?").arg(title.toHtmlEscaped())) != QMessageBox::Yes)
         return;
     m_matrixInviteAccept->setEnabled(false);
     m_matrixInviteDecline->setEnabled(false);
@@ -3026,7 +3037,7 @@ void MainWindow::newMatrixGroup()
     m_matrixCli.call(QStringLiteral("createRoom"), params, [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("New Matrix group"),
-                                 tr("Could not create the group: %1").arg(err));
+                                 tr("Could not create the group: %1").arg(err.toHtmlEscaped()));
             return;
         }
         openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
@@ -3077,14 +3088,14 @@ void MainWindow::inviteToGroup(const QString &key)
                       {QStringLiteral("userIds"), QJsonArray::fromStringList(ids)}},
                      [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
-            QMessageBox::warning(this, tr("Invite"), tr("Could not invite: %1").arg(err));
+            QMessageBox::warning(this, tr("Invite"), tr("Could not invite: %1").arg(err.toHtmlEscaped()));
             return;
         }
         QStringList invited;
         for (const QJsonValue &who : res.toObject().value(QStringLiteral("invited")).toArray())
             invited << who.toString();
         QMessageBox::information(this, tr("Invite"),
-                                 tr("Invited: %1").arg(invited.join(QStringLiteral(", "))));
+                                 tr("Invited: %1").arg(invited.join(QStringLiteral(", ")).toHtmlEscaped()));
         refreshGroups({}, Backends::Kind::Matrix);
     });
 }
@@ -3115,7 +3126,7 @@ void MainWindow::verifyMatrixDevice()
     m_matrixCli.call(QStringLiteral("listDevices"), {}, [this](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Verify this device"),
-                                 tr("Could not read the devices: %1").arg(err));
+                                 tr("Could not read the devices: %1").arg(err.toHtmlEscaped()));
             return;
         }
         QStringList labels;
@@ -3146,7 +3157,7 @@ void MainWindow::verifyMatrixDevice()
                          [this](const QJsonValue &, const QString &error) {
             if (!error.isEmpty())
                 QMessageBox::warning(this, tr("Verify this device"),
-                                     tr("Could not start the verification: %1").arg(error));
+                                     tr("Could not start the verification: %1").arg(error.toHtmlEscaped()));
         });
     });
 }
@@ -3183,7 +3194,7 @@ void MainWindow::onBackendVerification(const QJsonObject &update)
     if (state == QLatin1String("cancelled") || state == QLatin1String("failed")) {
         const QString reason = update.value(QStringLiteral("message")).toString();
         QMessageBox::warning(this, tr("Verify this device"),
-                             reason.isEmpty() ? tr("The verification did not finish.") : reason);
+                             reason.isEmpty() ? tr("The verification did not finish.") : reason.toHtmlEscaped());
     }
 }
 
@@ -9175,7 +9186,7 @@ void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver,
                     // Accounts menu shows which account is waiting there.
                     QSettings().setValue(Backends::accountKey(kind), user);
                     QMessageBox::information(this, tr("Matrix"),
-                                             out.isEmpty() ? tr("The account is ready.") : out);
+                                             out.isEmpty() ? tr("The account is ready.") : out.toHtmlEscaped());
                     // Both backends can run at once: the new one simply joins.
                     m_backend = kind;
                     Backends::setActive(kind);
@@ -9185,7 +9196,8 @@ void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver,
                 }
                 QMessageBox::warning(this, tr("Matrix sign-in failed"),
                                      tr("%1 could not sign in.\n\n%2")
-                                         .arg(program, err.isEmpty() ? out : err));
+                                         .arg(program.toHtmlEscaped(),
+                                              (err.isEmpty() ? out : err).toHtmlEscaped()));
             });
     connect(p, &QProcess::errorOccurred, this, [this, p, program](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
@@ -9550,9 +9562,20 @@ void MainWindow::performDuressWipe()
     HistoryKeychain::clear(error);
     wipeCorvusCliAccounts(corvusCliDataDir());
 
+    // The Matrix backend keeps its own accounts, session token, recovery key and
+    // message store under its data directory. Remove all of it as well.
+    const QString matrixDir = corvusMatrixDataDir();
+    const QFileInfo matrixInfo(matrixDir);
+    if (matrixInfo.exists() || matrixInfo.isSymLink()) {
+        if (matrixInfo.isDir() && !matrixInfo.isSymLink()) QDir(matrixDir).removeRecursively();
+        else QFile::remove(matrixDir);
+    }
+
     // Leave no account or lock state behind: the next start looks like a fresh installation.
     QSettings settings;
     settings.remove(QStringLiteral("account"));
+    settings.remove(QStringLiteral("backend"));
+    settings.remove(QStringLiteral("executable"));
     settings.remove(QStringLiteral("knownSafetyNumbers"));
     settings.remove(QStringLiteral("historyProtectionMode"));
     settings.remove(QStringLiteral("appLock"));

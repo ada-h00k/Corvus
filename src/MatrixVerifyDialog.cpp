@@ -19,6 +19,7 @@ MatrixVerifyDialog::MatrixVerifyDialog(const QString &deviceName,
                                  ? tr("Compare these emojis with the other device.")
                                  : tr("Compare these emojis with \"%1\".").arg(deviceName),
                              this);
+    title->setTextFormat(Qt::PlainText); // the device name is remote data
     title->setWordWrap(true);
     title->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
