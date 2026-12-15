@@ -470,6 +470,10 @@ void SignalCli::handleLine(const QByteArray &line)
         if (!update.isEmpty()) emit verificationUpdated(update);
         return;
     }
+    if (type == QLatin1String("roomsChanged")) {
+        emit roomsChanged();
+        return;
+    }
     if (type == QLatin1String("attachment"))
         emit attachmentDownloaded(kind.value(QStringLiteral("id")).toString());
 }

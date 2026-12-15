@@ -105,6 +105,9 @@ signals:
     // A backend's device-verification flow moved on (Matrix): the update says
     // which step it is in (`state`), e.g. `compare` with the seven emojis.
     void verificationUpdated(const QJsonObject &update);
+    // A backend's room list changed (an invitation arrived, or one was accepted
+    // or declined on another device).
+    void roomsChanged();
     // The number of queued incoming messages changed (0: the backlog is through).
     void backlogChanged(int pending);
     void logLine(const QString &line);

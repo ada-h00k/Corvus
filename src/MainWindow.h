@@ -290,6 +290,10 @@ private:
     bool allVoiceNotes(const QStringList &files) const;
     void openGroupInvitations();                  // accept / decline open invitations
     void updateInvitations(const QList<GroupInfo::Info> &invitations);
+    // Matrix invitations: shown as a chat with the invitation and two buttons.
+    void updateMatrixInviteBar();
+    void acceptMatrixInvite(const QString &key);
+    void declineMatrixInvite(const QString &key);
     void showSafetyNumber(const QString &key); // "View safety number …": check / mark the contact as verified
 
     // --- "safety number changed" notice
@@ -544,6 +548,13 @@ private:
     QList<QAction *> m_matrixChatActions;
     QList<QMenu *> m_backendMenus; // New conversation, New group, Join group
     QList<GroupInfo::Info> m_invitations;          // groups we are invited to but have not joined
+    QHash<QString, GroupInfo::Info> m_matrixInvites; // "g:<room>" of open Matrix invitations
+    QWidget *m_matrixInviteBar = nullptr;
+    QLabel *m_matrixInviteLabel = nullptr;
+    QLabel *m_matrixInviteStatus = nullptr;
+    QPushButton *m_matrixInviteAccept = nullptr;
+    QPushButton *m_matrixInviteDecline = nullptr;
+    QString m_matrixInviteShownKey;
     QLabel *m_safetyLabel = nullptr;
     QHash<QString, PendingSend> m_pendingSends; // visible previews until signal-cli confirms the send
     QHash<QString, QString> m_alias; // uuid -> number

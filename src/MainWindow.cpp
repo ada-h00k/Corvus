@@ -736,6 +736,43 @@ MainWindow::MainWindow()
     m_safetyBar->hide();
     v->addWidget(m_safetyBar);
 
+    // A Matrix invitation opens as a chat with the invitation and two buttons.
+    m_matrixInviteBar = new QWidget;
+    m_matrixInviteBar->setObjectName(QStringLiteral("matrixInviteBar"));
+    m_matrixInviteBar->setStyleSheet(QStringLiteral(
+        "#matrixInviteBar { background: #eef5ff; border: 1px solid #b6cff0; border-radius: 4px; }"));
+    {
+        auto *lay = new QVBoxLayout(m_matrixInviteBar);
+        lay->setContentsMargins(8, 6, 8, 6);
+        auto *row = new QHBoxLayout;
+        m_matrixInviteLabel = new QLabel;
+        m_matrixInviteLabel->setObjectName(QStringLiteral("matrixInviteLabel"));
+        m_matrixInviteLabel->setTextFormat(Qt::PlainText);
+        m_matrixInviteLabel->setWordWrap(true);
+        m_matrixInviteLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        row->addWidget(m_matrixInviteLabel, 1);
+        m_matrixInviteAccept = new QPushButton(tr("Accept"));
+        m_matrixInviteAccept->setObjectName(QStringLiteral("matrixInviteAccept"));
+        connect(m_matrixInviteAccept, &QPushButton::clicked, this,
+                [this] { acceptMatrixInvite(m_current); });
+        row->addWidget(m_matrixInviteAccept);
+        m_matrixInviteDecline = new QPushButton(tr("Decline"));
+        m_matrixInviteDecline->setObjectName(QStringLiteral("matrixInviteDecline"));
+        connect(m_matrixInviteDecline, &QPushButton::clicked, this,
+                [this] { declineMatrixInvite(m_current); });
+        row->addWidget(m_matrixInviteDecline);
+        lay->addLayout(row);
+        m_matrixInviteStatus = new QLabel;
+        m_matrixInviteStatus->setObjectName(QStringLiteral("matrixInviteStatus"));
+        m_matrixInviteStatus->setTextFormat(Qt::PlainText);
+        m_matrixInviteStatus->setWordWrap(true);
+        m_matrixInviteStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        m_matrixInviteStatus->hide();
+        lay->addWidget(m_matrixInviteStatus);
+    }
+    m_matrixInviteBar->hide();
+    v->addWidget(m_matrixInviteBar);
+
     m_view = new ChatView;
     m_view->installEventFilter(this);
     m_view->setNameResolver([this](const QString &k) { return displayName(k); });
@@ -2032,6 +2069,7 @@ void MainWindow::wireBackend(SignalCli &client, Backends::Kind kind)
     connect(&client, &SignalCli::envelopeReceived, this, &MainWindow::onEnvelope);
     connect(&client, &SignalCli::attachmentDownloaded, this, &MainWindow::onAttachmentDownloaded);
     connect(&client, &SignalCli::verificationUpdated, this, &MainWindow::onBackendVerification);
+    connect(&client, &SignalCli::roomsChanged, this, [this, kind] { refreshGroups({}, kind); });
     connect(&client, &SignalCli::backlogChanged, this, [this] { updateBacklogTitle(); });
     connect(&client, &SignalCli::stopped, this, [this, kind](const QString &reason) {
         Q_UNUSED(reason)
@@ -2293,6 +2331,7 @@ bool MainWindow::resetForFreshStart()
     m_safetyChanged.clear();
     m_identityCheckedMs.clear();
     m_invitations.clear();
+    m_matrixInvites.clear();
     m_pendingSends.clear();
     ++m_thumbGen;
     m_thumbQueue.clear();
@@ -2575,15 +2614,27 @@ void MainWindow::refreshGroups(std::function<void()> done, Backends::Kind kind)
     cliFor(kind).call(QStringLiteral("listGroups"), {}, [this, done, kind](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) return;
         QList<GroupInfo::Info> invitations;
+        QHash<QString, GroupInfo::Info> matrixInvites;
+        QSet<QString> matrixJoined;
         QSet<QString> left; // groups the backend knows and we are no longer a member of
         QSet<QString> unlisted; // member groups that the phone's own group list does not have
         for (const QJsonValue &gv : res.toArray()) {
             const QJsonObject g = gv.toObject();
             if (g.contains(QStringLiteral("isMember")) && !g.value(QStringLiteral("isMember")).toBool()) {
                 const QString leftId = g.value(QStringLiteral("id")).toString();
-                if (!leftId.isEmpty()) left.insert(QStringLiteral("g:") + leftId);
                 // not a member: an open invitation if we are on the list of invited people
                 const GroupInfo::Info info = GroupInfo::parseOne(g);
+                if (kind == Backends::Kind::Matrix) {
+                    // A Matrix invitation is an invited room. It becomes a chat
+                    // with Accept and Decline instead of the Signal dialog.
+                    if (g.value(QStringLiteral("invited")).toBool() && !info.id.isEmpty()
+                        && !info.isTerminated)
+                        matrixInvites.insert(QStringLiteral("g:") + info.id, info);
+                    else if (!leftId.isEmpty())
+                        left.insert(QStringLiteral("g:") + leftId);
+                    continue;
+                }
+                if (!leftId.isEmpty()) left.insert(QStringLiteral("g:") + leftId);
                 bool invited = false;
                 for (const GroupInfo::Member &m : info.pending)
                     if (m.is(m_account)) invited = true;
@@ -2592,6 +2643,7 @@ void MainWindow::refreshGroups(std::function<void()> done, Backends::Kind kind)
             }
             const QString id = g.value(QStringLiteral("id")).toString();
             if (id.isEmpty()) continue;
+            if (kind == Backends::Kind::Matrix) matrixJoined.insert(QStringLiteral("g:") + id);
             // corvus-cli's "isListed": the phone's group list has the group. A group that was left
             // or deleted there can still be a member group here when this device never learned of
             // it. Only an explicit false counts (absent: older backend or storage not read).
@@ -2617,11 +2669,39 @@ void MainWindow::refreshGroups(std::function<void()> done, Backends::Kind kind)
                 persist(Records::expiration(c.key, expiration));
             }
         }
+        bool currentInviteGone = false;
+        if (kind == Backends::Kind::Matrix) {
+            const QList<QString> oldInvites = m_matrixInvites.keys();
+            m_matrixInvites = matrixInvites;
+            for (const QString &key : oldInvites) {
+                if (m_matrixInvites.contains(key) || matrixJoined.contains(key)) continue;
+                if (m_convs.contains(key) && m_convs.value(key).msgs.isEmpty()) {
+                    m_convs.remove(key);
+                    if (m_current == key) {
+                        currentInviteGone = true;
+                        m_current.clear();
+                        updateReplyBar();
+                        updateAttachBar();
+                    }
+                }
+            }
+            for (auto it = m_matrixInvites.cbegin(); it != m_matrixInvites.cend(); ++it) {
+                const QString title = it->name.trimmed().isEmpty() ? tr("Group") : it->name.trimmed();
+                const Conversation c = conv(it.key(), title, true);
+                m_convs.setField(c.key, QStringLiteral("title"), title);
+                m_groupInfos.insert(c.key, it.value());
+                m_groupMembers.insert(c.key, QStringList());
+            }
+        }
         m_leftGroups = left;
         m_unlistedGroups = unlisted;
         updateInvitations(invitations);
+        updateMatrixInviteBar();
         refreshList();
-        if (m_convs.contains(m_current) && m_convs.value(m_current).isGroup) m_title->setText(m_convs.value(m_current).title);
+        if (currentInviteGone)
+            showConversation();
+        else if (m_convs.contains(m_current) && m_convs.value(m_current).isGroup)
+            m_title->setText(m_convs.value(m_current).title);
         if (done) done();
     });
 }
@@ -2704,6 +2784,89 @@ void MainWindow::openGroupInvitations()
     dialog->show();
 }
 
+// An open Matrix invitation: the chat shows the invitation and two buttons.
+void MainWindow::updateMatrixInviteBar()
+{
+    const auto it = m_matrixInvites.constFind(m_current);
+    const bool show = it != m_matrixInvites.constEnd();
+    if (!m_matrixInviteBar) return;
+    m_matrixInviteBar->setVisible(show);
+    if (show) {
+        const QString title = it->name.trimmed().isEmpty() ? tr("Group") : it->name.trimmed();
+        m_matrixInviteLabel->setText(tr("You have been invited to join “%1”.").arg(title));
+        if (m_matrixInviteShownKey != m_current) {
+            m_matrixInviteShownKey = m_current;
+            m_matrixInviteStatus->clear();
+            m_matrixInviteStatus->hide();
+        }
+        m_matrixInviteAccept->setEnabled(true);
+        m_matrixInviteDecline->setEnabled(true);
+    } else if (!m_matrixInviteShownKey.isEmpty()) {
+        m_matrixInviteShownKey.clear();
+    }
+    updateRecordingUi();
+}
+
+void MainWindow::acceptMatrixInvite(const QString &key)
+{
+    if (!m_matrixInvites.contains(key) || !m_matrixCli.isRunning()) return;
+    const QString roomId = key.startsWith(QLatin1String("g:")) ? key.mid(2) : key;
+    m_matrixInviteAccept->setEnabled(false);
+    m_matrixInviteDecline->setEnabled(false);
+    m_matrixInviteStatus->setStyleSheet(QString());
+    m_matrixInviteStatus->setText(tr("Joining …"));
+    m_matrixInviteStatus->show();
+    QPointer<MainWindow> self(this);
+    m_matrixCli.call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), roomId}},
+                     [self, key](const QJsonValue &, const QString &err) {
+        if (!self) return;
+        if (!err.isEmpty()) {
+            self->m_matrixInviteStatus->setText(tr("Could not join the group: %1").arg(err));
+            self->m_matrixInviteStatus->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            self->m_matrixInviteStatus->show();
+            self->m_matrixInviteAccept->setEnabled(true);
+            self->m_matrixInviteDecline->setEnabled(true);
+            return;
+        }
+        self->refreshGroups([self, key] {
+            if (!self || !self->m_convs.contains(key)) return;
+            self->m_showArchived = false;
+            self->switchConversation(key);
+            self->refreshList();
+            self->showConversation();
+        }, Backends::Kind::Matrix);
+    });
+}
+
+void MainWindow::declineMatrixInvite(const QString &key)
+{
+    if (!m_matrixInvites.contains(key) || !m_matrixCli.isRunning()) return;
+    const QString roomId = key.startsWith(QLatin1String("g:")) ? key.mid(2) : key;
+    const QString title = m_convs.contains(key) ? m_convs.value(key).title : tr("the group");
+    if (QMessageBox::question(this, tr("Decline invitation"),
+                              tr("Decline the invitation to “%1”?").arg(title)) != QMessageBox::Yes)
+        return;
+    m_matrixInviteAccept->setEnabled(false);
+    m_matrixInviteDecline->setEnabled(false);
+    m_matrixInviteStatus->setStyleSheet(QString());
+    m_matrixInviteStatus->setText(tr("Declining …"));
+    m_matrixInviteStatus->show();
+    QPointer<MainWindow> self(this);
+    m_matrixCli.call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), roomId}},
+                     [self](const QJsonValue &, const QString &err) {
+        if (!self) return;
+        if (!err.isEmpty()) {
+            self->m_matrixInviteStatus->setText(tr("Could not decline the invitation: %1").arg(err));
+            self->m_matrixInviteStatus->setStyleSheet(QStringLiteral("color: #c0392b;"));
+            self->m_matrixInviteStatus->show();
+            self->m_matrixInviteAccept->setEnabled(true);
+            self->m_matrixInviteDecline->setEnabled(true);
+            return;
+        }
+        self->refreshGroups({}, Backends::Kind::Matrix);
+    });
+}
+
 // ------------------------------------------------------ Voice messages
 
 bool MainWindow::allVoiceNotes(const QStringList &files) const
@@ -2726,7 +2889,7 @@ void MainWindow::updateRecordingUi()
         m_recordDot->setStyleSheet(QStringLiteral("color: #c0392b;"));
     }
     // While recording the composer is not usable: what is sent is the recording.
-    const bool on = m_composerConnected && !recording;
+    const bool on = m_composerConnected && !recording && !m_matrixInvites.contains(m_current);
     m_input->setEnabled(on);
     m_expandInputBtn->setEnabled(on);
     m_sendBtn->setEnabled(on);
@@ -4707,6 +4870,7 @@ void MainWindow::rebuildList()
     QList<const Conversation *> items;
     for (const Conversation &c : snapshot) {
         if (!backendOfChatIsOn(c.key)) continue;
+        if (m_matrixInvites.contains(c.key)) continue; // shown with the invitation rows below
         if (!c.archived && isNoteToSelf(c.key)) continue; // pinned separately below (an archived one lives in the folder)
         if (isHiddenChat(c)) continue;
         if (c.archived == m_showArchived && matchesNeedle(c.key, c.title)) items.append(&c);
@@ -4763,6 +4927,31 @@ void MainWindow::rebuildList()
             if (m_appearance.showAvatars) it->setIcon(QIcon(noteToSelfAvatar()));
             m_list->addItem(it);
             if (self.key == m_current) toSelect = it;
+        }
+    }
+
+    // Open Matrix invitations are chats of their own, directly under Note to Self.
+    if (!m_showArchived) {
+        QStringList inviteKeys = m_matrixInvites.keys();
+        std::sort(inviteKeys.begin(), inviteKeys.end(), [this](const QString &a, const QString &b) {
+            const QString ta = m_convs.contains(a) ? m_convs.value(a).title : a;
+            const QString tb = m_convs.contains(b) ? m_convs.value(b).title : b;
+            const int c = ta.compare(tb, Qt::CaseInsensitive);
+            return c != 0 ? c < 0 : a < b;
+        });
+        for (const QString &key : std::as_const(inviteKeys)) {
+            const auto itConv = m_convs.constFind(key);
+            if (itConv == m_convs.constEnd()) continue;
+            if (!matchesNeedle(key, itConv->title)) continue;
+            auto *it = new QListWidgetItem(QStringLiteral("✉ 👥 ") + itConv->title);
+            QFont f = it->font();
+            f.setBold(true);
+            it->setFont(f);
+            it->setData(Qt::UserRole, key);
+            it->setToolTip(tr("Invitation to a group"));
+            if (m_appearance.showAvatars) it->setIcon(avatarIcon(*itConv));
+            m_list->addItem(it);
+            if (key == m_current) toSelect = it;
         }
     }
 
@@ -5137,6 +5326,7 @@ void MainWindow::showConversation(bool keepScroll)
         m_view->clearView();
         updateTypingIndicator();
         updateSafetyBar();
+        updateMatrixInviteBar();
         updateMessageSearch();
         return;
     }
@@ -5146,6 +5336,7 @@ void MainWindow::showConversation(bool keepScroll)
     m_view->setDeliveryStatusVisible(m_notify.showDeliveryStatus);
     updateTypingIndicator();
     updateSafetyBar();
+    updateMatrixInviteBar();
     m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(m_current));
     updateMessageSearch();
     updateAudioPlaybackView();
@@ -8940,6 +9131,7 @@ void MainWindow::forgetBackendHistory(Backends::Kind kind)
         m_groupMembers.remove(key);
         m_contacts.remove(key);
     }
+    if (kind == Backends::Kind::Matrix) m_matrixInvites.clear();
 
     if (mine.contains(m_current)) {
         m_current.clear();
