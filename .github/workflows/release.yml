@@ -1879,7 +1879,7 @@ jobs:
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
 
-            This is a beta release: the Matrix backend is new and still in progress.
+            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
@@ -1897,7 +1897,9 @@ jobs:
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
             `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak, the AppImage and the Windows builds include corvus-cli and need nothing else. The Flatpak and the AppImage also include corvus-matrix, the optional Matrix backend.
-          draft: false
+          # Published only after the assets are uploaded (see "Publish release"):
+          # an immutable release rejects asset uploads once it is published.
+          draft: true
           prerelease: ${{ env.CORVUS_PRERELEASE == 'true' }}
           make_latest: ${{ env.CORVUS_PRERELEASE != 'true' }}
           fail_on_unmatched_files: true
@@ -1912,6 +1914,23 @@ jobs:
             dist/corvus-windows-x64-setup.exe
             dist/corvus-windows-x64-portable.zip
             dist/SHA256SUMS
+
+      # The draft release holds every asset already. Publishing it makes it visible
+      # (as a pre-release while CORVUS_PRERELEASE is "true").
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ env.CORVUS_PRERELEASE }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=true --latest=false
+          else
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=false --latest=true
+          fi
 
       # The release above is created with GITHUB_TOKEN, so GitHub does not
       # emit a release:published event for a separate workflow. Notify FlatPark
