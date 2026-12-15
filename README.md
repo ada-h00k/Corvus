@@ -57,9 +57,15 @@ and leaving the room. A normal Matrix chat has the same settings, because Matrix
 keeps it in a room as well. The homeserver decides what an account may change; the
 fields stay disabled when it may not. A safety number is a Signal thing, so that
 entry is not in the menu of a Matrix chat — a Matrix device is verified instead.
+**Chat → Join group → Matrix …** shows the public rooms of the homeserver in a
+search field, a field for a room id, an alias or an invite link, and a Spaces
+tab. A space is a room that holds other rooms, not a chat: joining one leaves
+the dialog open on that tab and lists its rooms, so the next click joins one of
+them. Spaces the account is in are always there, so their rooms stay reachable.
 The **Chat** menu has one entry per backend for a new conversation, a new group
 and joining a group: Signal asks for a phone number or a group link, Matrix asks
-for a user id, a name with topic and invitations, or a room id, alias or link.
+for a user id, a name with topic and invitations, or opens the room directory
+and the spaces.
 A backend that is switched off keeps no entries in that menu. Both backends can
 run at the same time: every chat sends through the backend that owns it, and Note
 to Self belongs to Signal.

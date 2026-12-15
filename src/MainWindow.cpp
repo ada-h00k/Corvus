@@ -23,6 +23,7 @@
 #include "InviteMembersDialog.h"
 #include "MatrixGroupDialog.h"
 #include "MatrixGroupSettingsDialog.h"
+#include "MatrixJoinDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -2869,8 +2870,10 @@ void MainWindow::newMatrixGroup()
     });
 }
 
-// Chat > Join group > Matrix …: an invited account joins from the id, the alias
-// or the link the invite shows.
+// Chat > Join group > Matrix …: join from an id, an alias or an invite link,
+// search the public room directory, or pick a room of a space. A joined room
+// opens as a chat; a joined space stays in the dialog, which then lists the
+// rooms the space holds.
 void MainWindow::joinMatrixGroup()
 {
     if (!m_matrixCli.isRunning()) {
@@ -2878,21 +2881,9 @@ void MainWindow::joinMatrixGroup()
                              tr("Matrix is not connected. Check the account in the Accounts menu."));
         return;
     }
-    bool ok = false;
-    const QString target = QInputDialog::getText(this, tr("Join Matrix group"),
-                                                 tr("Room id, alias or invite link "
-                                                    "(e.g. !room:server.org or https://matrix.to/#/…):"),
-                                                 QLineEdit::Normal, QString(), &ok)
-                               .trimmed();
-    if (!ok || target.isEmpty()) return;
-    m_matrixCli.call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), target}},
-                     [this](const QJsonValue &res, const QString &err) {
-        if (!err.isEmpty()) {
-            QMessageBox::warning(this, tr("Join group"), tr("Could not join the group: %1").arg(err));
-            return;
-        }
-        openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
-    });
+    MatrixJoinDialog dialog(m_matrixCli, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    openMatrixGroup(dialog.joinedRoomId());
 }
 
 // Right click on a Matrix group → Invite …: check people from the contacts or

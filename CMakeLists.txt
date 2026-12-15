@@ -152,6 +152,8 @@ set(APP_SOURCES
     src/MatrixGroupDialog.cpp
     src/MatrixGroupSettingsDialog.h
     src/MatrixGroupSettingsDialog.cpp
+    src/MatrixJoinDialog.h
+    src/MatrixJoinDialog.cpp
     src/InviteMembersDialog.h
     src/InviteMembersDialog.cpp
     src/MatrixVerifyDialog.h

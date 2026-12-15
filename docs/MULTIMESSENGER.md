@@ -395,8 +395,17 @@ project now starts with Matrix, so the phases are read like this:
   other one. Note to Self exists for Signal only. The **Chat** menu groups the
   backend-specific commands: **New conversation**, **New group** and **Join
   group** each have a Signal entry (phone number, group link) and a Matrix entry
-  (user id, room name and invites, room id or alias). A backend that is turned
-  off keeps no entries in that menu. Matrix verifies a new device with the seven
+  (user id, room name and invites, or the join dialog). A backend that is turned
+  off keeps no entries in that menu. The Matrix join dialog lists the public
+  rooms of the homeserver (`listPublicRooms`, with a search field and **More …**
+  for the next page), takes a room id, an alias or an invite link, and has a
+  **Spaces** tab. A space (`m.space`) holds rooms instead of messages, so it is
+  no chat: `listGroups` and the message stream leave it out, `listSpaces` names
+  the spaces of the account, and `spaceChildren` lists the rooms a space points
+  at. Joining a space (`joinRoom` answers `isSpace`) keeps the dialog open on
+  that tab with the rooms of the space; a click joins one of them. A room the
+  account is not in gets its name from the homeserver's room summary when the
+  server allows it. Matrix verifies a new device with the seven
   emojis from **Accounts → Matrix → Verify this device …**; the backend drives the
   flow and reports each step as a `verification` notification. A right click on a
   Matrix group offers **Invite …** (people from the contacts to check, and a field
