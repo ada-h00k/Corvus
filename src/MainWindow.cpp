@@ -3412,6 +3412,24 @@ void MainWindow::loadHistory(const QJsonArray &records)
             m_convs.loadRecord(o, tr("Group"), m_contactNames.value(key), tr("Note to Self"));
         if (!learnt.key.isEmpty() && !learnt.name.isEmpty()) m_profileNames.insert(learnt.key, learnt.name);
     }
+    // Own Matrix messages used to be stored with the Signal account id as the
+    // author. The echo of the Matrix backend carries the Matrix id, so the
+    // duplicate check missed it and the message showed up twice. Repair the
+    // author of the stored messages on load.
+    const QStringList keys = m_convs.keys();
+    for (const QString &key : keys) {
+        if (Backends::kindOfConversation(key) != Backends::Kind::Matrix) continue;
+        const QString selfKey = accountOfChat(key);
+        if (selfKey.isEmpty()) continue;
+        const Conversation conversation = m_convs.value(key);
+        for (const Message &m : conversation.msgs) {
+            if (!m.outgoing || m.authorKey == selfKey) continue;
+            Message repaired = m;
+            repaired.authorKey = selfKey;
+            const QStringList oldAuthor = m.authorKey.isEmpty() ? QStringList() : QStringList{m.authorKey};
+            m_convs.replaceMessage(key, m.ts(), oldAuthor, repaired);
+        }
+    }
     pruneExpiredPins(); // a pin whose duration ran out while Corvus was closed is not restored
     refreshList();
     // The caller still holds the decoded JSON of the whole history (several times the size of
@@ -3778,7 +3796,7 @@ Conversation MainWindow::conv(const QString &key, const QString &title, bool gro
 QString MainWindow::effectiveAuthor(const Conversation &c, const Message &m) const
 {
     if (!m.authorKey.isEmpty()) return m.authorKey;
-    if (m.outgoing) return m_account;
+    if (m.outgoing) return accountOf(Backends::kindOfConversation(c.key));
     return c.isGroup ? QString() : c.key;
 }
 
@@ -4103,12 +4121,15 @@ void MainWindow::finalizePendingSend(const QString &id, qint64 timestamp, const 
         return;
     }
 
+    // Our own messages belong to the account of the chat's backend: Signal and
+    // Matrix run side by side, and the Matrix echo carries the Matrix account id.
+    const QString selfKey = accountOfChat(pending.conversationKey);
     const Conversation conversation = m_convs.value(pending.conversationKey);
     int previewIndex = -1;
     for (int i = 0; i < conversation.msgs.size(); ++i) {
         if (conversation.msgs[i].ts() == pending.temporaryTimestamp &&
             conversation.msgs[i].outgoing &&
-            conversation.msgs[i].authorKey == m_account) {
+            conversation.msgs[i].authorKey == selfKey) {
             previewIndex = i;
             break;
         }
@@ -4127,16 +4148,16 @@ void MainWindow::finalizePendingSend(const QString &id, qint64 timestamp, const 
     for (int i = 0; i < conversation.msgs.size(); ++i) {
         if (i == previewIndex) continue;
         const Message &existing = conversation.msgs[i];
-        if (existing.ts() == timestamp && existing.outgoing && existing.authorKey == m_account) {
+        if (existing.ts() == timestamp && existing.outgoing && existing.authorKey == selfKey) {
             duplicateIndex = i;
             break;
         }
     }
 
     if (duplicateIndex >= 0) {
-        m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account});
+        m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{selfKey});
     } else {
-        m_convs.replaceMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account}, confirmed);
+        m_convs.replaceMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{selfKey}, confirmed);
         persist(Records::message(pending.conversationKey, confirmed));
     }
 
@@ -4164,12 +4185,13 @@ void MainWindow::removePendingPreview(const PendingSend &pending)
 {
     if (!m_convs.contains(pending.conversationKey)) return;
 
+    const QString selfKey = accountOfChat(pending.conversationKey);
     const Conversation conversation = m_convs.value(pending.conversationKey);
     for (int i = 0; i < conversation.msgs.size(); ++i) {
         const Message &message = conversation.msgs[i];
         if (message.ts() == pending.temporaryTimestamp && message.outgoing &&
-            message.authorKey == m_account) {
-            m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{m_account});
+            message.authorKey == selfKey) {
+            m_convs.removeMessage(pending.conversationKey, pending.temporaryTimestamp, QStringList{selfKey});
             break;
         }
     }
@@ -6938,7 +6960,7 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
         for (TextStyleRange &style : preview.textStyles) style.start += prefix.size();
         preview.mentions = targetConversation.isGroup ? forwardedMentions : QList<MentionRange>();
         preview.outgoing = true;
-        preview.authorKey = m_account;
+        preview.authorKey = accountOfChat(key);
         preview.expiresInSeconds = targetConversation.expirationSeconds;
         preview.orderTs = std::max(preview.ts(), (targetConversation.msgs.isEmpty() ? qint64(0) : targetConversation.msgs.last().sortTs()) + 1);
         for (int i = 0; i < source.attachments.size(); ++i) {
@@ -7143,7 +7165,7 @@ void MainWindow::sendMessage()
     preview.text = text;
     preview.mentions = mentions;
     preview.outgoing = true;
-    preview.authorKey = m_account;
+    preview.authorKey = accountOfChat(c.key);
     preview.expiresInSeconds = c.expirationSeconds;
     preview.quote = quote;
     preview.linkPreview = previewForSend;
@@ -7555,7 +7577,7 @@ void MainWindow::sendContactCard()
     preview.contactNumber = hasNumber ? number : QString();
     preview.contactAvatar = avatarBase64;
     preview.outgoing = true;
-    preview.authorKey = m_account;
+    preview.authorKey = accountOfChat(c.key);
     preview.expiresInSeconds = c.expirationSeconds;
     preview.orderTs = std::max(preview.ts(), (c.msgs.isEmpty() ? qint64(0) : c.msgs.last().sortTs()) + 1);
 
@@ -7647,7 +7669,7 @@ void MainWindow::createPoll()
     preview.poll.options = options;
     preview.poll.allowMultiple = dialog.allowMultiple();
     preview.outgoing = true;
-    preview.authorKey = m_account;
+    preview.authorKey = accountOfChat(c.key);
     preview.expiresInSeconds = c.expirationSeconds;
     preview.orderTs = std::max(preview.ts(), (c.msgs.isEmpty() ? qint64(0) : c.msgs.last().sortTs()) + 1);
 
@@ -10042,7 +10064,7 @@ void MainWindow::sendSticker(const QString &packId, int stickerId, const QByteAr
     Message preview;
     preview.time = QDateTime::currentDateTime();
     preview.outgoing = true;
-    preview.authorKey = m_account;
+    preview.authorKey = accountOfChat(c.key);
     preview.expiresInSeconds = c.expirationSeconds;
     preview.quote = quote;
     preview.attachments.append(attachment);
