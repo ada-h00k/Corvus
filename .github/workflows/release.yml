@@ -36,16 +36,16 @@ env:
   # Windows keeps a separately pinned corvus-cli release with its own SHA-256 values. The
   # Flatpak job resolves the latest published Linux release and calculates its SHA-256 at
   # build time.
-  CORVUS_CLI_VERSION: "1.9.3"
-  CORVUS_CLI_COMMIT: "a9f6e79a138152c9c01fb6ea1b06b03abc00732d"
-  CORVUS_CLI_WINDOWS_EXE_SHA256: "27ba1743bdfa65767c4b06140026c5fa30a06271b0a266fb5636c5b10343631a"
-  CORVUS_CLI_WINDOWS_DLL_SHA256: "adca0666d469c322f1e9affe510ad250c38fe6e1020b02dc619b34072db48764"
+  CORVUS_CLI_VERSION: "1.9.4"
+  CORVUS_CLI_COMMIT: "07bfed7503cf5193741619d712b938c4e81d8a4e"
+  CORVUS_CLI_WINDOWS_EXE_SHA256: "f155ea2b27fd63a601919aeadbe6c3a9fe3251176e3cd30135be8a680db78118"
+  CORVUS_CLI_WINDOWS_DLL_SHA256: "a267345d08705e5ab3c4e50f4d38ac95fc01266f253c302d8fecc25efe4864ea"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "0.1.0"
-  CORVUS_MATRIX_COMMIT: "b3f4d6257c8680a4d308975f975c05f0e6df94a2"
-  CORVUS_MATRIX_LINUX_SHA256: "dee1bde7c09351cbe8a0e4abe8c4cf9c00a2d2d2a37cb25bddea4c0b95696188"
+  CORVUS_MATRIX_VERSION: "1.0.1"
+  CORVUS_MATRIX_COMMIT: "3e8276abb6438cfbfea811847f2be342192aefe8"
+  CORVUS_MATRIX_LINUX_SHA256: "5118421f6d2b984e7c0b7b5ad4f1e128a03e038eba8057198aa9a33c16885de1"
 
 jobs:
   build:
