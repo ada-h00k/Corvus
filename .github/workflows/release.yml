@@ -246,6 +246,8 @@ jobs:
       # --------------------------------------------------
       - name: Build AppImage
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
 
@@ -281,6 +283,7 @@ jobs:
           # asset through the GitHub API and verify the API-published SHA-256.
           python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-asset.txt"
           import json
+          import os
           import re
           import urllib.request
 
@@ -288,6 +291,7 @@ jobs:
               "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest",
               headers={
                   "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
                   "X-GitHub-Api-Version": "2022-11-28",
                   "User-Agent": "Corvus-AppImage-build",
               },
@@ -707,11 +711,14 @@ jobs:
       # tag to the commit it points at and refreshes the pinned tag and commit per build.
       - name: Pin latest corvus-cli commit
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
 
           python3 - <<'PY'
           import json
+          import os
           import re
           import subprocess
           import urllib.error
@@ -723,6 +730,7 @@ jobs:
               api,
               headers={
                   "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
                   "X-GitHub-Api-Version": "2022-11-28",
                   "User-Agent": "Corvus-Flatpak-build",
               },
