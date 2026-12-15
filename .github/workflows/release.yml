@@ -564,6 +564,8 @@ jobs:
 
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             base="${GITHUB_REF_NAME#v}"
+            # pacman does not allow hyphens in pkgver: 2.0.0-beta.2 becomes 2.0.0.beta.2.
+            base="${base//-/.}"
           else
             base="$(sed -n 's/^project(corvus VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
           fi
