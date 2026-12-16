@@ -146,7 +146,7 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 - **Sign in:** **Accounts → Matrix → Add account …**. A domain (`example.org`) and user name (`alice`) are enough.
 - **Read older encrypted messages:** you need the key backup's recovery key or a verified device. Otherwise only new messages appear.
 - **Verify this device:** **Accounts → Matrix → Verify this device …** compares seven emojis with another of your devices.
-- **Join rooms and Spaces:** **Chat → Join group → Matrix …**.
+- **Join rooms and Spaces:** **Chat → Join group → Matrix → account**.
 - **Manage a room:** right-click it for **Invite …** or **Group settings …**. Your permissions are set by the homeserver.
 
 Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, and Windows setup), otherwise it looks for `corvus-cli` and `corvus-matrix` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.

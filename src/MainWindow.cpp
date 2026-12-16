@@ -909,7 +909,8 @@ MainWindow::MainWindow()
     m_matrixInviteBar = new QWidget;
     m_matrixInviteBar->setObjectName(QStringLiteral("matrixInviteBar"));
     m_matrixInviteBar->setStyleSheet(QStringLiteral(
-        "#matrixInviteBar { background: #eef5ff; border: 1px solid #b6cff0; border-radius: 4px; }"));
+        "#matrixInviteBar { background: palette(window); border: 1px solid palette(mid); border-radius: 4px; }"
+        "#matrixInviteBar QLabel { color: palette(window-text); }"));
     {
         auto *lay = new QVBoxLayout(m_matrixInviteBar);
         lay->setContentsMargins(8, 6, 8, 6);
@@ -1255,29 +1256,18 @@ MainWindow::MainWindow()
     // Menus. Everything in the first menu is about chats, and both backends have their
     // own entry wherever the answer differs (a phone number, a Matrix user id).
     QMenu *chat = menuBar()->addMenu(tr("&Chat"));
-    QMenu *newConversationMenu = chat->addMenu(tr("New conversation"));
-    m_backendMenus << newConversationMenu;
-    m_signalChatActions << newConversationMenu->addAction(tr("Signal …"), QKeySequence::New, this,
-                                                         &MainWindow::newConversation);
-    m_matrixChatActions << newConversationMenu->addAction(tr("Matrix …"), this,
-                                                         &MainWindow::newMatrixConversation);
-    QMenu *newGroupMenu = chat->addMenu(tr("New group"));
-    m_backendMenus << newGroupMenu;
-    m_signalChatActions << newGroupMenu->addAction(tr("Signal …"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N),
-                                                  this, &MainWindow::newGroup);
-    m_matrixChatActions << newGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::newMatrixGroup);
-    QMenu *joinGroupMenu = chat->addMenu(tr("Join group"));
-    m_backendMenus << joinGroupMenu;
-    m_signalChatActions << joinGroupMenu->addAction(tr("Signal via link …"), this, &MainWindow::joinGroupByLink);
-    m_matrixChatActions << joinGroupMenu->addAction(tr("Matrix …"), this, &MainWindow::joinMatrixGroup);
+    m_newConversationMenu = chat->addMenu(tr("New conversation"));
+    m_newConversationMenu->setObjectName(QStringLiteral("chatNewConversationMenu"));
+    m_newGroupMenu = chat->addMenu(tr("New group"));
+    m_newGroupMenu->setObjectName(QStringLiteral("chatNewGroupMenu"));
+    m_joinGroupMenu = chat->addMenu(tr("Join group"));
+    m_joinGroupMenu->setObjectName(QStringLiteral("chatJoinGroupMenu"));
     // A switch, not a one-way door: the entry (and Ctrl+K) hides the field again when
     // it is already visible, so no second control is needed to get rid of it.
     m_contactSearchAction =
         chat->addAction(tr("Search chats …"), QKeySequence(Qt::CTRL | Qt::Key_K), this, &MainWindow::toggleContactSearch);
     m_invitesAction = chat->addAction(tr("Group invitations …"), this, &MainWindow::openGroupInvitations);
     m_invitesAction->setEnabled(false);
-    // Invitations are a Signal group feature: the entry goes with that backend.
-    m_signalChatActions << m_invitesAction;
     updateChatMenuActions();
     chat->addAction(tr("Reconnect"), QKeySequence(Qt::CTRL | Qt::Key_R), this, &MainWindow::reconnect);
     chat->addSeparator();
@@ -3197,8 +3187,12 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             const QList<QString> oldInvites = m_matrixInvites.keys();
             for (const QString &key : oldInvites) {
                 if (!own(key)) continue;
-                if (matrixInvites.contains(key) || matrixJoined.contains(key)) continue;
+                if (matrixInvites.contains(key)) continue;
                 m_matrixInvites.remove(key);
+                // A joined room is a real chat now: keep its conversation and
+                // only drop the pending invitation. An invitation that simply
+                // disappeared (declined elsewhere, revoked) leaves no chat.
+                if (matrixJoined.contains(key)) continue;
                 if (m_convs.contains(key) && m_convs.value(key).msgs.isEmpty()) {
                     m_convs.remove(key);
                     if (m_current == key) {
@@ -3388,7 +3382,7 @@ void MainWindow::acceptMatrixInvite(const QString &key)
             self->switchConversation(key);
             self->refreshList();
             self->showConversation();
-        }, self ? self->session(self->primaryAccountKey(Backends::Kind::Matrix)) : nullptr);
+        }, self ? self->sessionForConversation(key) : nullptr);
     });
 }
 
@@ -3408,7 +3402,7 @@ void MainWindow::declineMatrixInvite(const QString &key)
     m_matrixInviteStatus->show();
     QPointer<MainWindow> self(this);
     cliForChat(key).call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), roomId}},
-                     [self](const QJsonValue &, const QString &err) {
+                     [self, key](const QJsonValue &, const QString &err) {
         if (!self) return;
         if (!err.isEmpty()) {
             self->m_matrixInviteStatus->setText(tr("Could not decline the invitation: %1").arg(err));
@@ -3418,7 +3412,7 @@ void MainWindow::declineMatrixInvite(const QString &key)
             self->m_matrixInviteDecline->setEnabled(true);
             return;
         }
-        self->refreshGroups({}, self->session(self->primaryAccountKey(Backends::Kind::Matrix)));
+        self->refreshGroups({}, self->sessionForConversation(key));
     });
 }
 
@@ -3513,9 +3507,9 @@ void MainWindow::onVoiceRecorded(const QString &path, qint64 durationMs)
     }
 }
 
-void MainWindow::newGroup()
+void MainWindow::newGroup(const QString &accountKey)
 {
-    AccountSession *sig = session(primaryAccountKey(Backends::Kind::Signal));
+    AccountSession *sig = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Signal) : accountKey);
     if (!sig || !sig->enabled || !sig->cli || !sig->cli->isRunning()) return;
     auto *dialog = new GroupDialog(*sig->cli, sig->accountId, QString(), groupContacts(sig->key),
                                    [this, accountKey = sig->key](const QString &id) {
@@ -3536,11 +3530,12 @@ void MainWindow::newGroup()
     dialog->show();
 }
 
-// Chat > New conversation > Matrix …: a direct chat needs only the user id. The room
-// itself is created by the backend when the first message goes out.
-void MainWindow::newMatrixConversation()
+// Chat > New conversation > Matrix > account: a direct chat needs only the user id.
+// The room itself is created by the backend when the first message goes out.
+void MainWindow::newMatrixConversation(const QString &accountKey)
 {
-    if (!cliFor(Backends::Kind::Matrix).isRunning()) {
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
         QMessageBox::warning(this, tr("Matrix"),
                              tr("Matrix is not connected. Check the account in the Accounts menu."));
         return;
@@ -3556,18 +3551,21 @@ void MainWindow::newMatrixConversation()
                              tr("A Matrix user id looks like @name:server.org."));
         return;
     }
-    const Conversation c = conv(recipient);
-    if (c.archived) setArchived(recipient, false);
+    const QString key = Accounts::chatKey(s->key, recipient);
+    const QString contactName = m_contactNames.value(key);
+    const Conversation c = conv(key, contactName.isEmpty() ? recipient : contactName);
+    if (c.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(recipient);
+    switchConversation(key);
     refreshList();
     showConversation();
 }
 
-// Chat > New group > Matrix …: the backend creates a private, encrypted room.
-void MainWindow::newMatrixGroup()
+// Chat > New group > Matrix > account: the backend creates a private, encrypted room.
+void MainWindow::newMatrixGroup(const QString &accountKey)
 {
-    if (!cliFor(Backends::Kind::Matrix).isRunning()) {
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
         QMessageBox::warning(this, tr("Matrix"),
                              tr("Matrix is not connected. Check the account in the Accounts menu."));
         return;
@@ -3580,30 +3578,32 @@ void MainWindow::newMatrixGroup()
     QJsonArray invite;
     for (const QString &id : dialog.invitees()) invite.append(id);
     params[QStringLiteral("invite")] = invite;
-    cliFor(Backends::Kind::Matrix).call(QStringLiteral("createRoom"), params, [this](const QJsonValue &res, const QString &err) {
+    const QString createdBy = s->key;
+    s->cli->call(QStringLiteral("createRoom"), params, [this, createdBy](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("New Matrix group"),
                                  tr("Could not create the group: %1").arg(err.toHtmlEscaped()));
             return;
         }
-        openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString());
+        openMatrixGroup(res.toObject().value(QStringLiteral("roomId")).toString(), createdBy);
     });
 }
 
-// Chat > Join group > Matrix …: join from an id, an alias or an invite link,
+// Chat > Join group > Matrix > account: join from an id, an alias or an invite link,
 // search the public room directory, or pick a room of a space. A joined room
 // opens as a chat; a joined space stays in the dialog, which then lists the
 // rooms the space holds.
-void MainWindow::joinMatrixGroup()
+void MainWindow::joinMatrixGroup(const QString &accountKey)
 {
-    if (!cliFor(Backends::Kind::Matrix).isRunning()) {
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
         QMessageBox::warning(this, tr("Matrix"),
                              tr("Matrix is not connected. Check the account in the Accounts menu."));
         return;
     }
-    MatrixJoinDialog dialog(cliFor(Backends::Kind::Matrix), this);
+    MatrixJoinDialog dialog(*s->cli, this);
     if (dialog.exec() != QDialog::Accepted) return;
-    openMatrixGroup(dialog.joinedRoomId());
+    openMatrixGroup(dialog.joinedRoomId(), s->key);
 }
 
 // Right click on a Matrix group → Invite …: check people from the contacts or
@@ -3648,18 +3648,18 @@ void MainWindow::inviteToGroup(const QString &key)
 }
 
 // A new or joined Matrix room becomes a chat as soon as the backend lists it.
-void MainWindow::openMatrixGroup(const QString &roomId)
+void MainWindow::openMatrixGroup(const QString &roomId, const QString &accountKey)
 {
     if (roomId.isEmpty()) return;
-    refreshGroups([this, roomId] {
-        const QString account = primaryAccountKey(Backends::Kind::Matrix);
+    const QString account = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : accountKey;
+    refreshGroups([this, roomId, account] {
         const QString key = Accounts::chatKey(account, QStringLiteral("g:") + roomId);
         if (!m_convs.contains(key)) return;
         m_showArchived = false;
         switchConversation(key);
         refreshList();
         showConversation();
-    }, session(primaryAccountKey(Backends::Kind::Matrix)));
+    }, session(account));
 }
 
 // Accounts → Matrix → Verify this device …: pick the other device, then compare
@@ -3951,19 +3951,19 @@ void MainWindow::showMemberMenu(const QString &authorKey)
     dialog->show();
 }
 
-void MainWindow::joinGroupByLink()
+void MainWindow::joinGroupByLink(const QString &accountKey)
 {
-    AccountSession *sig = session(primaryAccountKey(Backends::Kind::Signal));
-    if (!sig || !sig->cli || !sig->cli->isRunning()) return;
+    AccountSession *sig = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Signal) : accountKey);
+    if (!sig || !sig->enabled || !sig->cli || !sig->cli->isRunning()) return;
     bool ok = false;
     const QString uri = QInputDialog::getText(this, tr("Join group"),
                                               tr("Group invite link (https://signal.group/#…):"),
                                               QLineEdit::Normal, QString(), &ok)
                             .trimmed();
     if (!ok || uri.isEmpty()) return;
-    const QString accountKey = sig->key;
+    const QString owner = sig->key;
     sig->cli->call(QStringLiteral("joinGroup"), {{QStringLiteral("uri"), uri}},
-               [this, accountKey](const QJsonValue &res, const QString &err) {
+               [this, owner](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Join group"), tr("Could not join the group: %1").arg(err));
             return;
@@ -3971,14 +3971,14 @@ void MainWindow::joinGroupByLink()
         const QJsonObject o = res.toObject();
         const QString id = o.value(QStringLiteral("groupId")).toString();
         if (id.isEmpty()) return;
-        const QString key = Accounts::chatKey(accountKey, QStringLiteral("g:") + id);
+        const QString key = Accounts::chatKey(owner, QStringLiteral("g:") + id);
         refreshGroups([this, key] {
             if (!m_convs.contains(key)) return;
             m_showArchived = false;
             switchConversation(key);
             refreshList();
             showConversation();
-        }, session(accountKey));
+        }, session(owner));
     });
 }
 
@@ -7014,18 +7014,22 @@ bool MainWindow::attachFromMimeData(const QMimeData *md)
     return false;
 }
 
-void MainWindow::newConversation()
+void MainWindow::newConversation(const QString &accountKey)
 {
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Signal) : accountKey);
+    const QString owner = s ? s->key : accountKey;
     bool ok = false;
     const QString recipient = QInputDialog::getText(this, tr("New conversation"),
                                                  tr("Phone number or Signal username (e.g. username.1234):"),
                                                  QLineEdit::Normal, QString(), &ok)
                                .trimmed();
     if (!ok || recipient.isEmpty()) return;
-    const Conversation c = conv(recipient);
-    if (c.archived) setArchived(recipient, false);
+    const QString key = owner.isEmpty() ? recipient : Accounts::chatKey(owner, recipient);
+    const QString contactName = m_contactNames.value(key);
+    const Conversation c = conv(key, contactName.isEmpty() ? recipient : contactName);
+    if (c.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(recipient);
+    switchConversation(key);
     refreshList();
     showConversation();
 }
@@ -9934,6 +9938,7 @@ void MainWindow::refreshAccountsMenu()
         }
         m_accountsDialog->setRows(rows);
     }
+    updateChatMenuActions();
 }
 
 void MainWindow::turnOffBackend(Backends::Kind which)
@@ -10081,12 +10086,79 @@ void MainWindow::updateChatMenuActions()
                         !Backends::resolve(Backends::Kind::Signal).isEmpty();
     const bool matrix = Backends::enabled(Backends::Kind::Matrix) &&
                         !Backends::resolve(Backends::Kind::Matrix).isEmpty();
-    for (QAction *action : m_signalChatActions)
-        if (action) action->setVisible(signal);
-    for (QAction *action : m_matrixChatActions)
-        if (action) action->setVisible(matrix);
-    for (QMenu *menu : m_backendMenus)
-        if (menu) menu->menuAction()->setVisible(signal || matrix);
+    // Invitations are a Signal group feature: the entry goes with that backend.
+    if (m_invitesAction) m_invitesAction->setVisible(signal);
+    if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix);
+    if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix);
+    if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix);
+    rebuildChatAccountMenus();
+}
+
+// Chat > New conversation / New group / Join group: one submenu per backend, one entry
+// per account there, like the Accounts menu. The entries are rebuilt whenever accounts
+// or their status change, so a removed or turned off account does not stay behind.
+void MainWindow::rebuildChatAccountMenus()
+{
+    struct Target {
+        QMenu *menu;
+        const char *name;
+    };
+    const Target targets[] = {
+        {m_newConversationMenu, "newConversation"},
+        {m_newGroupMenu, "newGroup"},
+        {m_joinGroupMenu, "joinGroup"},
+    };
+    for (const Target &target : targets) {
+        QMenu *menu = target.menu;
+        if (!menu) continue;
+        menu->clear();
+        bool shortcutAssigned = false;
+        for (const Backends::Kind kind : Backends::all()) {
+            if (!Backends::enabled(kind) || Backends::resolve(kind).isEmpty()) continue;
+            const QString backend = Backends::id(kind);
+            QMenu *backendMenu = menu->addMenu(Backends::name(kind));
+            backendMenu->setObjectName(QString::fromLatin1(target.name) + QLatin1Char('-') + backend);
+            const QList<Accounts::Entry> entries = Accounts::forBackend(backend);
+            if (entries.isEmpty()) {
+                QAction *none = backendMenu->addAction(tr("No account"));
+                none->setEnabled(false);
+                continue;
+            }
+            for (const Accounts::Entry &entry : entries) {
+                AccountSession *s = session(entry.key);
+                const QString status = s ? s->statusText : tr("Off");
+                const QString label = tr("%1  [%2]%3").arg(SignalCli::maskNumbers(entry.accountId), status,
+                                                           entry.enabled ? QString() : tr(" — off"));
+                QAction *action = backendMenu->addAction(label);
+                action->setObjectName(QString::fromLatin1(target.name) + QLatin1Char('-') + entry.key);
+                action->setEnabled(entry.enabled);
+                const QString accountKey = entry.key;
+                if (target.menu == m_newConversationMenu) {
+                    if (kind == Backends::Kind::Signal)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newConversation(accountKey); });
+                    else
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixConversation(accountKey); });
+                } else if (target.menu == m_newGroupMenu) {
+                    if (kind == Backends::Kind::Signal)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newGroup(accountKey); });
+                    else
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixGroup(accountKey); });
+                } else {
+                    if (kind == Backends::Kind::Signal)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { joinGroupByLink(accountKey); });
+                    else
+                        connect(action, &QAction::triggered, this, [this, accountKey] { joinMatrixGroup(accountKey); });
+                }
+                if (kind == Backends::Kind::Signal && entry.enabled && !shortcutAssigned) {
+                    shortcutAssigned = true;
+                    if (target.menu == m_newConversationMenu)
+                        action->setShortcut(QKeySequence::New);
+                    else if (target.menu == m_newGroupMenu)
+                        action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+                }
+            }
+        }
+    }
 }
 
 void MainWindow::addAccountForBackend(Backends::Kind kind)

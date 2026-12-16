@@ -321,15 +321,19 @@ static bool startConversation(MainWindow &window, const QString &recipient)
     }
     if (!chatMenu) return false;
 
-    // New conversation is a submenu with one entry per backend; this helper drives Signal.
+    // New conversation > Signal > account: this helper drives the first Signal account.
     QAction *newConversationAction = nullptr;
     for (QAction *action : chatMenu->actions()) {
         if (!action->text().contains(QStringLiteral("New conversation")) || !action->menu()) continue;
         for (QAction *entry : action->menu()->actions()) {
-            if (entry->text().contains(QStringLiteral("Signal"))) {
-                newConversationAction = entry;
-                break;
+            if (!entry->menu() || !entry->text().contains(QStringLiteral("Signal"))) continue;
+            for (QAction *accountAction : entry->menu()->actions()) {
+                if (accountAction->isEnabled()) {
+                    newConversationAction = accountAction;
+                    break;
+                }
             }
+            break;
         }
         break;
     }

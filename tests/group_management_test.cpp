@@ -1,6 +1,7 @@
 // Group management: signal-cli's group JSON, the parameters we send, and the dialog against the mock.
 #include "GroupDialog.h"
 #include "GroupInfo.h"
+#include "InviteMembersDialog.h"
 #include "SignalCli.h"
 
 #include <QApplication>
@@ -201,6 +202,27 @@ private slots:
     }
 
     // -------------------------------------------------------------- dialog
+
+    void inviteDialogChecksContactWithRowClick()
+    {
+        InviteMembersDialog d(QStringLiteral("Team"), {{"@alice:example.org", "Alice"},
+                                                       {"@bob:example.org", "Bob"}});
+        d.show();
+        auto *list = child<QListWidget>(&d, "inviteContacts");
+        QVERIFY(list && list->count() == 2);
+        auto clickRow = [&](int row) {
+            const QRect r = list->visualItemRect(list->item(row));
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              QPoint(r.right() - 5, r.center().y()));
+        };
+        clickRow(0);
+        QCOMPARE(d.invitees(), QStringList{QStringLiteral("@alice:example.org")});
+        clickRow(1);
+        QCOMPARE(d.invitees().size(), 2);
+        QVERIFY(d.invitees().contains(QStringLiteral("@bob:example.org")));
+        clickRow(0);
+        QCOMPARE(d.invitees(), QStringList{QStringLiteral("@bob:example.org")});
+    }
 
     void adminManagesMembers()
     {

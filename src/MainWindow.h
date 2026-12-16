@@ -117,7 +117,7 @@ private slots:
     void onSelectionChanged(QListWidgetItem *item);
     void sendMessage();
     void forwardMessage(int idx);
-    void newConversation();
+    void newConversation(const QString &accountKey = QString());
     void linkDevice();
     bool resetForFreshStart(); // after a re-link: old history file and account state go, an empty history is created
     void reconnect();
@@ -201,6 +201,8 @@ private:
     void removeAccountKey(const QString &accountKey);
     // Hides the Chat menu entries of a backend that is turned off.
     void updateChatMenuActions();
+    // Fills New conversation, New group and Join group with one entry per account.
+    void rebuildChatAccountMenus();
     // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
     // id) together with its stored messages and attachments.
     // Removing an account: stop the program, forget the account, delete its chats.
@@ -298,12 +300,12 @@ private:
     void setArchived(const QString &key, bool archived);
     void editExpiration(const QString &key);
     // --- Groups
-    void newGroup();                              // Chat > New group > Signal …
-    void joinGroupByLink();                       // Chat > Join group > Signal via link …
-    void newMatrixConversation();                 // Chat > New conversation > Matrix …
-    void newMatrixGroup();                        // Chat > New group > Matrix …
-    void joinMatrixGroup();                       // Chat > Join group > Matrix …
-    void openMatrixGroup(const QString &roomId);  // opens a room the backend just created or joined
+    void newGroup(const QString &accountKey = QString());              // Chat > New group > Signal > account
+    void joinGroupByLink(const QString &accountKey = QString());       // Chat > Join group > Signal > account
+    void newMatrixConversation(const QString &accountKey = QString()); // Chat > New conversation > Matrix > account
+    void newMatrixGroup(const QString &accountKey = QString());        // Chat > New group > Matrix > account
+    void joinMatrixGroup(const QString &accountKey = QString());       // Chat > Join group > Matrix > account
+    void openMatrixGroup(const QString &roomId, const QString &accountKey = QString()); // opens a room the backend just created or joined
     void inviteToGroup(const QString &key);      // right click on a Matrix group → Invite …
     // Device verification: Corvus starts the flow and follows it with a dialog.
     void verifyMatrixDevice();
@@ -590,10 +592,10 @@ private:
     bool m_composerConnected = false;
     QHash<QString, qint64> m_voiceFiles;    // recorded, not yet sent files -> duration in ms
     QAction *m_invitesAction = nullptr;
-    // The Chat menu entries of each backend, hidden while the backend is off.
-    QList<QAction *> m_signalChatActions;
-    QList<QAction *> m_matrixChatActions;
-    QList<QMenu *> m_backendMenus; // New conversation, New group, Join group
+    // The Chat submenus that offer one entry per account, hidden while the backend is off.
+    QMenu *m_newConversationMenu = nullptr;
+    QMenu *m_newGroupMenu = nullptr;
+    QMenu *m_joinGroupMenu = nullptr;
     QList<GroupInfo::Info> m_invitations;          // groups we are invited to but have not joined
     QHash<QString, QList<GroupInfo::Info>> m_invitationsByAccount; // account key -> invitations
     QString m_profileAccountKey;                   // account whose profile dialog is open

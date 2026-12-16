@@ -4,9 +4,45 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QStyle>
+#include <QStyleOptionViewItem>
 #include <QVBoxLayout>
+
+namespace {
+// Clicking anywhere on a contact row toggles its checkbox, like the checkable
+// rows in the group member picker. Clicks on the check indicator itself are
+// left to the default delegate so they are not toggled twice.
+class ContactList : public QListWidget
+{
+public:
+    using QListWidget::QListWidget;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        const QPoint pos = event->position().toPoint();
+        const QModelIndex index = indexAt(pos);
+        if (event->button() == Qt::LeftButton && index.isValid()) {
+            QStyleOptionViewItem option;
+            initViewItemOption(&option);
+            option.rect = visualRect(index);
+            option.features |= QStyleOptionViewItem::HasCheckIndicator;
+            option.checkState = model()->data(index, Qt::CheckStateRole).value<Qt::CheckState>();
+            const QRect indicator = style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, this);
+            QListWidgetItem *item = itemFromIndex(index);
+            if (item && item->flags().testFlag(Qt::ItemIsUserCheckable) && !indicator.contains(pos)) {
+                item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+                event->accept();
+                return;
+            }
+        }
+        QListWidget::mouseReleaseEvent(event);
+    }
+};
+}
 
 InviteMembersDialog::InviteMembersDialog(const QString &groupName, const QList<Contact> &contacts,
                                          QWidget *parent)
@@ -16,7 +52,7 @@ InviteMembersDialog::InviteMembersDialog(const QString &groupName, const QList<C
     setObjectName(QStringLiteral("inviteMembersDialog"));
 
     auto *peopleLabel = new QLabel(tr("Contacts:"), this);
-    m_people = new QListWidget(this);
+    m_people = new ContactList(this);
     m_people->setObjectName(QStringLiteral("inviteContacts"));
     m_people->setSelectionMode(QAbstractItemView::NoSelection);
     m_people->setMinimumHeight(140);

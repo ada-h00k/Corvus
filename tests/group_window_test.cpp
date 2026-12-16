@@ -92,16 +92,19 @@ static QAction *action(MainWindow &w, const QString &text)
     return nullptr;
 }
 
-// The entry `text` in the submenu `submenu` of the top-level menu `menuText`
-// (e.g. Chat > New group > Signal ...).
-static QAction *submenuAction(MainWindow &w, const QString &menuText, const QString &submenu, const QString &text)
+// The first account entry of the backend `backend` in the submenu `submenu` of the
+// top-level menu `menuText` (e.g. Chat > New group > Signal > +491...).
+static QAction *submenuAction(MainWindow &w, const QString &menuText, const QString &submenu, const QString &backend)
 {
     for (QAction *menuAction : w.menuBar()->actions()) {
         if (menuAction->text() != menuText || !menuAction->menu()) continue;
         for (QAction *inner : menuAction->menu()->actions()) {
             if (inner->text() != submenu || !inner->menu()) continue;
-            for (QAction *entry : inner->menu()->actions())
-                if (entry->text() == text) return entry;
+            for (QAction *backendEntry : inner->menu()->actions()) {
+                if (backendEntry->text() != backend || !backendEntry->menu()) continue;
+                for (QAction *entry : backendEntry->menu()->actions())
+                    if (entry->isEnabled()) return entry;
+            }
         }
     }
     return nullptr;
@@ -180,8 +183,8 @@ int main(int argc, char **argv)
     if (!list) return 1;
     CHECK(waitFor([&] { return listHas(list, "Team") && listHas(list, "Club"); }));
 
-    QAction *newGroup = submenuAction(w, "&Chat", "New group", "Signal …");
-    QAction *join = submenuAction(w, "&Chat", "Join group", "Signal via link …");
+    QAction *newGroup = submenuAction(w, "&Chat", "New group", "Signal");
+    QAction *join = submenuAction(w, "&Chat", "Join group", "Signal");
     CHECK(newGroup && join);
     if (!newGroup || !join) return 1;
 

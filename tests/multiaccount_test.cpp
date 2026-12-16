@@ -2,6 +2,7 @@
 #include "Accounts.h"
 #include "AccountsDialog.h"
 #include "Backends.h"
+#include "GroupDialog.h"
 #include "MainWindow.h"
 #include "MessageInput.h"
 #include "PassphraseDialog.h"
@@ -15,6 +16,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -34,6 +36,7 @@
 #include <memory>
 
 static int g_failed = 0;
+static QString g_inputText;
 #define CHECK(cond)                                                                    \
     do {                                                                               \
         if (!(cond)) {                                                                 \
@@ -66,6 +69,9 @@ static void autoDialogs()
             }
         }
         mb->reject();
+    } else if (auto *input = qobject_cast<QInputDialog *>(w)) {
+        input->setTextValue(g_inputText);
+        input->accept();
     }
 }
 
@@ -147,6 +153,28 @@ static QMenu *accountsMenu(MainWindow &w)
         if (action->text().contains(QStringLiteral("Accounts"))) return action->menu();
     }
     return nullptr;
+}
+
+static QMenu *chatMenu(MainWindow &w)
+{
+    for (QAction *action : w.menuBar()->actions()) {
+        if (action->text().contains(QStringLiteral("Chat"))) return action->menu();
+    }
+    return nullptr;
+}
+
+static bool logHasCall(const QString &path, const QString &method, const QString &account)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &line : f.readAll().split('\n')) {
+        if (line.isEmpty()) continue;
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        if (o.value(QStringLiteral("method")).toString() == method &&
+            o.value(QStringLiteral("_account")).toString() == account)
+            return true;
+    }
+    return false;
 }
 
 int main(int argc, char **argv)
@@ -256,6 +284,64 @@ int main(int argc, char **argv)
         CHECK(findMenuAction(menu, QStringLiteral("removeAccount-") + keys.value(1)) != nullptr);
         CHECK(countMenus(menu, QStringLiteral("account-signal:")) == 2);
 
+        // Chat menu: New conversation, New group and Join group list both accounts.
+        QMenu *chats = chatMenu(*w);
+        CHECK(chats != nullptr);
+        for (const QString &prefix : {QStringLiteral("newConversation"), QStringLiteral("newGroup"),
+                                      QStringLiteral("joinGroup")}) {
+            CHECK(findMenuAction(chats, prefix + QStringLiteral("-signal")) != nullptr);
+            CHECK(findMenuAction(chats, prefix + QLatin1Char('-') + keys.value(0)) != nullptr);
+            CHECK(findMenuAction(chats, prefix + QLatin1Char('-') + keys.value(1)) != nullptr);
+        }
+        const QString logPath = shared.path() + QStringLiteral("/rpc.log");
+        // New conversation with the second account creates the chat for that account.
+        g_inputText = QStringLiteral("+49555");
+        QAction *newConvAction = findMenuAction(chats, QStringLiteral("newConversation-") + keys.value(1));
+        CHECK(newConvAction != nullptr);
+        if (newConvAction) newConvAction->trigger();
+        if (list) {
+            const QString expectedKey = Accounts::chatKey(keys.value(1), g_inputText);
+            CHECK(waitFor([&] {
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->data(Qt::UserRole).toString() == expectedKey) return true;
+                return false;
+            }));
+        }
+        // Join group with the second account uses that account's backend.
+        g_inputText = QStringLiteral("https://signal.group/#account-menu");
+        QAction *joinAction = findMenuAction(chats, QStringLiteral("joinGroup-") + keys.value(1));
+        CHECK(joinAction != nullptr);
+        if (joinAction) joinAction->trigger();
+        CHECK(waitFor([&] { return logHasCall(logPath, QStringLiteral("joinGroup"), entries.value(1).accountId); }));
+        // New group with the second account creates the group there.
+        QAction *newGroupAction = findMenuAction(chats, QStringLiteral("newGroup-") + keys.value(1));
+        CHECK(newGroupAction != nullptr);
+        if (newGroupAction) newGroupAction->trigger();
+        GroupDialog *groupDialog = nullptr;
+        CHECK(waitFor([&] {
+            for (GroupDialog *d : w->findChildren<GroupDialog *>())
+                if (d->isVisible() && d->findChild<QWidget *>(QStringLiteral("createGroupButton"))) groupDialog = d;
+            return groupDialog != nullptr;
+        }));
+        if (groupDialog) {
+            groupDialog->findChild<QLineEdit *>(QStringLiteral("groupName"))->setText(QStringLiteral("Menu group"));
+            groupDialog->findChild<QPushButton *>(QStringLiteral("createGroupButton"))->click();
+            CHECK(waitFor([&] {
+                QFile f(logPath);
+                if (!f.open(QIODevice::ReadOnly)) return false;
+                for (const QByteArray &line : f.readAll().split('\n')) {
+                    if (line.isEmpty()) continue;
+                    const QJsonObject o = QJsonDocument::fromJson(line).object();
+                    if (o.value(QStringLiteral("method")).toString() != QLatin1String("updateGroup")) continue;
+                    if (o.value(QStringLiteral("_account")).toString() != entries.value(1).accountId) continue;
+                    const QJsonObject params = o.value(QStringLiteral("params")).toObject();
+                    if (params.contains(QStringLiteral("groupId"))) continue;
+                    if (params.value(QStringLiteral("name")).toString() == QLatin1String("Menu group")) return true;
+                }
+                return false;
+            }));
+        }
+
         // The accounts overview lists both accounts with protocol and status.
         QAction *overview = nullptr;
         if (menu) {
@@ -292,9 +378,9 @@ int main(int argc, char **argv)
                         if (e.key == firstKey) enabled = e.enabled;
                     return enabled == wanted;
                 };
-                auto clickCheckbox = [&](QTreeWidgetItem *item) {
+                auto clickAt = [&](QTreeWidgetItem *item, int xOffset) {
                     const QRect r = tree->visualItemRect(item);
-                    const QPoint pos(r.left() + 9, r.center().y());
+                    const QPoint pos(r.left() + xOffset, r.center().y());
                     const QPoint global = tree->viewport()->mapToGlobal(pos);
                     QMouseEvent press(QEvent::MouseButtonPress, pos, global, Qt::LeftButton, Qt::LeftButton,
                                       Qt::NoModifier);
@@ -303,10 +389,18 @@ int main(int argc, char **argv)
                     QApplication::sendEvent(tree->viewport(), &press);
                     QApplication::sendEvent(tree->viewport(), &release);
                 };
+                auto clickCheckbox = [&](QTreeWidgetItem *item) { clickAt(item, 9); };
                 clickCheckbox(first);
                 CHECK(waitFor([&] { return entryEnabled(false); }));
                 CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Unchecked; }));
                 clickCheckbox(tree->topLevelItem(0));
+                CHECK(waitFor([&] { return entryEnabled(true); }));
+                CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Checked; }));
+                // Clicking the rest of the Active cell toggles as well.
+                clickAt(tree->topLevelItem(0), tree->columnWidth(0) - 6);
+                CHECK(waitFor([&] { return entryEnabled(false); }));
+                CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Unchecked; }));
+                clickAt(tree->topLevelItem(0), tree->columnWidth(0) - 6);
                 CHECK(waitFor([&] { return entryEnabled(true); }));
                 CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Checked; }));
             }

@@ -6,10 +6,43 @@
 
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStyle>
+#include <QStyleOptionViewItem>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+namespace {
+// Clicking anywhere in the Active cell toggles the account, not only the small
+// check indicator. Clicks on the indicator itself stay with the default handler.
+class AccountTree : public QTreeWidget
+{
+public:
+    using QTreeWidget::QTreeWidget;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        const QPoint pos = event->position().toPoint();
+        const QModelIndex index = indexAt(pos);
+        QTreeWidget::mouseReleaseEvent(event);
+        if (event->button() != Qt::LeftButton || !index.isValid() || index.column() != 0) return;
+        QTreeWidgetItem *item = itemFromIndex(index);
+        if (!item || !item->flags().testFlag(Qt::ItemIsUserCheckable) || !item->flags().testFlag(Qt::ItemIsEnabled))
+            return;
+        QStyleOptionViewItem option;
+        initViewItemOption(&option);
+        option.rect = visualRect(index);
+        option.features |= QStyleOptionViewItem::HasCheckIndicator;
+        option.checkState = item->checkState(0);
+        const QRect indicator = style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, this);
+        if (!indicator.contains(pos))
+            item->setCheckState(0, item->checkState(0) == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+    }
+};
+}
 
 AccountsDialog::AccountsDialog(QWidget *parent)
     : QDialog(parent)
@@ -19,7 +52,7 @@ AccountsDialog::AccountsDialog(QWidget *parent)
     resize(580, 340);
 
     auto *layout = new QVBoxLayout(this);
-    m_tree = new QTreeWidget(this);
+    m_tree = new AccountTree(this);
     m_tree->setObjectName(QStringLiteral("accountsTree"));
     m_tree->setRootIsDecorated(false);
     m_tree->setAlternatingRowColors(true);
