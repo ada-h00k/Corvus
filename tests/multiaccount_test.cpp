@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -282,7 +283,7 @@ int main(int argc, char **argv)
                     CHECK(waitFor([&] { return it->text(3) == QStringLiteral("Connected"); }));
                 }
                 CHECK(shown.size() == 2 && shown.at(0) != shown.at(1));
-                // Toggling the checkbox rebuilds the dialog rows; it must not crash.
+                // Clicking the Active checkbox toggles the account; it must not crash.
                 QTreeWidgetItem *first = tree->topLevelItem(0);
                 const QString firstKey = keys.value(0);
                 auto entryEnabled = [&](bool wanted) {
@@ -291,10 +292,21 @@ int main(int argc, char **argv)
                         if (e.key == firstKey) enabled = e.enabled;
                     return enabled == wanted;
                 };
-                first->setCheckState(0, Qt::Unchecked);
+                auto clickCheckbox = [&](QTreeWidgetItem *item) {
+                    const QRect r = tree->visualItemRect(item);
+                    const QPoint pos(r.left() + 9, r.center().y());
+                    const QPoint global = tree->viewport()->mapToGlobal(pos);
+                    QMouseEvent press(QEvent::MouseButtonPress, pos, global, Qt::LeftButton, Qt::LeftButton,
+                                      Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton,
+                                        Qt::NoModifier);
+                    QApplication::sendEvent(tree->viewport(), &press);
+                    QApplication::sendEvent(tree->viewport(), &release);
+                };
+                clickCheckbox(first);
                 CHECK(waitFor([&] { return entryEnabled(false); }));
                 CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Unchecked; }));
-                tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+                clickCheckbox(tree->topLevelItem(0));
                 CHECK(waitFor([&] { return entryEnabled(true); }));
                 CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Checked; }));
             }

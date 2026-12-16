@@ -14,7 +14,7 @@ struct Appearance {
     int radius = 16;   // bubble corner radius in px
     bool showAvatars = true; // contact avatars next to the names in the chat list
     bool showProtocolIcons = true; // small messenger logo before the names in the chat list
-    bool showAccountColors = true; // colored border around the logo when a messenger has several accounts
+    bool showAccountColors = true; // colored outline around the chat rows when a messenger has several enabled accounts
     bool sortAlphabetically = false; // contact list ordered by name instead of by latest message
     bool alwaysShowSend = false; // Send button next to the message field even when it is not expanded
     bool generateLinkPreviews = true; // generate previews for HTTPS links when sending messages

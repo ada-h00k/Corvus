@@ -87,7 +87,7 @@ AppearancePage::AppearancePage(const Appearance &current, QWidget *parent) : QWi
     m_showAccountColors = new QCheckBox(tr("Color-code accounts when a messenger has several"));
     m_showAccountColors->setObjectName(QStringLiteral("showAccountColors"));
     m_showAccountColors->setToolTip(
-        tr("Draw a colored border around the messenger logo when more than one account uses the same messenger"));
+        tr("Draw a colored outline around the chat rows when more than one account of the same messenger is enabled"));
     listLayout->addWidget(m_showProtocolIcons);
     listLayout->addWidget(m_showAccountColors);
     lay->addWidget(listBox);

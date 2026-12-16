@@ -140,7 +140,7 @@ static bool isSpecialKey(const QString &key)
 }
 
 // Small messenger logos in the chat list: the logo in front of every chat name and,
-// when a messenger has several accounts, a colored border around it per account.
+// when a messenger has several enabled accounts, a colored outline around their rows.
 static void initMessengerIconResource()
 {
     Q_INIT_RESOURCE(icons);
@@ -222,13 +222,6 @@ public:
             if (c.isValid()) accountColor = c;
         }
         const QRectF rowRect = QRectF(row).adjusted(1.5, 1.5, -1.5, -1.5);
-        if (accountColor.isValid()) {
-            QColor fill = accountColor;
-            fill.setAlpha(30);
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(fill);
-            painter->drawRoundedRect(rowRect, 8, 8);
-        }
         int x = row.left() + 6;
         const QSize iconSize = opt.decorationSize.isValid() ? opt.decorationSize : QSize(32, 32);
         if (!avatar.isNull()) {
@@ -5771,8 +5764,8 @@ void MainWindow::rebuildList()
         return ConversationOrder::before(a->title, ta, a->key, b->title, tb, b->key, alphabetical);
     });
 
-    // Chat list markers: protocol logos and, with several accounts of one messenger,
-    // a color per account for the border around the logo.
+    // Chat list markers: protocol logos and, only when more than one account of the same
+    // messenger is enabled, a color per enabled account for the outline around its rows.
     const QList<Accounts::Entry> accountEntries = Accounts::load();
     QHash<QString, int> backendCounts;
     QHash<QString, int> backendIndexes;
@@ -5781,8 +5774,10 @@ void MainWindow::rebuildList()
         QColor(0xe0, 0x7b, 0x00), QColor(0x16, 0xa0, 0x5d), QColor(0x8e, 0x5b, 0xd8),
         QColor(0xd6, 0x3f, 0x4a), QColor(0x0c, 0x99, 0xa8), QColor(0xc9, 0x3a, 0x8f),
     };
-    for (const Accounts::Entry &e : accountEntries) ++backendCounts[e.backend];
+    for (const Accounts::Entry &e : accountEntries)
+        if (e.enabled) ++backendCounts[e.backend];
     for (const Accounts::Entry &e : accountEntries) {
+        if (!e.enabled) continue;
         const int index = backendIndexes[e.backend]++;
         accountColors.insert(e.key, kAccountPalette.at(index % kAccountPalette.size()));
     }
@@ -9876,8 +9871,11 @@ void MainWindow::refreshAccountsMenu()
                 toggle->setObjectName(QStringLiteral("accountEnabled-") + entry.key);
                 toggle->setCheckable(true);
                 toggle->setChecked(entry.enabled);
+                // Queued: enableAccount() rebuilds this menu, which would delete the
+                // action while its own triggered signal is still being delivered.
                 connect(toggle, &QAction::triggered, this,
-                        [this, key = entry.key](bool checked) { enableAccount(key, checked); });
+                        [this, key = entry.key](bool checked) { enableAccount(key, checked); },
+                        Qt::QueuedConnection);
                 QAction *accountProfile = accountMenu->addAction(tr("Profile …"), this,
                                                                    [this, kind, key = entry.key] { openProfile(kind, key); });
                 accountProfile->setObjectName(QStringLiteral("profile-") + entry.key);

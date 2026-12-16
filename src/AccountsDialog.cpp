@@ -73,18 +73,44 @@ void AccountsDialog::setRows(const QList<Row> &rows)
     m_updating = true;
     const QSignalBlocker blocker(m_tree);
     const QString selected = selectedKey();
-    m_tree->clear();
-    for (const Row &row : rows) {
-        auto *item = new QTreeWidgetItem(m_tree);
-        item->setData(0, Qt::UserRole, row.key);
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
-        if (!row.available) item->setDisabled(true);
-        item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
-                                                                               : Backends::Kind::Signal));
-        item->setText(2, SignalCli::maskNumbers(row.accountId));
-        item->setText(3, row.status);
-        if (row.key == selected) item->setSelected(true);
+    // Update the existing rows in place when the accounts did not change. Clearing
+    // and rebuilding them on every status refresh would replace the item the user
+    // is clicking on and lose the click.
+    bool sameRows = m_tree->topLevelItemCount() == rows.size();
+    if (sameRows) {
+        for (int i = 0; i < rows.size(); ++i) {
+            if (m_tree->topLevelItem(i)->data(0, Qt::UserRole).toString() != rows.at(i).key) {
+                sameRows = false;
+                break;
+            }
+        }
+    }
+    if (sameRows) {
+        for (int i = 0; i < rows.size(); ++i) {
+            QTreeWidgetItem *item = m_tree->topLevelItem(i);
+            const Row &row = rows.at(i);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
+            item->setDisabled(!row.available);
+            item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
+                                                                                   : Backends::Kind::Signal));
+            item->setText(2, SignalCli::maskNumbers(row.accountId));
+            item->setText(3, row.status);
+        }
+    } else {
+        m_tree->clear();
+        for (const Row &row : rows) {
+            auto *item = new QTreeWidgetItem(m_tree);
+            item->setData(0, Qt::UserRole, row.key);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
+            if (!row.available) item->setDisabled(true);
+            item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
+                                                                                   : Backends::Kind::Signal));
+            item->setText(2, SignalCli::maskNumbers(row.accountId));
+            item->setText(3, row.status);
+            if (row.key == selected) item->setSelected(true);
+        }
     }
     m_updating = false;
     m_remove->setEnabled(!selectedKey().isEmpty());
