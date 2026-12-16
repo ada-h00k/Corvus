@@ -58,10 +58,10 @@
   </content_rating>
 
   <releases>
-    <release version="2.0.0" date="2026-12-16">
-      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0</url>
+    <release version="2.0.1" date="2026-12-16">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.1</url>
       <description>
-        <p>Release 2.0.0.</p>
+        <p>Release 2.0.1.</p>
         <p>Corvus now supports multiple accounts at the same time.</p>
         <p>Corvus now supports Matrix in addition to Signal. More protocols will follow later.</p>
       </description>
