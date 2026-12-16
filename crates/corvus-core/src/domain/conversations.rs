@@ -178,6 +178,9 @@ pub struct Store {
     /// Our own number: the author of our outgoing messages, and the one number
     /// the "Note to Self" chat is keyed by.
     pub account: String,
+    /// All account ids signed in (one per account key). A composite chat key
+    /// belongs to the account whose id is its local part for a direct "Note to Self" chat.
+    pub accounts: Vec<String>,
 }
 
 impl Store {
@@ -327,6 +330,14 @@ impl Store {
     /// Sets our own number: the author of outgoing messages.
     pub fn set_account(&mut self, account: &str) {
         self.account = account.to_owned();
+        if !account.is_empty() && !self.accounts.iter().any(|a| a == account) {
+            self.accounts.push(account.to_owned());
+        }
+    }
+
+    fn owns_account(&self, key: &str) -> bool {
+        let local = super::accounts::chat_local_key(key);
+        (!self.account.is_empty() && local == self.account) || self.accounts.iter().any(|a| a == &local)
     }
 
     /// One conversation field, by the name the widget side uses. Booleans arrive
@@ -464,9 +475,9 @@ impl Store {
             return None;
         }
         let tag = text(o.get("t"));
-        let group = key.starts_with("g:");
+        let group = super::accounts::is_group_key(&key);
         let title = if group { group_title } else { key.as_str() };
-        let note_to_self = is_note_to_self(&key, &self.account);
+        let note_to_self = self.owns_account(&key);
         
         match tag.as_str() {
             "m" => {
@@ -759,7 +770,7 @@ impl Store {
         {
             return false;
         }
-        if is_note_to_self(conversation.key.as_str(), &self.account)
+        if self.owns_account(&conversation.key)
             || conversation.key == current
             || !conversation.local_nickname.is_empty()
             || conversation.expiration_seconds > 0
@@ -819,7 +830,7 @@ pub fn message_order(messages: &[Message], sort_ts: i64) -> usize {
 
 /// `isNoteToSelf`: the chat keyed by our own number.
 pub fn is_note_to_self(key: &str, account: &str) -> bool {
-    !account.is_empty() && key == account
+    !account.is_empty() && super::accounts::chat_local_key(key) == account
 }
 
 impl Message {

@@ -6,6 +6,7 @@
 //! from Qt value types. That split is what lets each further phase of the
 //! migration grow the core without dragging Qt types deeper into it.
 
+pub mod accounts;
 pub mod conversations;
 pub mod envelope;
 pub mod model;

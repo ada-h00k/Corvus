@@ -1,0 +1,95 @@
+#include "AccountsDialog.h"
+
+#include "Accounts.h"
+#include "Backends.h"
+#include "SignalCli.h"
+
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+AccountsDialog::AccountsDialog(QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(tr("Accounts"));
+    setObjectName(QStringLiteral("accountsDialog"));
+    resize(580, 340);
+
+    auto *layout = new QVBoxLayout(this);
+    m_tree = new QTreeWidget(this);
+    m_tree->setObjectName(QStringLiteral("accountsTree"));
+    m_tree->setRootIsDecorated(false);
+    m_tree->setAlternatingRowColors(true);
+    m_tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tree->setColumnCount(4);
+    m_tree->setHeaderLabels({tr("Active"), tr("Protocol"), tr("Account"), tr("Status")});
+    m_tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_tree->header()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_tree->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    layout->addWidget(m_tree, 1);
+
+    auto *buttons = new QHBoxLayout;
+    m_addSignal = new QPushButton(tr("Add Signal account …"), this);
+    m_addSignal->setObjectName(QStringLiteral("accountsAddSignal"));
+    m_addMatrix = new QPushButton(tr("Add Matrix account …"), this);
+    m_addMatrix->setObjectName(QStringLiteral("accountsAddMatrix"));
+    m_remove = new QPushButton(tr("Remove account …"), this);
+    m_remove->setObjectName(QStringLiteral("accountsRemove"));
+    auto *close = new QPushButton(tr("Close"), this);
+    close->setObjectName(QStringLiteral("accountsClose"));
+    buttons->addWidget(m_addSignal);
+    buttons->addWidget(m_addMatrix);
+    buttons->addStretch(1);
+    buttons->addWidget(m_remove);
+    buttons->addWidget(close);
+    layout->addLayout(buttons);
+
+    connect(m_addSignal, &QPushButton::clicked, this,
+            [this] { emit addRequested(QStringLiteral("signal")); });
+    connect(m_addMatrix, &QPushButton::clicked, this,
+            [this] { emit addRequested(QStringLiteral("matrix")); });
+    connect(m_remove, &QPushButton::clicked, this, [this] {
+        const QString key = selectedKey();
+        if (!key.isEmpty()) emit removeRequested(key);
+    });
+    connect(close, &QPushButton::clicked, this, &QDialog::close);
+    connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
+        m_remove->setEnabled(!selectedKey().isEmpty());
+    });
+    connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item, int column) {
+        if (m_updating || column != 0) return;
+        const QString key = item->data(0, Qt::UserRole).toString();
+        if (!key.isEmpty()) emit enabledChanged(key, item->checkState(0) == Qt::Checked);
+    });
+    m_remove->setEnabled(false);
+}
+
+void AccountsDialog::setRows(const QList<Row> &rows)
+{
+    m_updating = true;
+    const QString selected = selectedKey();
+    m_tree->clear();
+    for (const Row &row : rows) {
+        auto *item = new QTreeWidgetItem(m_tree);
+        item->setData(0, Qt::UserRole, row.key);
+        item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
+        if (!row.available) item->setDisabled(true);
+        item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
+                                                                               : Backends::Kind::Signal));
+        item->setText(2, SignalCli::maskNumbers(row.accountId));
+        item->setText(3, row.status);
+        if (row.key == selected) item->setSelected(true);
+    }
+    m_updating = false;
+    m_remove->setEnabled(!selectedKey().isEmpty());
+}
+
+QString AccountsDialog::selectedKey() const
+{
+    const QList<QTreeWidgetItem *> selected = m_tree->selectedItems();
+    if (selected.isEmpty()) return QString();
+    return selected.first()->data(0, Qt::UserRole).toString();
+}

@@ -190,6 +190,10 @@ set(APP_SOURCES
     src/SignalCli.cpp
     src/Backends.h
     src/Backends.cpp
+    src/Accounts.h
+    src/Accounts.cpp
+    src/AccountsDialog.h
+    src/AccountsDialog.cpp
     src/MatrixAccountDialog.h
     src/MatrixAccountDialog.cpp
     src/HistoryStore.h
@@ -466,6 +470,16 @@ if(CORVUS_TESTS)
     set_tests_properties(startup PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 240
+    )
+
+    add_executable(multiaccount_test tests/multiaccount_test.cpp)
+    target_link_libraries(multiaccount_test PRIVATE app_core)
+    target_compile_definitions(multiaccount_test PRIVATE
+        MOCK_CLI="${CMAKE_BINARY_DIR}/tests/mock-signal-cli.py")
+    add_test(NAME multiaccount COMMAND multiaccount_test)
+    set_tests_properties(multiaccount PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 180
     )
 
     if(TARGET Qt6::DBus)

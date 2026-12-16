@@ -8,6 +8,7 @@
 #include <QStandardPaths>
 
 #include "SignalCli.h"
+#include "Accounts.h"
 
 namespace Backends {
 
@@ -142,6 +143,9 @@ QString removedAccountsKey(Kind kind)
 
 Kind kindOfConversation(const QString &key)
 {
+    // Composite keys carry their account and therefore their backend.
+    if (Accounts::isChatKey(key))
+        return Accounts::backendOfConversation(key) == QLatin1String("matrix") ? Kind::Matrix : Kind::Signal;
     // A Matrix group: "g:" and a room id, which starts with "!". Signal group ids
     // are base64, so they never start with "!".
     if (key.startsWith(QLatin1String("g:!"))) return Kind::Matrix;

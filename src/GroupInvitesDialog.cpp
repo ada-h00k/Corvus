@@ -11,10 +11,19 @@
 namespace {
 constexpr int kIdRole = Qt::UserRole;
 constexpr int kNameRole = Qt::UserRole + 1;
+constexpr int kAccountRole = Qt::UserRole + 2;
 }
 
 GroupInvitesDialog::GroupInvitesDialog(SignalCli &cli, const QList<GroupInfo::Info> &invitations, QWidget *parent)
-    : QDialog(parent), m_cli(cli)
+    : GroupInvitesDialog(invitations, {}, {}, parent)
+{
+    m_cliByAccount.insert(QString(), &cli);
+}
+
+GroupInvitesDialog::GroupInvitesDialog(const QList<GroupInfo::Info> &invitations,
+                                       const QHash<QString, SignalCli *> &clisByAccount,
+                                       const QStringList &accountKeys, QWidget *parent)
+    : QDialog(parent), m_cli(nullptr), m_cliByAccount(clisByAccount)
 {
     setWindowTitle(tr("Group invitations"));
     setMinimumWidth(440);
@@ -23,11 +32,14 @@ GroupInvitesDialog::GroupInvitesDialog(SignalCli &cli, const QList<GroupInfo::In
 
     m_list = new QListWidget;
     m_list->setObjectName(QStringLiteral("invitationList"));
-    for (const GroupInfo::Info &g : invitations) {
+    for (int i = 0; i < invitations.size(); ++i) {
+        const GroupInfo::Info &g = invitations.at(i);
         const QString name = g.name.isEmpty() ? tr("Group") : g.name;
+        const QString accountKey = i < accountKeys.size() ? accountKeys.at(i) : QString();
         auto *item = new QListWidgetItem(tr("%1  (%n member(s))", nullptr, int(g.members.size())).arg(name), m_list);
         item->setData(kIdRole, g.id);
         item->setData(kNameRole, name);
+        item->setData(kAccountRole, accountKey);
     }
     lay->addWidget(m_list, 1);
 
@@ -82,6 +94,9 @@ void GroupInvitesDialog::act(bool accept)
     if (!item || m_busy) return;
     const QString id = item->data(kIdRole).toString();
     const QString name = item->data(kNameRole).toString();
+    const QString accountKey = item->data(kAccountRole).toString();
+    SignalCli *client = m_cliByAccount.value(accountKey, m_cli);
+    if (!client) return;
     if (!accept &&
         QMessageBox::question(this, tr("Decline invitation"),
                               tr("Decline the invitation to “%1”?").arg(name.toHtmlEscaped())) !=
@@ -91,7 +106,7 @@ void GroupInvitesDialog::act(bool accept)
     setBusy(true);
     setStatus(accept ? tr("Joining …") : tr("Declining …"), false);
     QPointer<GroupInvitesDialog> self(this);
-    auto done = [self, id, name, accept](const QJsonValue &, const QString &err) {
+    auto done = [self, id, name, accept, accountKey](const QJsonValue &, const QString &err) {
         if (!self) return;
         self->setBusy(false);
         if (!err.isEmpty()) {
@@ -105,9 +120,13 @@ void GroupInvitesDialog::act(bool accept)
             }
         self->setStatus(accept ? tr("Joined “%1”.").arg(name) : tr("Declined the invitation to “%1”.").arg(name), false);
         self->updateButtons();
-        if (accept) emit self->joined(id);
-        else emit self->declined(id);
+        if (accountKey.isEmpty()) {
+            if (accept) emit self->joined(id);
+            else emit self->declined(id);
+        }
+        if (accept) emit self->joinedIn(accountKey, id);
+        else emit self->declinedIn(accountKey, id);
     };
-    if (accept) m_cli.call(QStringLiteral("updateGroup"), {{QStringLiteral("groupId"), id}}, done);
-    else m_cli.call(QStringLiteral("quitGroup"), {{QStringLiteral("groupId"), id}}, done);
+    if (accept) client->call(QStringLiteral("updateGroup"), {{QStringLiteral("groupId"), id}}, done);
+    else client->call(QStringLiteral("quitGroup"), {{QStringLiteral("groupId"), id}}, done);
 }

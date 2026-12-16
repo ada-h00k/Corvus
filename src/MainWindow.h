@@ -3,6 +3,7 @@
 #include "Appearance.h"
 #include "AppLockSettings.h"
 #include "Backends.h"
+#include "Accounts.h"
 #include "Conversations.h"
 #include "HistoryStore.h"
 #include "MediaGallery.h"
@@ -31,6 +32,7 @@
 #include <memory>
 
 class ChatView;
+class AccountsDialog;
 class LockDialog;
 class QFrame;
 class EmojiPicker;
@@ -67,6 +69,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 public:
     MainWindow();
+    ~MainWindow() override;
 
     // Queue files for the next message (attach button, drag & drop, paste).
     void addPendingFiles(const QStringList &files);
@@ -101,11 +104,12 @@ protected:
 private slots:
     void initialise();
     void onEnvelope(const QJsonObject &env);
-    void onEnvelopeNow(const QJsonObject &env); // the actual handling of one envelope
+    void onEnvelopeFrom(const QString &accountKey, const QJsonObject &env);
+    void onEnvelopeNow(const QJsonObject &env, const QString &accountKey = QString()); // the actual handling of one envelope
     // Catch-up staging: while the backlog arrives, incoming messages are collected and then
     // processed newest first (the open chat first), so what is current shows up first. All other
     // envelopes (reactions, edits, deletes, receipts ...) follow in their original order.
-    bool stageEnvelope(const QJsonObject &env); // true: taken over, false: handle it right away
+    bool stageEnvelope(const QJsonObject &env, const QString &accountKey); // true: taken over, false: handle it right away
     void processStaged();
     void flushStaged(); // everything staged and queued is handled now (before quitting / reconnecting)
     int stagedCount() const { return int(m_stagedMessages.size() + m_stagedOther.size()); }
@@ -136,29 +140,65 @@ private slots:
     void activateConversation(const QString &key);
 
 private:
-    // --- setup / backend program
-    // The client that runs a backend, and the one the open chat needs.
+    // --- accounts and their backend processes
+    // One session per configured account (signal or matrix). Every enabled account gets its
+    // own backend process and its own encrypted history file.
+    struct AccountSession {
+        QString key;        // opaque account key: <backend>:<hash16>
+        QString backend;    // "signal" | "matrix"
+        QString accountId;  // phone number / Matrix user id
+        bool enabled = true;
+        SignalCli *cli = nullptr;
+        HistoryStore *store = nullptr;
+        int connectGen = 0;
+        bool connected = false;
+        QString status;     // "on", "off", "connecting", "connected", "offline", "error", "missing"
+        QString statusText;
+        QString version;        // signal-cli compatible version
+        QString backendVersion;
+        QString backendBuild;
+        bool supportsPolls = false;
+        bool supportsContacts = false;
+        bool backlogStarted = false;
+    };
+    AccountSession *session(const QString &accountKey) const;
+    AccountSession *sessionForConversation(const QString &chatKey) const;
+    AccountSession *ensureSession(const Accounts::Entry &entry);
+    void deleteSession(const QString &accountKey);
+    QList<AccountSession *> sessions() const;
+    QString primaryAccountKey(Backends::Kind kind) const;
+    QString accountIdOfKey(const QString &accountKey) const;
+    void refreshSessionStatus(AccountSession *s);
+    // The client that runs a backend, the primary one, and the one the open chat needs.
     SignalCli &cliFor(Backends::Kind kind);
-    SignalCli &cliForChat(const QString &key) { return cliFor(Backends::kindOfConversation(key)); }
-    SignalCli &cli() { return cliForChat(m_current); }
-    // The account Corvus is signed in with on that backend.
+    SignalCli &cliForChat(const QString &key);
+    SignalCli &cli();
+    HistoryStore *storeFor(const QString &accountKey);
+    HistoryStore *storeForChat(const QString &key);
+    QString historyPath(const QString &accountKey = QString()) const;
+    QString activeAccountKey() const;
     QString accountOf(Backends::Kind kind) const;
-    // Counts connect attempts per backend, so a callback of an older one is ignored.
-    int &connectGenOf(Backends::Kind kind) { return kind == Backends::Kind::Matrix ? m_matrixConnectGen : m_connectGen; }
-    QString accountOfChat(const QString &key) const { return accountOf(Backends::kindOfConversation(key)); }
-    // Connects the signals of one backend client to this window.
-    void wireBackend(SignalCli &client, Backends::Kind kind);
-    // Authenticates one backend and starts its process. The other backend keeps running.
+    int &connectGenOf(Backends::Kind kind);
+    int &connectGenOfSession(AccountSession *s);
+    QString accountOfChat(const QString &key) const;
+    QString selfKeyForChat(const QString &key) const;
+    // Crawls all configured accounts and fills the Account dialog data.
+    QList<Accounts::Entry> accountEntriesWithStatus();
+    // Connects the signals of one account client to this window.
+    void wireSession(AccountSession *s);
+    // Authenticates one account and starts its process. Other accounts keep running.
+    void connectSession(AccountSession *s);
     void connectBackend(Backends::Kind kind);
-    // Starts every enabled backend that has an account.
     void startBackends();
     bool ensureExecutable();
     void chooseBackend(Backends::Kind kind);
     void refreshAccountsMenu();
-    // Turning a backend off stops its program and hides its chats. The history stays.
+    void openAccountsDialog();
     void turnOffBackend(Backends::Kind which);
-    // The on/off switch of one backend, used by Settings → Advanced and the menu.
     void setBackendEnabled(Backends::Kind which, bool on);
+    void enableAccount(const QString &accountKey, bool on);
+    void addAccountForBackend(Backends::Kind kind);
+    void removeAccountKey(const QString &accountKey);
     // Hides the Chat menu entries of a backend that is turned off.
     void updateChatMenuActions();
     // Drops every chat that belongs to a Matrix account (peer user id or `g:` + room
@@ -172,28 +212,31 @@ private:
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();
-    void loadContactsAndGroups(Backends::Kind kind);
+    void loadContactsAndGroups(AccountSession *s);
     // The group list of one backend; a Matrix group is listed by the Matrix client.
-    void refreshGroups(std::function<void()> done = {}, Backends::Kind kind = Backends::Kind::Signal);
+    void refreshGroups(std::function<void()> done = {}, AccountSession *session = nullptr);
     // Chat history the phone transferred while linking (synchronized start): replayed into
     // the local store once, silently (no unread counters, notifications or receipts). While
     // it runs a modal progress screen covers the window — like the official client — and
     // the chats appear only once the import finished.
-    void startHistoryImportReplay();
+    void startHistoryImportReplay(AccountSession *session = nullptr);
     void showImportScreen();
     void closeImportScreen();
-    void finishHistoryImport();
-    void fetchHistoryBatch(qint64 cursor);
-    void onHistoryEnvelope(const QJsonObject &env);
+    void finishHistoryImport(const QString &accountKey = QString());
+    void fetchHistoryBatch(qint64 cursor, const QString &accountKey = QString());
+    void onHistoryEnvelope(const QJsonObject &env, const QString &accountKey = QString());
     void addHistoryMessage(const QString &key, Message m, const QString &title, bool group);
     void setConnected(bool connected);
 
     // --- encrypted history (Rust store)
-    QString historyPath() const;
     bool unlockHistory();
-    void loadHistory(const QJsonArray &records);
-    QJsonArray allRecords() const;
+    void loadHistory(const QString &accountKey, const QJsonArray &records);
+    int ensureSessionHistory(AccountSession *s);
+    bool migrateLegacyHistory(const QString &secret);
+    QJsonArray allRecords(const QString &accountKey = QString()) const;
     void persist(const QJsonObject &record);
+    int rewriteHistory(const QString &accountKey = QString());
+    void rewriteHistoryAsync(const QString &accountKey, std::function<void(int)> done = {});
     // A failed history write is never cosmetic: a rewrite that fails means a deletion
     // or disappearing-message expiry left the old ciphertext in the history file,
     // and a failed append loses the record entirely. Logs and warns the user.
@@ -269,7 +312,7 @@ private:
     void openMatrixGroupSettings(const QString &key); // Matrix: name, topic, members, leave
     // Title of a group chat: the name from the backend, else the one it already has.
     QString groupTitleFor(const QString &key, const QString &fromMessage);
-    QList<GroupDialog::Contact> groupContacts() const;   // people to pick members from
+    QList<GroupDialog::Contact> groupContacts(const QString &accountKey = QString()) const;   // people to pick members from
     QString memberName(const QString &id) const;
     // Avatars next to the messages of other members in a group chat, and the menu behind them.
     QPixmap memberAvatar(const QString &authorKey, const QString &name);
@@ -289,7 +332,7 @@ private:
     void updateRecordingUi();
     bool allVoiceNotes(const QStringList &files) const;
     void openGroupInvitations();                  // accept / decline open invitations
-    void updateInvitations(const QList<GroupInfo::Info> &invitations);
+    void updateInvitations(const QString &accountKey, const QList<GroupInfo::Info> &invitations);
     // Matrix invitations: shown as a chat with the invitation and two buttons.
     void updateMatrixInviteBar();
     void acceptMatrixInvite(const QString &key);
@@ -307,14 +350,14 @@ private:
     };
     // convKey empty: all contacts. Otherwise that one 1:1 chat (throttled unless `force`).
     void checkIdentities(const QString &convKey = QString(), bool force = false);
-    void handleIdentities(const QList<SafetyNumber::Identity> &all, bool force);
+    void handleIdentities(const QList<SafetyNumber::Identity> &all, bool force, const QString &accountKey);
     void checkSendResults(const QJsonValue &sendResult);
-    QString conversationForIdentity(const SafetyNumber::Identity &id) const;
+    QString conversationForIdentity(const SafetyNumber::Identity &id, const QString &accountKey) const;
     void flagSafetyChange(const QString &convKey, const SafetyChange &change);
     void dismissSafetyChange(const QString &convKey);
     void onSafetyVerified(const QString &convKey, const QString &recipient, const QString &digits);
-    void setKnownSafetyNumber(const QString &recipient, const QString &digits);
-    void loadKnownSafetyNumbers();
+    void setKnownSafetyNumber(const QString &convKey, const QString &recipient, const QString &digits);
+    void loadKnownSafetyNumbers(const QString &accountKey);
     void updateSafetyBar();
     void setExpiration(const QString &key, int seconds);
     void startIncomingExpirationTimers(const QString &key);
@@ -445,7 +488,7 @@ private:
     // an open message request; those wait for the explicit accept (fetchRequestAttachments).
     void downloadParkedAttachment(const QString &key, const QString &id,
                                   std::function<void(const QJsonValue &, const QString &)> cb);
-    void deleteAttachmentFiles(const QList<Attachment> &attachments);
+    void deleteAttachmentFiles(const QList<Attachment> &attachments, const QString &key = QString());
     void loadAnimatedAttachment(int messageIndex, int attachmentIndex);
     void fetchAttachmentData(const QString &key, const Attachment &att,
                              std::function<void(const QByteArray &, const QString &)> cb);
@@ -474,7 +517,7 @@ private:
     void sendProfileUpdate(const QJsonObject &params, const QString &successMessage,
                            const std::function<void()> &onSuccess = {});
     // Accounts → Profile …: the profile window of one backend account.
-    void openProfile(Backends::Kind kind);
+    void openProfile(Backends::Kind kind, const QString &accountKey = QString());
     void loadSignalUsername(); // username, display name and avatar of the Signal account
     void loadOwnAvatar();
     void applySignalUsername(const QString &username);
@@ -483,6 +526,7 @@ private:
                                  const std::function<void()> &onSuccess = {});
     void reportProfileStatus(const QString &message, bool error);
 
+    QPointer<AccountsDialog> m_accountsDialog;
     QPointer<SettingsDialog> m_settings;
     QPointer<ProfilePage> m_profilePage;
     QFrame *m_mentionPopup = nullptr;
@@ -497,6 +541,9 @@ private:
     SignalCli m_matrixCli;
     QString m_matrixAccount; // the account of the Matrix backend
     HistoryStore m_store;
+    QHash<QString, AccountSession *> m_sessions;
+    QStringList m_sessionOrder;
+    QString m_activeAccountKey;
     // The secret the history was unlocked with (keychain entry or passphrase); every
     // corvus-cli process gets it, so the backend's data opens with the same unlock.
     // m_prevCliSecret holds the secret that was just replaced, until corvus-cli's keyring
@@ -548,6 +595,8 @@ private:
     QList<QAction *> m_matrixChatActions;
     QList<QMenu *> m_backendMenus; // New conversation, New group, Join group
     QList<GroupInfo::Info> m_invitations;          // groups we are invited to but have not joined
+    QHash<QString, QList<GroupInfo::Info>> m_invitationsByAccount; // account key -> invitations
+    QString m_profileAccountKey;                   // account whose profile dialog is open
     QHash<QString, GroupInfo::Info> m_matrixInvites; // "g:<room>" of open Matrix invitations
     QWidget *m_matrixInviteBar = nullptr;
     QLabel *m_matrixInviteLabel = nullptr;
@@ -576,8 +625,8 @@ private:
     QTimer m_readSyncTimer;
     QString m_readSyncScheduledKey;
     QHash<QString, QHash<QString, qint64>> m_typingUntil; // conversation -> peer -> expiration ms
-    QString m_account;
-    Backends::Kind m_backend = Backends::Kind::Signal; // which program Corvus talks to right now
+    QString m_account; // account id of the active session (kept for the widgets)
+    Backends::Kind m_backend = Backends::Kind::Signal; // backend of the active session
     QMenu *m_accountsMenu = nullptr;
     QString m_version; // the signal-cli version corvus-cli is compatible with, e.g. "0.14.9"
     QString m_backendVersion; // version of the backend itself, e.g. "0.1.0"
@@ -603,6 +652,7 @@ private:
     struct StagedEnvelope {
         QJsonObject env;
         QString key;          // conversation, only used to put the open chat first
+        QString accountKey;   // account the envelope came from
         qint64 arrivalMs = 0; // when it arrived; decides the position in the chat, not the processing order
     };
     QList<StagedEnvelope> m_stagedMessages;
@@ -700,6 +750,7 @@ private:
 
     QListWidget *m_list;
     QLineEdit *m_contactSearch = nullptr; // filters the chat list, finds address book contacts
+    class QComboBox *m_accountFilter = nullptr; // chat list filter: all accounts or one
     QAction *m_contactSearchAction = nullptr; // File menu entry: toggles m_contactSearch, text follows the state
     QLabel *m_title;
     QLabel *m_typingLabel = nullptr;

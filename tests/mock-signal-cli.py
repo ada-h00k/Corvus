@@ -145,7 +145,11 @@ STICKER_WEBP_STATIC = base64.b64decode(
 
 
 nap = float(os.environ.get("MOCK_SLEEP", "0"))      # simulate a slow JVM start
-mode = os.environ.get("MOCK_ACCOUNTS", "ok")        # ok | empty | fail | okexit1
+mode = os.environ.get("MOCK_ACCOUNTS", "ok")        # ok | empty | fail | okexit1 | +491...,+492...
+if mode in ("ok", "empty", "fail", "okexit1"):
+    ACCOUNT_LIST = [] if mode == "empty" else ["+491234567"]
+else:
+    ACCOUNT_LIST = [a.strip() for a in mode.split(",") if a.strip()]
 
 if "--version" in args:
     time.sleep(nap)
@@ -163,8 +167,30 @@ if "listAccounts" in args:
     if mode == "empty":
         print("[]")
         sys.exit(0)
-    print(json.dumps([{"number": "+491234567"}]))
+    print(json.dumps([{"number": n} for n in ACCOUNT_LIST]))
     sys.exit(1 if mode == "okexit1" else 0)  # valid output but a non-zero exit code
+
+if "describe" in args and "jsonRpc" not in args:
+    print(json.dumps({
+        "protocol": "corvus-backend", "version": 1, "id": "signal", "name": "Signal",
+        "program": "corvus-cli", "programVersion": "1.6.0", "accounts": ACCOUNT_LIST,
+        "capabilities": ["text", "attachments", "groups", "reactions", "edits", "deletes",
+                         "receipts", "typing", "polls", "pins", "avatars", "mentions",
+                         "link_previews", "stickers", "view_once", "disappearing",
+                         "safety_numbers", "contact_cards", "history_import", "voice_notes",
+                         "profiles", "verification"],
+    }, indent=2))
+    sys.exit(0)
+
+if "removeAccount" in args and "jsonRpc" not in args:
+    i = args.index("-a") + 1 if "-a" in args else -1
+    target = args[i] if 0 < i < len(args) else ""
+    if target not in ACCOUNT_LIST:
+        sys.stderr.write("User %s is not registered.\n" % target)
+        sys.exit(1)
+    ACCOUNT_LIST.remove(target)
+    print("Removed " + target)
+    sys.exit(0)
 
 if "jsonRpc" not in args:
     sys.stderr.write("mock: unsupported command %r\n" % (args,))
@@ -226,7 +252,8 @@ GROUPS = [{"id": "R1JPVVA=", "name": "Team", "isMember": True, "isBlocked": Fals
 current_username = "oldname.1234"
 own_given, own_family = "Old", "Name"
 account_index = args.index("-a") + 1 if "-a" in args else -1
-self_account = args[account_index] if account_index > 0 else ""
+self_account = args[account_index] if 0 < account_index < len(args) else (
+    ACCOUNT_LIST[0] if len(ACCOUNT_LIST) == 1 else "")
 sent = 0
 # Attachments the backend parked (F4): getAttachment fails for ids starting with "parked"
 # until downloadAttachment fetched them.
@@ -381,8 +408,10 @@ for line in sys.stdin:
         continue
     req = json.loads(line)
     if log:
+        entry = dict(req)
+        entry["_account"] = self_account
         with open(log, "a") as f:
-            f.write(json.dumps(req) + "\n")
+            f.write(json.dumps(entry) + "\n")
     m, p, rid = req.get("method"), req.get("params", {}), req.get("id")
     if m == "listContacts":
         if self_account in p.get("recipients", []):

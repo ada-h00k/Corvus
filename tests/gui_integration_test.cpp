@@ -1622,11 +1622,17 @@ int main(int argc, char **argv)
         w.close();
     }
 
-    // The history file must not contain any message text.
+    // The encrypted per-account history file must not contain any message text.
     {
-        QFile f(tmp.path() + "/data/corvus/corvus/history.corvus");
-        CHECK(f.open(QIODevice::ReadOnly));
-        const QByteArray raw = f.readAll();
+        QDir dir(tmp.path() + "/data/corvus/corvus");
+        const QStringList files = dir.entryList(QStringList{QStringLiteral("history-*.corvus")}, QDir::Files);
+        CHECK(!files.isEmpty());
+        QByteArray raw;
+        for (const QString &name : files) {
+            QFile f(dir.absoluteFilePath(name));
+            CHECK(f.open(QIODevice::ReadOnly));
+            raw += f.readAll();
+        }
         CHECK(raw.size() > 1000);
         CHECK(!raw.contains("look at this"));
         CHECK(!raw.contains("Alice"));

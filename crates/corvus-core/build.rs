@@ -1,6 +1,7 @@
 fn main() {
     cxx_qt_build::CxxQtBuilder::new()
         .qt_module("Core")
+        .file("src/ffi/accounts.rs")
         .file("src/ffi/safety_number.rs")
         .file("src/ffi/envelope.rs")
         .file("src/ffi/conversations.rs")

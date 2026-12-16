@@ -33,19 +33,21 @@ env:
   # "false" for a stable release.
   CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
-  # Windows keeps a separately pinned corvus-cli release with its own SHA-256 values. The
-  # Flatpak job resolves the latest published Linux release and calculates its SHA-256 at
-  # build time.
-  CORVUS_CLI_VERSION: "1.9.4"
-  CORVUS_CLI_COMMIT: "07bfed7503cf5193741619d712b938c4e81d8a4e"
-  CORVUS_CLI_WINDOWS_EXE_SHA256: "f155ea2b27fd63a601919aeadbe6c3a9fe3251176e3cd30135be8a680db78118"
+  # The bundled backends come from pinned release tags, including beta tags.
+  # AppImage downloads the pinned corvus-cli and corvus-matrix release assets and
+  # checks their SHA-256 values; Flatpak builds both tags from source; Windows
+  # downloads the pinned corvus-cli executable and its OpenSSL DLL and checks
+  # their SHA-256 values.
+  CORVUS_CLI_VERSION: "1.10.0-beta.2"
+  CORVUS_CLI_COMMIT: "30504d9c728b4b4e5f7d53c22447fdf00ae54f98"
+  CORVUS_CLI_WINDOWS_EXE_SHA256: "a33538657e9718b9ce84f183d18a2fd9d73487f7d7a42ccda5526e29c3a4ff65"
   CORVUS_CLI_WINDOWS_DLL_SHA256: "a267345d08705e5ab3c4e50f4d38ac95fc01266f253c302d8fecc25efe4864ea"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.0.1"
-  CORVUS_MATRIX_COMMIT: "3e8276abb6438cfbfea811847f2be342192aefe8"
-  CORVUS_MATRIX_LINUX_SHA256: "5118421f6d2b984e7c0b7b5ad4f1e128a03e038eba8057198aa9a33c16885de1"
+  CORVUS_MATRIX_VERSION: "1.0.2-beta.1"
+  CORVUS_MATRIX_COMMIT: "b3d6c911bace66cceb626651481b5c0bcf6a4931"
+  CORVUS_MATRIX_LINUX_SHA256: "b0871806c7f0d327b0e4c21cb5baa964bee647676716ad68fd1dbbd1a8f782ec"
 
 jobs:
   build:
@@ -279,16 +281,20 @@ jobs:
           install -m 644 /usr/share/doc/fonts-noto-color-emoji/copyright \
             "$APPDIR/usr/share/licenses/fonts-noto-color-emoji/copyright"
 
-          # The CLI is released separately. Resolve the latest official Linux
-          # asset through the GitHub API and verify the API-published SHA-256.
+          # The CLI is released separately. Resolve the pinned release by tag
+          # (releases/latest skips pre-releases) and verify the API-published SHA-256.
           python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-asset.txt"
           import json
           import os
           import re
           import urllib.request
 
+          version = os.environ["CORVUS_CLI_VERSION"]
+          tag = "v" + version
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+              raise SystemExit(f"Unexpected pinned corvus-cli version {version!r}")
           request = urllib.request.Request(
-              "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest",
+              f"https://api.github.com/repos/ada-h00k/corvus-cli/releases/tags/{tag}",
               headers={
                   "Accept": "application/vnd.github+json",
                   "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
@@ -299,13 +305,19 @@ jobs:
           with urllib.request.urlopen(request, timeout=30) as response:
               release = json.load(response)
 
+          if release.get("tag_name") != tag:
+              raise SystemExit(
+                  f"Unexpected corvus-cli release tag {release.get('tag_name')!r}, "
+                  f"expected {tag!r}"
+              )
+
           asset = next(
               (item for item in release.get("assets", [])
                if item.get("name") == "corvus-cli-linux-x86_64"),
               None,
           )
           if asset is None:
-              raise SystemExit("Latest corvus-cli release has no Linux x86_64 binary")
+              raise SystemExit(f"corvus-cli release {tag} has no Linux x86_64 binary")
 
           digest = asset.get("digest", "")
           if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -706,10 +718,9 @@ jobs:
           manifest.write_text("\n".join(lines) + "\n")
           PY
 
-      # Resolve the newest published corvus-cli release and pin it in the manifest: releases
-      # are tagged "v<semver>" (legacy releases used "commit-<sha>"). This step resolves the
-      # tag to the commit it points at and refreshes the pinned tag and commit per build.
-      - name: Pin latest corvus-cli commit
+      # Resolve the pinned corvus-cli release and pin its tag and commit in the manifest.
+      # The release is queried by tag, so a pinned beta is not skipped by releases/latest.
+      - name: Pin corvus-cli release commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -725,9 +736,12 @@ jobs:
           import urllib.request
           from pathlib import Path
 
-          api = "https://api.github.com/repos/ada-h00k/corvus-cli/releases/latest"
+          version = os.environ["CORVUS_CLI_VERSION"]
+          tag = "v" + version
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+              raise SystemExit(f"Unexpected pinned corvus-cli version {version!r}")
           request = urllib.request.Request(
-              api,
+              f"https://api.github.com/repos/ada-h00k/corvus-cli/releases/tags/{tag}",
               headers={
                   "Accept": "application/vnd.github+json",
                   "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
@@ -738,11 +752,10 @@ jobs:
           with urllib.request.urlopen(request, timeout=30) as response:
               release = json.load(response)
 
-          tag = release["tag_name"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+|commit-[0-9a-f]{40}", tag):
+          if release.get("tag_name") != tag:
               raise SystemExit(
-                  f"Unexpected corvus-cli release tag {tag!r}, "
-                  "expected 'v<semver>' or 'commit-<sha>'"
+                  f"Unexpected corvus-cli release tag {release.get('tag_name')!r}, "
+                  f"expected {tag!r}"
               )
 
           # Resolve the tag to the commit it points at (peeled ref first, so annotated
@@ -851,7 +864,7 @@ jobs:
 
           tag = "v" + os.environ["CORVUS_MATRIX_VERSION"]
           commit = os.environ["CORVUS_MATRIX_COMMIT"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
               raise SystemExit(f"Invalid pinned corvus-matrix release tag: {tag!r}")
           if not re.fullmatch(r"[0-9a-f]{40}", commit):
               raise SystemExit(f"Invalid pinned corvus-matrix commit: {commit!r}")
