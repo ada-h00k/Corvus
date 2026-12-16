@@ -2,7 +2,7 @@
 
 **A modular desktop multi-messenger for Linux, Windows and macOS.**
 
-Corvus brings your accounts together in one window, with one chat list, one search, one encrypted local history and one app lock. It currently supports **Signal** and **Matrix**. More protocols will follow.
+Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history It currently supports **Signal** and **Matrix**. More protocols will follow.
 
 | Breeze Light | Breeze Dark |
 |---|---|
