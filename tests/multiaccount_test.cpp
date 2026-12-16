@@ -282,6 +282,21 @@ int main(int argc, char **argv)
                     CHECK(waitFor([&] { return it->text(3) == QStringLiteral("Connected"); }));
                 }
                 CHECK(shown.size() == 2 && shown.at(0) != shown.at(1));
+                // Toggling the checkbox rebuilds the dialog rows; it must not crash.
+                QTreeWidgetItem *first = tree->topLevelItem(0);
+                const QString firstKey = keys.value(0);
+                auto entryEnabled = [&](bool wanted) {
+                    bool enabled = !wanted;
+                    for (const Accounts::Entry &e : Accounts::load())
+                        if (e.key == firstKey) enabled = e.enabled;
+                    return enabled == wanted;
+                };
+                first->setCheckState(0, Qt::Unchecked);
+                CHECK(waitFor([&] { return entryEnabled(false); }));
+                CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Unchecked; }));
+                tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+                CHECK(waitFor([&] { return entryEnabled(true); }));
+                CHECK(waitFor([&] { return tree->topLevelItemCount() == 2 && tree->topLevelItem(0)->checkState(0) == Qt::Checked; }));
             }
             dialog->close();
         }

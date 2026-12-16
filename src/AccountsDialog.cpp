@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -70,6 +71,7 @@ AccountsDialog::AccountsDialog(QWidget *parent)
 void AccountsDialog::setRows(const QList<Row> &rows)
 {
     m_updating = true;
+    const QSignalBlocker blocker(m_tree);
     const QString selected = selectedKey();
     m_tree->clear();
     for (const Row &row : rows) {

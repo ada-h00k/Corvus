@@ -215,6 +215,20 @@ public:
         const bool selected = opt.state & QStyle::State_Selected;
         const bool enabled = opt.state & QStyle::State_Enabled;
         const QRect row = opt.rect;
+        const Backends::Kind kind = Backends::kindOfConversation(key);
+        QColor accountColor;
+        if (m_showAccountColors && m_multiAccountBackends.contains(Backends::id(kind))) {
+            const QColor c = m_accountColors.value(Accounts::chatAccountKey(key));
+            if (c.isValid()) accountColor = c;
+        }
+        const QRectF rowRect = QRectF(row).adjusted(1.5, 1.5, -1.5, -1.5);
+        if (accountColor.isValid()) {
+            QColor fill = accountColor;
+            fill.setAlpha(30);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(fill);
+            painter->drawRoundedRect(rowRect, 8, 8);
+        }
         int x = row.left() + 6;
         const QSize iconSize = opt.decorationSize.isValid() ? opt.decorationSize : QSize(32, 32);
         if (!avatar.isNull()) {
@@ -225,26 +239,13 @@ public:
             x += iconSize.width() + 6;
         }
 
-        const Backends::Kind kind = Backends::kindOfConversation(key);
         const int badge = 18;
         const QRect badgeRect(x, row.top() + (row.height() - badge) / 2, badge, badge);
-        QColor border;
-        if (m_showAccountColors && m_multiAccountBackends.contains(Backends::id(kind))) {
-            const QColor c = m_accountColors.value(Accounts::chatAccountKey(key));
-            if (c.isValid()) border = c;
-        }
         const QColor fg = kind == Backends::Kind::Matrix
                               ? (selected ? opt.palette.color(QPalette::HighlightedText)
                                           : opt.palette.color(QPalette::Text))
                               : QColor(0x3b, 0x45, 0xfd); // Signal blue
-        if (border.isValid()) {
-            QColor fill = border;
-            fill.setAlpha(38);
-            painter->setPen(QPen(border, 2));
-            painter->setBrush(fill);
-            painter->drawRoundedRect(QRectF(badgeRect).adjusted(1, 1, -1, -1), 5, 5);
-        }
-        const int logoSize = border.isValid() ? 12 : 16;
+        const int logoSize = 16;
         const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
         const QPixmap logo = messengerLogoPixmap(kind, logoSize, dpr, fg);
         const QRect logoRect(badgeRect.center().x() - logoSize / 2 + 1, badgeRect.center().y() - logoSize / 2 + 1,
@@ -260,6 +261,11 @@ public:
         painter->setFont(opt.font);
         painter->setPen(textColor);
         painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
+        if (accountColor.isValid()) {
+            painter->setPen(QPen(accountColor, 2));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRoundedRect(rowRect, 8, 8);
+        }
         painter->restore();
     }
 
@@ -9788,8 +9794,11 @@ void MainWindow::openAccountsDialog()
     if (!m_accountsDialog) {
         m_accountsDialog = new AccountsDialog(this);
         m_accountsDialog->setAttribute(Qt::WA_DeleteOnClose);
+        // Queued: the dialog rebuilds its rows from refreshAccountsMenu(), which clears
+        // the tree; doing that inside the itemChanged signal would delete the emitting item.
         connect(m_accountsDialog, &AccountsDialog::enabledChanged, this,
-                [this](const QString &key, bool enabled) { enableAccount(key, enabled); });
+                [this](const QString &key, bool enabled) { enableAccount(key, enabled); },
+                Qt::QueuedConnection);
         connect(m_accountsDialog, &AccountsDialog::removeRequested, this,
                 [this](const QString &key) { removeAccountKey(key); });
         connect(m_accountsDialog, &AccountsDialog::addRequested, this,
