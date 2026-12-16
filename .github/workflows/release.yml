@@ -31,23 +31,24 @@ env:
   QT_VERSION: "6.12.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "true"
+  CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
-  # The bundled backends come from pinned release tags, including beta tags.
+  # The bundled backends come from pinned release tags.
   # AppImage downloads the pinned corvus-cli and corvus-matrix release assets and
   # checks their SHA-256 values; Flatpak builds both tags from source; Windows
-  # downloads the pinned corvus-cli executable and its OpenSSL DLL and checks
-  # their SHA-256 values.
-  CORVUS_CLI_VERSION: "1.10.0-beta.2"
-  CORVUS_CLI_COMMIT: "30504d9c728b4b4e5f7d53c22447fdf00ae54f98"
-  CORVUS_CLI_WINDOWS_EXE_SHA256: "a33538657e9718b9ce84f183d18a2fd9d73487f7d7a42ccda5526e29c3a4ff65"
+  # downloads the pinned corvus-cli executable and its OpenSSL DLL and the pinned
+  # corvus-matrix Windows archive, and checks their SHA-256 values.
+  CORVUS_CLI_VERSION: "2.0.0"
+  CORVUS_CLI_COMMIT: "e2a5f3f1170f141a1db9b4007734caa8b312496d"
+  CORVUS_CLI_WINDOWS_EXE_SHA256: "3373b0f73c3c1d06c8df36b45cc1f7d447d2c4574dbb32a468dd5019a82d4151"
   CORVUS_CLI_WINDOWS_DLL_SHA256: "a267345d08705e5ab3c4e50f4d38ac95fc01266f253c302d8fecc25efe4864ea"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.0.2-beta.1"
-  CORVUS_MATRIX_COMMIT: "b3d6c911bace66cceb626651481b5c0bcf6a4931"
-  CORVUS_MATRIX_LINUX_SHA256: "b0871806c7f0d327b0e4c21cb5baa964bee647676716ad68fd1dbbd1a8f782ec"
+  CORVUS_MATRIX_VERSION: "1.1.0"
+  CORVUS_MATRIX_COMMIT: "866bf9538953441d0108005080fd5a882206fb0a"
+  CORVUS_MATRIX_LINUX_SHA256: "fb002f95ea61b6adcba6e9e59dcc5d6f7c960002d9c6508aac13e0b8f4d29077"
+  CORVUS_MATRIX_WINDOWS_SHA256: "e4b9a9056eb0c7cc7ab47bd01ae030aafef47142cfaaebd1a29b28f0b858a948"
 
 jobs:
   build:
@@ -1413,7 +1414,7 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------
-  # Windows (Qt, x86_64): portable zip + English setup, both with corvus-cli bundled
+  # Windows (Qt, x86_64): English setup with corvus-cli and corvus-matrix bundled
   # ------------------------------------------------------
   windows-app:
     name: Build Windows x86_64 (Qt + setup)
@@ -1479,8 +1480,8 @@ jobs:
           echo "QTKEYCHAIN_PREFIX=$(cygpath -m "$RUNNER_TEMP")/qtkeychain-install" >> "$GITHUB_ENV"
 
       # qrencode.exe is used to show the QR code when linking a device. Statically linked,
-      # so a single .exe. It is part of both the setup and the portable zip; the build fails
-      # if it cannot be built or does not work.
+      # so a single .exe. It is part of the setup; the build fails if it cannot be built
+      # or does not work.
       - name: Build qrencode
         shell: bash
         run: |
@@ -1627,7 +1628,52 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'corvus-cli.exe does not run' }
           Write-Host $out
 
-      - name: Build setup and portable zip
+      # corvus-matrix: the optional Matrix backend. Download the pinned Windows
+      # archive, verify its SHA-256, put the executable in <app>\corvus-matrix\,
+      # where Corvus looks for it (Backends::resolve), ship its license and smoke-test it.
+      - name: Bundle corvus-matrix
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+
+          $archive = "corvus-matrix-$env:CORVUS_MATRIX_VERSION-windows-x86_64.zip"
+          $url = "https://github.com/ada-h00k/corvus-matrix/releases/download/v$env:CORVUS_MATRIX_VERSION/$archive"
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          $ok = $false
+          foreach ($attempt in 1..4) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+              $ok = $true
+              break
+            } catch {
+              Write-Host "Download attempt $attempt for $archive failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (10 * $attempt)
+            }
+          }
+          if (-not $ok) { throw "$archive could not be downloaded" }
+
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CORVUS_MATRIX_WINDOWS_SHA256) {
+            throw "corvus-matrix archive SHA-256 mismatch: expected $env:CORVUS_MATRIX_WINDOWS_SHA256, got $hash"
+          }
+
+          $dest = 'stage\corvus-matrix'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $exe = Join-Path $dest 'corvus-matrix.exe'
+          if (-not (Test-Path $exe)) { throw 'corvus-matrix.exe is missing from the archive' }
+
+          # corvus-matrix is AGPL-3.0 (source: github.com/ada-h00k/corvus-matrix): ship its license
+          Invoke-WebRequest -UseBasicParsing `
+            -Uri "https://raw.githubusercontent.com/ada-h00k/corvus-matrix/$env:CORVUS_MATRIX_COMMIT/LICENSE" `
+            -OutFile 'stage\licenses\corvus-matrix-LICENSE.txt'
+
+          $out = & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'corvus-matrix.exe does not run' }
+          Write-Host $out
+
+      - name: Build setup
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1652,13 +1698,11 @@ jobs:
           & $iscc "/DAppVersion=$version" "/DStageDir=$((Resolve-Path stage).Path)" packaging\windows\corvus.iss
           if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 
-          Compress-Archive -Path stage\* -DestinationPath dist\corvus-windows-x64-portable.zip -Force
-
           Get-ChildItem dist | Format-Table Name, Length
 
-      # Install the real setup silently and check that qrencode.exe and corvus-cli.exe really end
-      # up in the install folder and run from there.
-      - name: Test setup installs qrencode
+      # Install the real setup silently and check that qrencode.exe, corvus-cli.exe and
+      # corvus-matrix.exe really end up in the install folder and run from there.
+      - name: Test setup installs qrencode and backends
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1674,7 +1718,7 @@ jobs:
             throw "Setup exited with code $($p.ExitCode)"
           }
 
-          foreach ($f in 'corvus.exe', 'qrencode.exe', 'corvus-cli\corvus-cli.exe', 'corvus-cli\libcrypto-3-x64.dll') {
+          foreach ($f in 'corvus.exe', 'qrencode.exe', 'corvus-cli\corvus-cli.exe', 'corvus-cli\libcrypto-3-x64.dll', 'corvus-matrix\corvus-matrix.exe') {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "$f was not installed by the setup" }
           }
 
@@ -1684,6 +1728,9 @@ jobs:
           & (Join-Path $dir 'corvus-cli\corvus-cli.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'Installed corvus-cli.exe does not run' }
 
+          & (Join-Path $dir 'corvus-matrix\corvus-matrix.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed corvus-matrix.exe does not run' }
+
           $unins = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
           if ($unins) { Start-Process -FilePath $unins.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
 
@@ -1691,15 +1738,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($f in 'dist\corvus-windows-x64-setup.exe', 'dist\corvus-windows-x64-portable.zip') {
+          foreach ($f in 'dist\corvus-windows-x64-setup.exe') {
             if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { throw "$f is missing or empty" }
-          }
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path dist\corvus-windows-x64-portable.zip).Path)
-          $names = $zip.Entries | ForEach-Object { $_.FullName }
-          $zip.Dispose()
-          foreach ($n in 'corvus.exe', 'qrencode.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'corvus-cli/corvus-cli.exe', 'corvus-cli/libcrypto-3-x64.dll') {
-            if ($names -notcontains $n) { throw "$n is missing in the portable zip" }
           }
           Get-ChildItem dist | Format-Table Name, Length
 
@@ -1911,6 +1951,10 @@ jobs:
 
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
+            Changes:
+            - Corvus now supports multiple accounts at the same time.
+            - Corvus now supports Matrix in addition to Signal. More protocols will follow later.
+
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
 
@@ -1922,11 +1966,10 @@ jobs:
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli and corvus-matrix (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, qrencode and libraries) used by the FlatPark package; not meant for manual installation
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies
-            - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli
-            - `corvus-windows-x64-portable.zip` — Windows, no installation (unzip and run `corvus.exe`), includes corvus-cli
+            - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli and corvus-matrix
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak, the AppImage and the Windows builds include corvus-cli and need nothing else. The Flatpak and the AppImage also include corvus-matrix, the optional Matrix backend.
+            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak, the AppImage and the Windows setup include both corvus-cli and corvus-matrix and need nothing else.
           # Published only after the assets are uploaded (see "Publish release"):
           # an immutable release rejects asset uploads once it is published.
           draft: true
@@ -1942,7 +1985,6 @@ jobs:
             dist/corvus-linux-x86_64-flatpark.tar.gz
             dist/corvus-qt-macos-arm64.zip
             dist/corvus-windows-x64-setup.exe
-            dist/corvus-windows-x64-portable.zip
             dist/SHA256SUMS
 
       # The draft release holds every asset already. Publishing it makes it visible

@@ -26,7 +26,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Messenger | Backend | Status |
 |---|---|---|
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
-| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Optional, beta (v0.1) |
+| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable (v1.1) |
 | More protocols | | Planned |
 
 - **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only or Matrix-only client.
@@ -68,7 +68,7 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 | Package | Signal (`corvus-cli`) | Matrix (`corvus-matrix`) |
 |---|---|---|
 | Flatpak, AppImage | Included | Included |
-| Windows setup / portable | Included | Install separately |
+| Windows setup | Included | Included |
 | macOS (Homebrew) | Install via Homebrew | Install separately |
 | Linux installer, Arch package | Install separately | Install separately |
 
@@ -118,9 +118,8 @@ sudo pacman -U ./corvus-*.pkg.tar.zst
 ### Windows 11 or newer (x86_64)
 
 - **Setup:** run `corvus-windows-x64-setup.exe`.
-- **Portable:** extract `corvus-windows-x64-portable.zip` and run `corvus.exe`.
 
-The setup isn't code-signed, so SmartScreen may show a warning.
+The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal and [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, so both backends work without separate downloads. The setup isn't code-signed, so SmartScreen may show a warning.
 
 ### macOS (Apple silicon)
 
@@ -149,6 +148,8 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 - **Verify this device:** **Accounts → Matrix → Verify this device …** compares seven emojis with another of your devices.
 - **Join rooms and Spaces:** **Chat → Join group → Matrix …**.
 - **Manage a room:** right-click it for **Invite …** or **Group settings …**. Your permissions are set by the homeserver.
+
+Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, and Windows setup), otherwise it looks for `corvus-cli` and `corvus-matrix` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.
 
 ## Data and encryption
 

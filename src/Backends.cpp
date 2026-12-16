@@ -32,12 +32,12 @@ QString enabledKey(Kind kind)
     return QStringLiteral("backend/") + id(kind) + QStringLiteral("/enabled");
 }
 
-// A backend on PATH. The Windows setup and the portable zip ship the program in
-// <app>/corvus-cli/, so that directory is looked at as well.
+// A backend on PATH. The Windows setup ships each program in <app>/<program>/,
+// so that directory is looked at as well.
 QString findOnPath(const QString &program)
 {
     QStringList dirs;
-    dirs << QCoreApplication::applicationDirPath() + QStringLiteral("/corvus-cli");
+    dirs << QCoreApplication::applicationDirPath() + QLatin1Char('/') + program;
     QString found = QStandardPaths::findExecutable(program, dirs);
     if (!found.isEmpty())
         return found;

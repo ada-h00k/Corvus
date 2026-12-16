@@ -221,8 +221,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v1.10.0-beta.2
-        commit: 30504d9c728b4b4e5f7d53c22447fdf00ae54f98
+        tag: v2.0.0
+        commit: e2a5f3f1170f141a1db9b4007734caa8b312496d
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -244,8 +244,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-matrix.git
-        tag: v1.0.2-beta.1
-        commit: b3d6c911bace66cceb626651481b5c0bcf6a4931
+        tag: v1.1.0
+        commit: 866bf9538953441d0108005080fd5a882206fb0a
       - corvus-matrix-cargo-sources.json
 
   - name: corvus
@@ -267,7 +267,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.0.0-beta.9
+        tag: v2.0.0
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

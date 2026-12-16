@@ -4,7 +4,7 @@
   <id>io.github.ada_h00k.Corvus</id>
 
   <name>Corvus</name>
-  <summary>Desktop client for Signal with an encrypted local chat history</summary>
+  <summary>Desktop messenger for Signal and Matrix with an encrypted local chat history</summary>
 
   <metadata_license>FSFAP</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
@@ -15,8 +15,8 @@
 
   <description>
     <p>
-      Corvus is a native Qt 6 desktop client for Signal. Link it to your Signal account as an
-      additional device and chat from your desktop.
+      Corvus is a native Qt 6 desktop messenger for Signal and Matrix. Link it to your Signal
+      account as an additional device, or sign in with a Matrix account, and chat from your desktop.
     </p>
     <ul>
       <li>Read and send messages, including group chats, replies and reactions</li>
@@ -24,7 +24,7 @@
       <li>Edit or delete messages, manage archived chats and disappearing messages</li>
       <li>Desktop notifications, notification sounds and a tray icon</li>
       <li>Encrypted local chat history, protected by the system keyring or a passphrase</li>
-      <li>Optional Matrix backend (beta) for a second messenger</li>
+      <li>Multiple accounts at the same time, with Signal and Matrix support; more protocols will follow later</li>
     </ul>
     <p>
       This package includes corvus-cli, the Signal backend, and corvus-matrix, the optional Matrix backend. Corvus is
@@ -58,6 +58,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.0.0" date="2026-12-16">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0</url>
+      <description>
+        <p>Release 2.0.0.</p>
+        <p>Corvus now supports multiple accounts at the same time.</p>
+        <p>Corvus now supports Matrix in addition to Signal. More protocols will follow later.</p>
+      </description>
+    </release>
     <release version="2.0.0-beta.1" date="2026-12-15">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.0-beta.1</url>
       <description>
