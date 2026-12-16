@@ -75,6 +75,7 @@ void AccountsDialog::setRows(const QList<Row> &rows)
     for (const Row &row : rows) {
         auto *item = new QTreeWidgetItem(m_tree);
         item->setData(0, Qt::UserRole, row.key);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
         if (!row.available) item->setDisabled(true);
         item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix

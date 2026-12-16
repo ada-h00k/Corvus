@@ -1,8 +1,10 @@
 #include "AppearancePage.h"
 
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -76,6 +78,27 @@ AppearancePage::AppearancePage(const Appearance &current, QWidget *parent) : QWi
     m_appIcon->addItem(QIcon(AppIcon::render(32, 0, true)), tr("Light"));
     form->addRow(tr("App icon"), m_appIcon);
     lay->addLayout(form);
+
+    auto *listBox = new QGroupBox(tr("Chat list"));
+    auto *listLayout = new QVBoxLayout(listBox);
+    m_showProtocolIcons = new QCheckBox(tr("Show messenger logo before chat names"));
+    m_showProtocolIcons->setObjectName(QStringLiteral("showProtocolIcons"));
+    m_showProtocolIcons->setToolTip(tr("Show a small Signal or Matrix logo in front of every chat name"));
+    m_showAccountColors = new QCheckBox(tr("Color-code accounts when a messenger has several"));
+    m_showAccountColors->setObjectName(QStringLiteral("showAccountColors"));
+    m_showAccountColors->setToolTip(
+        tr("Draw a colored border around the messenger logo when more than one account uses the same messenger"));
+    listLayout->addWidget(m_showProtocolIcons);
+    listLayout->addWidget(m_showAccountColors);
+    lay->addWidget(listBox);
+    connect(m_showProtocolIcons, &QCheckBox::toggled, this, [this](bool on) {
+        m_ap.showProtocolIcons = on;
+        refresh();
+    });
+    connect(m_showAccountColors, &QCheckBox::toggled, this, [this](bool on) {
+        m_ap.showAccountColors = on;
+        refresh();
+    });
     connect(m_appIcon, &QComboBox::currentIndexChanged, this, [this](int index) {
         m_ap.appIcon = index;
         refresh();
@@ -93,6 +116,7 @@ AppearancePage::AppearancePage(const Appearance &current, QWidget *parent) : QWi
         Appearance a = m_ap;
         a.background = d.background; a.outBg = d.outBg; a.outText = d.outText; a.inBg = d.inBg;
         a.inText = d.inText; a.radius = d.radius; a.appIcon = d.appIcon;
+        a.showProtocolIcons = d.showProtocolIcons; a.showAccountColors = d.showAccountColors;
         setAppearance(a);
     });
     resetRow->addStretch(1);
@@ -134,6 +158,10 @@ void AppearancePage::refresh()
     }
     QSignalBlocker blockIcon(m_appIcon);
     m_appIcon->setCurrentIndex(m_ap.appIcon);
+    const QSignalBlocker blockProtocol(m_showProtocolIcons), blockColors(m_showAccountColors);
+    m_showProtocolIcons->setChecked(m_ap.showProtocolIcons);
+    m_showAccountColors->setChecked(m_ap.showAccountColors);
+    m_showAccountColors->setEnabled(m_ap.showProtocolIcons);
     QSignalBlocker block(m_radius);
     m_radius->setValue(m_ap.radius);
     m_radiusLabel->setText(tr("%1 px").arg(m_ap.radius));

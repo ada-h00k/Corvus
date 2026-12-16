@@ -5,14 +5,16 @@
 #include "Appearance.h"
 
 class ChatView;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
 class QSlider;
 
-// Settings → Appearance: bubble colours, corner radius (live preview) and the app icon.
-// appearance() returns the values of these controls; the other fields (avatars, sorting, Send
-// button – see the General page) are passed through unchanged from setAppearance().
+// Settings → Appearance: bubble colours, corner radius (live preview), the app icon and
+// the chat list markers. appearance() returns the values of these controls; the other fields
+// (avatars, sorting, Send button – see the General page) are passed through unchanged from
+// setAppearance().
 class AppearancePage : public QWidget
 {
     Q_OBJECT
@@ -36,6 +38,8 @@ private:
     QSlider *m_radius;
     QLabel *m_radiusLabel;
     QComboBox *m_appIcon;
+    QCheckBox *m_showProtocolIcons;
+    QCheckBox *m_showAccountColors;
     ChatView *m_preview;
 
 signals:

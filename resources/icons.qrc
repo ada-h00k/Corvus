@@ -4,5 +4,7 @@
         <file alias="app-light.svg">../packaging/corvus-light.svg</file>
         <file alias="tray-light.svg">../packaging/tray-light.svg</file>
         <file alias="tray-dark.svg">../packaging/tray-dark.svg</file>
+        <file alias="messenger-signal.svg">messenger-signal.svg</file>
+        <file alias="messenger-matrix.svg">messenger-matrix.svg</file>
     </qresource>
 </RCC>

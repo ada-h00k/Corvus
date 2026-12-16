@@ -704,14 +704,18 @@ int main(int argc, char **argv)
         if (settingsAct) settingsAct->trigger(); // returns when the dialog is closed
         CHECK(settingsDriven);
 
-        // Accounts → Signal → Profile …: the profile window of the Signal account.
+        // Accounts → Signal → <account> → Profile …: the profile window of the Signal account.
         QAction *profileAct = nullptr;
         for (QAction *menuAction : w.menuBar()->actions()) {
             if (!menuAction->text().contains(QStringLiteral("Accounts"))) continue;
             for (QAction *sub : menuAction->menu()->actions()) {
                 if (!sub->menu()) continue;
-                for (QAction *action : sub->menu()->actions())
-                    if (action->objectName() == QStringLiteral("profile-signal")) profileAct = action;
+                for (QAction *action : sub->menu()->actions()) {
+                    if (!action->menu()) continue;
+                    for (QAction *accountAction : action->menu()->actions())
+                        if (accountAction->objectName().startsWith(QStringLiteral("profile-signal")))
+                            profileAct = accountAction;
+                }
             }
         }
         CHECK(profileAct != nullptr);

@@ -7,7 +7,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 
-// Accounts → Profile …: username, display name and avatar of one account.
+// Accounts → <protocol> → <account> → Profile …: username, display name and avatar of one account.
 // Every button here acts immediately (it talks to the backend, not to a local file),
 // so the page is independent of any OK / Apply buttons. The page does not talk to a
 // backend itself; it only emits signals that MainWindow turns into calls.

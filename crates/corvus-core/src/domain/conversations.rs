@@ -336,6 +336,11 @@ impl Store {
     }
 
     fn owns_account(&self, key: &str) -> bool {
+        // Note to Self exists only for Signal. A Matrix conversation keyed by our own
+        // user id is not a Note to Self chat.
+        if super::accounts::conversation_backend(key) != "signal" {
+            return false;
+        }
         let local = super::accounts::chat_local_key(key);
         (!self.account.is_empty() && local == self.account) || self.accounts.iter().any(|a| a == &local)
     }
@@ -828,9 +833,11 @@ pub fn message_order(messages: &[Message], sort_ts: i64) -> usize {
     at
 }
 
-/// `isNoteToSelf`: the chat keyed by our own number.
+/// `isNoteToSelf`: the chat keyed by our own number (Signal only).
 pub fn is_note_to_self(key: &str, account: &str) -> bool {
-    !account.is_empty() && super::accounts::chat_local_key(key) == account
+    !account.is_empty()
+        && super::accounts::conversation_backend(key) == "signal"
+        && super::accounts::chat_local_key(key) == account
 }
 
 impl Message {
@@ -1362,6 +1369,26 @@ mod tests {
             ("c".to_string(), json!("c")),
         ])), "Group", "", "Note to Self");
         assert!(!store.has("c"));
+    }
+
+    #[test]
+    fn matrix_has_no_note_to_self_chat() {
+        let mut store = store("@me:example.org");
+        let signal = super::super::accounts::account_key("signal", "+49111");
+        let matrix = super::super::accounts::account_key("matrix", "@me:example.org");
+        store.set_account("+49111");
+        store.set_account("@me:example.org");
+        let signal_self = super::super::accounts::chat_key(&signal, "+49111");
+        let matrix_self = super::super::accounts::chat_key(&matrix, "@me:example.org");
+        assert!(super::is_note_to_self(&signal_self, "+49111"));
+        assert!(!super::is_note_to_self(&matrix_self, "@me:example.org"));
+
+        let message = super::super::records::message(
+            &matrix_self,
+            &super::super::records::Message { ts: 10, text: "hi".into(), sender: "Me".into(), ..Default::default() },
+        );
+        store.load_record(&message, "Group", "", "Note to Self");
+        assert_ne!(store.conversation(&matrix_self).unwrap().title, "Note to Self");
     }
 
     #[test]

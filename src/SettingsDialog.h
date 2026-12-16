@@ -29,7 +29,7 @@ class QStackedWidget;
 // General, Appearance and Notifications are applied with OK / Apply (and can be cancelled).
 // Buttons on the Privacy and Advanced pages act immediately because they change
 // something outside this window (the keychain, the backend processes). The profile of
-// an account lives in its own window (Accounts → Profile …).
+// an account lives in its own window (Accounts → <protocol> → <account> → Profile …).
 // The dialog never touches the application itself: MainWindow reacts to the signals.
 
 // --- General --------------------------------------------------------------------------------

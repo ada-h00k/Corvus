@@ -516,7 +516,7 @@ private:
     bool attachFromMimeData(const QMimeData *md);
     void sendProfileUpdate(const QJsonObject &params, const QString &successMessage,
                            const std::function<void()> &onSuccess = {});
-    // Accounts → Profile …: the profile window of one backend account.
+    // Accounts → <protocol> → <account> → Profile …: the profile window of one backend account.
     void openProfile(Backends::Kind kind, const QString &accountKey = QString());
     void loadSignalUsername(); // username, display name and avatar of the Signal account
     void loadOwnAvatar();

@@ -93,6 +93,10 @@
 #include <QMimeDatabase>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPaintDevice>
+#include <QSvgRenderer>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPushButton>
@@ -134,6 +138,139 @@ static bool isSpecialKey(const QString &key)
     return key == kFolderKey || key == kBackKey || key == kInvitesKey || key == kRequestsKey
            || key.startsWith(kContactPrefix);
 }
+
+// Small messenger logos in the chat list: the logo in front of every chat name and,
+// when a messenger has several accounts, a colored border around it per account.
+static void initMessengerIconResource()
+{
+    Q_INIT_RESOURCE(icons);
+}
+
+static QPixmap messengerLogoPixmap(Backends::Kind kind, int px, qreal dpr, const QColor &color)
+{
+    const int size = qMax(1, qRound(px * dpr));
+    const QString cacheKey = QStringLiteral("%1/%2/%3").arg(int(kind)).arg(size).arg(color.name());
+    static QHash<QString, QPixmap> cache;
+    const auto it = cache.constFind(cacheKey);
+    if (it != cache.constEnd()) return *it;
+    initMessengerIconResource();
+    const QString path = kind == Backends::Kind::Signal ? QStringLiteral(":/icons/messenger-signal.svg")
+                                                        : QStringLiteral(":/icons/messenger-matrix.svg");
+    QSvgRenderer renderer(path);
+    QPixmap pm(size, size);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    renderer.render(&p, QRectF(0, 0, size, size));
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(pm.rect(), color);
+    p.end();
+    pm.setDevicePixelRatio(dpr);
+    if (cache.size() > 128) cache.clear();
+    cache.insert(cacheKey, pm);
+    return pm;
+}
+
+class ChatListDelegate : public QStyledItemDelegate
+{
+public:
+    explicit ChatListDelegate(QObject *parent = nullptr) : QStyledItemDelegate(parent) {}
+
+    void setPresentation(bool showProtocolIcons, bool showAccountColors,
+                         const QHash<QString, QColor> &accountColors,
+                         const QSet<QString> &multiAccountBackends)
+    {
+        m_showProtocolIcons = showProtocolIcons;
+        m_showAccountColors = showAccountColors;
+        m_accountColors = accountColors;
+        m_multiAccountBackends = multiAccountBackends;
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QSize size = QStyledItemDelegate::sizeHint(option, index);
+        if (m_showProtocolIcons && !isSpecialKey(index.data(Qt::UserRole).toString()))
+            size.rwidth() += kBadgeSize + kBadgeGap;
+        return size;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const QString key = index.data(Qt::UserRole).toString();
+        if (!m_showProtocolIcons || isSpecialKey(key)) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QString text = opt.text;
+        const QIcon avatar = opt.icon;
+        opt.text.clear();
+        opt.icon = QIcon();
+        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        const bool selected = opt.state & QStyle::State_Selected;
+        const bool enabled = opt.state & QStyle::State_Enabled;
+        const QRect row = opt.rect;
+        int x = row.left() + 6;
+        const QSize iconSize = opt.decorationSize.isValid() ? opt.decorationSize : QSize(32, 32);
+        if (!avatar.isNull()) {
+            const QRect iconRect(x, row.top() + (row.height() - iconSize.height()) / 2, iconSize.width(),
+                                 iconSize.height());
+            avatar.paint(painter, iconRect, Qt::AlignCenter,
+                         !enabled ? QIcon::Disabled : (selected ? QIcon::Selected : QIcon::Normal));
+            x += iconSize.width() + 6;
+        }
+
+        const Backends::Kind kind = Backends::kindOfConversation(key);
+        const int badge = 18;
+        const QRect badgeRect(x, row.top() + (row.height() - badge) / 2, badge, badge);
+        QColor border;
+        if (m_showAccountColors && m_multiAccountBackends.contains(Backends::id(kind))) {
+            const QColor c = m_accountColors.value(Accounts::chatAccountKey(key));
+            if (c.isValid()) border = c;
+        }
+        const QColor fg = kind == Backends::Kind::Matrix
+                              ? (selected ? opt.palette.color(QPalette::HighlightedText)
+                                          : opt.palette.color(QPalette::Text))
+                              : QColor(0x3b, 0x45, 0xfd); // Signal blue
+        if (border.isValid()) {
+            QColor fill = border;
+            fill.setAlpha(38);
+            painter->setPen(QPen(border, 2));
+            painter->setBrush(fill);
+            painter->drawRoundedRect(QRectF(badgeRect).adjusted(1, 1, -1, -1), 5, 5);
+        }
+        const int logoSize = border.isValid() ? 12 : 16;
+        const qreal dpr = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const QPixmap logo = messengerLogoPixmap(kind, logoSize, dpr, fg);
+        const QRect logoRect(badgeRect.center().x() - logoSize / 2 + 1, badgeRect.center().y() - logoSize / 2 + 1,
+                             logoSize, logoSize);
+        painter->drawPixmap(logoRect, logo);
+        x += badge + kBadgeGap;
+
+        const QFontMetrics fm(opt.font);
+        const QRect textRect(x, row.top(), qMax(0, row.right() - 6 - x), row.height());
+        const QString shown = fm.elidedText(text, opt.textElideMode, textRect.width());
+        QColor textColor = selected ? opt.palette.color(QPalette::HighlightedText) : opt.palette.color(QPalette::Text);
+        if (!enabled) textColor = opt.palette.color(QPalette::Disabled, QPalette::Text);
+        painter->setFont(opt.font);
+        painter->setPen(textColor);
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, shown);
+        painter->restore();
+    }
+
+private:
+    static constexpr int kBadgeSize = 18;
+    static constexpr int kBadgeGap = 6;
+    bool m_showProtocolIcons = true;
+    bool m_showAccountColors = true;
+    QHash<QString, QColor> m_accountColors;
+    QSet<QString> m_multiAccountBackends;
+};
 
 // A lock must not leave a settings page, photo viewer or message box visible next to it.
 static void closeTransientDialogs(QWidget *owner)
@@ -698,6 +835,7 @@ MainWindow::MainWindow()
     m_list->setObjectName(QStringLiteral("conversationList")); // tests look the list up by name
     m_list->setMinimumWidth(240);
     m_list->setIconSize(QSize(32, 32));
+    m_list->setItemDelegate(new ChatListDelegate(m_list));
     leftLayout->addWidget(m_list, 1);
     connect(m_contactSearch, &QLineEdit::textChanged, this, [this] { refreshList(); });
     split->addWidget(leftPane);
@@ -2635,11 +2773,15 @@ void MainWindow::linkDevice()
 {
     if (cliFor(Backends::Kind::Signal).executable().isEmpty() && !ensureExecutable()) return;
     flushStaged();
+    const bool hadSession = !primaryAccountKey(Backends::Kind::Signal).isEmpty();
     SignalCli &primary = cliFor(Backends::Kind::Signal);
     primary.stop();
     LinkDialog dlg(primary.executable(), this);
     dlg.setSecret(m_historySecret);
-    if (dlg.exec() != QDialog::Accepted) return;
+    if (dlg.exec() != QDialog::Accepted) {
+        if (hadSession) connectBackend(Backends::Kind::Signal);
+        return;
+    }
     // `corvus-cli link` adds a new account without touching the linked ones. Ask the
     // backend which accounts exist now and add the ones not in the registry yet.
     primary.setSecret(m_historySecret);
@@ -2670,7 +2812,10 @@ void MainWindow::linkDevice()
             }
         }
         refreshAccountsMenu();
-        connectSession(session(first));
+        // Linking stops the primary session before the dialog opens. Reconnect every
+        // enabled Signal account, not only the new one, or the accounts that were
+        // already there stay disconnected and their chats keep a disabled composer.
+        connectBackend(Backends::Kind::Signal);
     });
 }
 
@@ -4585,14 +4730,17 @@ QString MainWindow::resolveKey(const QString &id) const
 }
 
 // True for our own account: the "Note to Self" chat (key may be the number or our UUID).
+// Matrix has no Note to Self feature, so only Signal accounts have one.
 bool MainWindow::isNoteToSelf(const QString &key) const
 {
     const QString owner = Accounts::chatAccountKey(key);
     if (!owner.isEmpty()) {
+        if (Accounts::backendOfAccount(owner) != QLatin1String("signal")) return false;
         const QString selfKey = Accounts::chatKey(owner, accountIdOfKey(owner));
         if (selfKey.isEmpty() || selfKey == owner + QLatin1Char('|')) return false;
         return key == selfKey || resolveKey(key) == selfKey;
     }
+    if (Backends::kindOfConversation(key) != Backends::Kind::Signal) return false;
     return !m_account.isEmpty() && (key == m_account || resolveKey(key) == m_account);
 }
 
@@ -5547,8 +5695,10 @@ void MainWindow::scheduleConversationRefresh(const QString &key)
 
 void MainWindow::rebuildList()
 {
-    // Note to Self: one per configured account, pinned at the top of the list.
+    // Note to Self: one per configured Signal account, pinned at the top of the list.
+    // Matrix does not offer Note to Self, so it must not create such a chat.
     for (AccountSession *accountSession : sessions()) {
+        if (accountSession->backend != QLatin1String("signal")) continue;
         if (!accountSession->enabled) continue;
         if (!backendOfChatIsOn(Accounts::chatKey(accountSession->key, accountSession->accountId))) continue;
         const QString selfKey = Accounts::chatKey(accountSession->key, accountSession->accountId);
@@ -5615,6 +5765,37 @@ void MainWindow::rebuildList()
         return ConversationOrder::before(a->title, ta, a->key, b->title, tb, b->key, alphabetical);
     });
 
+    // Chat list markers: protocol logos and, with several accounts of one messenger,
+    // a color per account for the border around the logo.
+    const QList<Accounts::Entry> accountEntries = Accounts::load();
+    QHash<QString, int> backendCounts;
+    QHash<QString, int> backendIndexes;
+    QHash<QString, QColor> accountColors;
+    static const QList<QColor> kAccountPalette = {
+        QColor(0xe0, 0x7b, 0x00), QColor(0x16, 0xa0, 0x5d), QColor(0x8e, 0x5b, 0xd8),
+        QColor(0xd6, 0x3f, 0x4a), QColor(0x0c, 0x99, 0xa8), QColor(0xc9, 0x3a, 0x8f),
+    };
+    for (const Accounts::Entry &e : accountEntries) ++backendCounts[e.backend];
+    for (const Accounts::Entry &e : accountEntries) {
+        const int index = backendIndexes[e.backend]++;
+        accountColors.insert(e.key, kAccountPalette.at(index % kAccountPalette.size()));
+    }
+    QSet<QString> multiAccountBackends;
+    for (auto it = backendCounts.constBegin(); it != backendCounts.constEnd(); ++it)
+        if (it.value() > 1) multiAccountBackends.insert(it.key());
+    if (auto *delegate = dynamic_cast<ChatListDelegate *>(m_list->itemDelegate())) {
+        delegate->setPresentation(m_appearance.showProtocolIcons, m_appearance.showAccountColors, accountColors,
+                                  multiAccountBackends);
+    }
+    const auto chatTooltip = [this](const QString &key) {
+        const Backends::Kind kind = Backends::kindOfConversation(key);
+        QString tip = Backends::name(kind);
+        const QString accountKey = Accounts::chatAccountKey(key);
+        const QString accountId = accountKey.isEmpty() ? QString() : accountIdOfKey(accountKey);
+        if (!accountId.isEmpty()) tip += QStringLiteral(" · ") + accountId;
+        return tip;
+    };
+
     QSignalBlocker blocker(m_list);
     m_list->clear();
 
@@ -5657,6 +5838,7 @@ void MainWindow::rebuildList()
             }
             it->setText(text);
             it->setData(Qt::UserRole, self.key);
+            it->setToolTip(chatTooltip(self.key));
             if (m_appearance.showAvatars) it->setIcon(QIcon(noteToSelfAvatar()));
             m_list->addItem(it);
             if (self.key == m_current) toSelect = it;
@@ -5682,7 +5864,7 @@ void MainWindow::rebuildList()
             f.setBold(true);
             it->setFont(f);
             it->setData(Qt::UserRole, key);
-            it->setToolTip(tr("Invitation to a group"));
+            it->setToolTip(tr("Invitation to a group") + QLatin1Char('\n') + chatTooltip(key));
             if (m_appearance.showAvatars) it->setIcon(avatarIcon(*itConv));
             m_list->addItem(it);
             if (key == m_current) toSelect = it;
@@ -5703,7 +5885,7 @@ void MainWindow::rebuildList()
         it->setText(text);
         it->setData(Qt::UserRole, c->key);
         if (m_appearance.showAvatars) it->setIcon(avatarIcon(*c));
-        if (c->blocked) it->setToolTip(tr("Blocked contact"));
+        it->setToolTip(c->blocked ? chatTooltip(c->key) + QLatin1Char('\n') + tr("Blocked contact") : chatTooltip(c->key));
         m_list->addItem(it);
         if (c->key == m_current) toSelect = it;
     }
@@ -9667,12 +9849,6 @@ void MainWindow::refreshAccountsMenu()
             hidden->setEnabled(false);
         } else {
             const QString primary = primaryAccountKey(kind);
-            const QString primaryId = accountIdOfKey(primary);
-            QAction *profile = sub->addAction(tr("Profile …"));
-            profile->setObjectName(QStringLiteral("profile-") + backend);
-            profile->setEnabled(!primary.isEmpty());
-            connect(profile, &QAction::triggered, this, [this, kind] { openProfile(kind); });
-
             if (kind == Backends::Kind::Matrix) {
                 QAction *verify = sub->addAction(tr("Verify this device …"));
                 verify->setObjectName(QStringLiteral("verifyDevice-") + backend);
@@ -9693,9 +9869,9 @@ void MainWindow::refreshAccountsMenu()
                 toggle->setChecked(entry.enabled);
                 connect(toggle, &QAction::triggered, this,
                         [this, key = entry.key](bool checked) { enableAccount(key, checked); });
-                accountMenu->addAction(tr("Profile …"), this, [this, kind, key = entry.key] {
-                    openProfile(kind, key);
-                });
+                QAction *accountProfile = accountMenu->addAction(tr("Profile …"), this,
+                                                                   [this, kind, key = entry.key] { openProfile(kind, key); });
+                accountProfile->setObjectName(QStringLiteral("profile-") + entry.key);
                 QAction *connectNow = accountMenu->addAction(tr("Connect"));
                 connectNow->setEnabled(entry.enabled && on);
                 connect(connectNow, &QAction::triggered, this, [this, key = entry.key] {
@@ -10854,7 +11030,7 @@ void MainWindow::applyNotifications(const NotificationSettings &notify)
 
 // One window for everything (Settings → Configure Corvus …). General, Appearance and Notifications
 // are applied through OK / Apply; the buttons of the other pages act at once and are wired here.
-// The profile of an account is not here: it lives under Accounts → Profile … (openProfile).
+// The profile of an account is not here: it lives under Accounts → <protocol> → <account> → Profile … (openProfile).
 void MainWindow::openSettings(int page)
 {
     if (m_settings) { // already open: just bring it to the front
@@ -11034,7 +11210,7 @@ void MainWindow::applySignalUsername(const QString &username)
     });
 }
 
-// Accounts → Signal/Matrix → Profile …: the profile of one account in its own window.
+// Accounts → Signal/Matrix → <account> → Profile …: the profile of one account in its own window.
 // The Signal half is the page the settings window used to have; the Matrix half shows
 // the same page without the Signal username, because a Matrix account has none.
 void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)

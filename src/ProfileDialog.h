@@ -4,7 +4,7 @@
 
 class ProfilePage;
 
-// Accounts → Signal/Matrix → Profile …: the profile of one account in its own window.
+// Accounts → Signal/Matrix → <account> → Profile …: the profile of one account in its own window.
 //
 // The window only hosts a ProfilePage. MainWindow fills the page and answers its
 // signals, so this class stays free of backend code. Like the settings window, the

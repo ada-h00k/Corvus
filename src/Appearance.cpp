@@ -14,6 +14,8 @@ Appearance Appearance::defaults(const QPalette &pal)
     a.inText = dark ? QColor(0xee, 0xee, 0xee) : QColor(0x1b, 0x1b, 0x1b);
     a.radius = 16;
     a.showAvatars = true;
+    a.showProtocolIcons = true;
+    a.showAccountColors = true;
     a.alwaysShowSend = false;
     a.generateLinkPreviews = true;
     a.spellCheck = true;
@@ -55,6 +57,10 @@ Appearance Appearance::load(const QPalette &pal)
     const int r = s.value(QStringLiteral("radius")).toInt(&ok);
     if (ok) a.radius = qBound(0, r, 28);
     if (s.contains(QStringLiteral("showAvatars"))) a.showAvatars = s.value(QStringLiteral("showAvatars")).toBool();
+    if (s.contains(QStringLiteral("showProtocolIcons")))
+        a.showProtocolIcons = s.value(QStringLiteral("showProtocolIcons")).toBool();
+    if (s.contains(QStringLiteral("showAccountColors")))
+        a.showAccountColors = s.value(QStringLiteral("showAccountColors")).toBool();
     if (s.contains(QStringLiteral("sortAlphabetically")))
         a.sortAlphabetically = s.value(QStringLiteral("sortAlphabetically")).toBool();
     if (s.contains(QStringLiteral("alwaysShowSend")))
@@ -88,6 +94,14 @@ void Appearance::save(const QPalette &pal) const
         s.remove(QStringLiteral("showAvatars"));
     else
         s.setValue(QStringLiteral("showAvatars"), showAvatars);
+    if (showProtocolIcons == def.showProtocolIcons)
+        s.remove(QStringLiteral("showProtocolIcons"));
+    else
+        s.setValue(QStringLiteral("showProtocolIcons"), showProtocolIcons);
+    if (showAccountColors == def.showAccountColors)
+        s.remove(QStringLiteral("showAccountColors"));
+    else
+        s.setValue(QStringLiteral("showAccountColors"), showAccountColors);
     if (sortAlphabetically == def.sortAlphabetically)
         s.remove(QStringLiteral("sortAlphabetically"));
     else
@@ -123,6 +137,7 @@ bool Appearance::operator==(const Appearance &o) const
 {
     return background == o.background && outBg == o.outBg && outText == o.outText && inBg == o.inBg &&
            inText == o.inText && radius == o.radius && showAvatars == o.showAvatars &&
+           showProtocolIcons == o.showProtocolIcons && showAccountColors == o.showAccountColors &&
            sortAlphabetically == o.sortAlphabetically && alwaysShowSend == o.alwaysShowSend &&
            generateLinkPreviews == o.generateLinkPreviews && spellCheck == o.spellCheck &&
            spellLanguage == o.spellLanguage && appIcon == o.appIcon;

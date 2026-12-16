@@ -241,7 +241,14 @@ int main(int argc, char **argv)
         CHECK(menu != nullptr);
         CHECK(findMenuAction(menu, QStringLiteral("accountsMenu-signal")) != nullptr);
         CHECK(findMenuAction(menu, QStringLiteral("useBackend-signal")) != nullptr);
-        CHECK(findMenuAction(menu, QStringLiteral("profile-signal")) != nullptr);
+        QAction *signalMenuAction = findMenuAction(menu, QStringLiteral("accountsMenu-signal"));
+        QMenu *signalMenu = signalMenuAction ? signalMenuAction->menu() : nullptr;
+        bool protocolHasProfile = false;
+        for (QAction *action : signalMenu ? signalMenu->actions() : QList<QAction *>())
+            if (action->text() == QStringLiteral("Profile …")) protocolHasProfile = true;
+        CHECK(!protocolHasProfile);
+        CHECK(findMenuAction(menu, QStringLiteral("profile-") + keys.value(0)) != nullptr);
+        CHECK(findMenuAction(menu, QStringLiteral("profile-") + keys.value(1)) != nullptr);
         CHECK(findMenuAction(menu, QStringLiteral("accountEnabled-") + keys.value(0)) != nullptr);
         CHECK(findMenuAction(menu, QStringLiteral("accountEnabled-") + keys.value(1)) != nullptr);
         CHECK(findMenuAction(menu, QStringLiteral("removeAccount-") + keys.value(0)) != nullptr);
@@ -268,6 +275,7 @@ int main(int argc, char **argv)
                 for (int i = 0; i < tree->topLevelItemCount(); ++i) {
                     QTreeWidgetItem *it = tree->topLevelItem(i);
                     CHECK(it->checkState(0) == Qt::Checked);
+                    CHECK(it->flags().testFlag(Qt::ItemIsUserCheckable));
                     CHECK(it->text(1) == QStringLiteral("Signal"));
                     CHECK(!it->text(2).isEmpty());
                     shown << it->text(2);
@@ -378,6 +386,37 @@ int main(int argc, char **argv)
             CHECK(dir.entryList(QStringList{QStringLiteral("history-*.corvus")}, QDir::Files).size() == 1);
             const QStringList gone = QSettings().value(QStringLiteral("backend/signal/removedAccounts")).toStringList();
             CHECK(gone.contains(QStringLiteral("+491234567")));
+        }
+    }
+
+    std::printf("Matrix does not create a Note to Self chat\n");
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid());
+        setupTemp(tmp, "+491234567");
+        QSettings().setValue(QStringLiteral("backend/matrix/path"), QStringLiteral(MOCK_CLI));
+        QSettings().sync();
+        Accounts::add(QStringLiteral("matrix"), QStringLiteral("@me:example.org"), true);
+        auto w = std::make_unique<MainWindow>();
+        w->show();
+        CHECK(waitFor([&] { return composerEnabled(*w) && Accounts::load().size() == 2; }));
+        auto *list = w->findChild<QListWidget *>(QStringLiteral("conversationList"));
+        CHECK(list != nullptr);
+        if (list) {
+            const QString matrixKey = Accounts::accountKey(QStringLiteral("matrix"), QStringLiteral("@me:example.org"));
+            const QString matrixSelf = Accounts::chatKey(matrixKey, QStringLiteral("@me:example.org"));
+            const QString signalKey = Accounts::accountKey(QStringLiteral("signal"), QStringLiteral("+491234567"));
+            const QString signalSelf = Accounts::chatKey(signalKey, QStringLiteral("+491234567"));
+            CHECK(waitFor([&] {
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->data(Qt::UserRole).toString() == signalSelf) return true;
+                return false;
+            }));
+            bool matrixNote = false;
+            for (int i = 0; i < list->count(); ++i) {
+                if (list->item(i)->data(Qt::UserRole).toString() == matrixSelf) matrixNote = true;
+            }
+            CHECK(!matrixNote);
         }
     }
 
