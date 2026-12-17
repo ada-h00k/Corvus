@@ -17,5 +17,7 @@ CMakeUserPresets.json
 /packaging/flatpak/cargo-sources.json
 /packaging/flatpak/corvus-cli-cargo-sources.json
 /packaging/flatpak/corvus-matrix-cargo-sources.json
+/packaging/flatpak/corvus-irc-cargo-sources.json
 /packaging/flatpak/corvus-cli-Cargo.lock
 /packaging/flatpak/corvus-matrix-Cargo.lock
+/packaging/flatpak/corvus-irc-Cargo.lock

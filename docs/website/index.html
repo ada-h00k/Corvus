@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Corvus – a desktop client for Signal</title>
-<meta name="description" content="Corvus is a native desktop client for Signal with an encrypted local chat history. Linux, Windows and macOS.">
+<title>Corvus – a desktop messenger for Signal, Matrix and IRC</title>
+<meta name="description" content="Corvus is a native desktop multi-messenger for Signal, Matrix and IRC with an encrypted local chat history. Linux, Windows and macOS.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="corvus.svg">
 <style>
@@ -77,8 +77,8 @@
   <main>
     <div class="hero">
       <img class="logo" src="corvus.svg" alt="Corvus logo" width="96" height="96">
-      <h1>Signal on your desktop,<br>your way.</h1>
-      <p class="lead">Corvus is a native desktop client for Signal
+      <h1>Signal, Matrix and IRC on your desktop,<br>your way.</h1>
+      <p class="lead">Corvus is a native desktop multi-messenger for Signal, Matrix and IRC
         with an encrypted local chat history. Built with Qt for Linux, Windows and macOS.</p>
       <div class="btns">
         <a class="btn primary" href="#install">Install Corvus</a>
@@ -102,6 +102,7 @@
       <h2>Features</h2>
       <div class="grid">
         <div class="card"><h3>Chats and groups</h3><p>Read and send messages, including group chats, replies and reactions.</p></div>
+        <div class="card"><h3>IRC</h3><p>Connect to IRC servers, join channels and chat directly with other users.</p></div>
         <div class="card"><h3>Files and media</h3><p>Send and receive files, images, video and audio, with playback built in.</p></div>
         <div class="card"><h3>Full control</h3><p>Edit or delete messages, archive chats and manage disappearing messages.</p></div>
         <div class="card"><h3>Stay notified</h3><p>Desktop notifications, notification sounds and a tray or menu-bar icon.</p></div>
@@ -116,7 +117,7 @@
 
         <div class="card rec">
           <h3>Flatpak <span class="tag">Linux · recommended</span></h3>
-          <p>Install the Flatpak from FlatPark. It includes corvus-cli (the Signal backend) and qrencode, and updates with <code>flatpak update</code>.</p>
+          <p>Install the Flatpak from FlatPark. It includes corvus-cli (Signal), corvus-matrix (Matrix), corvus-irc (IRC) and qrencode, and updates with <code>flatpak update</code>.</p>
           <a class="flatpark-badge" href="https://flatpark.org/apps/io.github.ada_h00k.Corvus">
             <img src="https://flatpark.org/badges/get-it-on-flatpark.svg" alt="Get it on FlatPark">
           </a>
@@ -127,7 +128,7 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus</pre>
 
         <div class="card">
           <h3>AppImage <span class="tag">Linux · alternative</span></h3>
-          <p>The AppImage is a single file. It includes corvus-cli, corvus-matrix, qrencode, the Qt runtime and Hunspell dictionaries.</p>
+          <p>The AppImage is a single file. It includes corvus-cli, corvus-matrix, corvus-irc, qrencode, the Qt runtime and Hunspell dictionaries.</p>
           <p class="note"><a href="https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage">Download corvus-linux-x86_64.AppImage</a></p>
           <pre>chmod +x corvus-linux-x86_64.AppImage
 ./corvus-linux-x86_64.AppImage --install</pre>
@@ -135,26 +136,26 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus</pre>
 
         <div class="card">
           <h3>Windows</h3>
-          <p>The setup includes corvus-cli, the Signal backend, and corvus-matrix, the Matrix backend, so nothing else is needed.</p>
+          <p>The setup includes corvus-cli (Signal), corvus-matrix (Matrix) and corvus-irc (IRC), so nothing else is needed.</p>
           <p class="note"><a href="https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-windows-x64-setup.exe">Download corvus-windows-x64-setup.exe</a></p>
         </div>
 
         <div class="card">
           <h3>macOS <span class="tag">Apple silicon</span></h3>
-          <p>The DMG includes Corvus, corvus-cli (Signal), corvus-matrix (Matrix) and qrencode, so nothing else is needed. Open the DMG and drag Corvus to Applications.</p>
+          <p>The DMG includes Corvus, corvus-cli (Signal), corvus-matrix (Matrix), corvus-irc (IRC) and qrencode, so nothing else is needed. Open the DMG and drag Corvus to Applications.</p>
           <p class="note"><a href="https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-macos-arm64.dmg">Download corvus-macos-arm64.dmg</a></p>
           <p class="note">Or use Homebrew: <code>brew tap ada-h00k/corvus &amp;&amp; brew install --cask corvus-qt</code></p>
         </div>
 
       </div>
       <p class="note">All downloads are on the <a href="https://github.com/ada-h00k/Corvus/releases/latest">latest release page</a>.
-        The Flatpak keeps its own data, so link it to your Signal account as a new device on first start.</p>
+        The Flatpak keeps its own data, so add your accounts on first start.</p>
     </section>
   </main>
 
   <footer>
     <p>Corvus is an unofficial, independent project and is not affiliated with or endorsed by Signal.
-      corvus-cli is a separate project under its own license.</p>
+      corvus-cli, corvus-matrix and corvus-irc are separate projects under their own licenses.</p>
     <p><a href="https://github.com/ada-h00k/Corvus">Source code</a> ·
       <a href="https://github.com/ada-h00k/Corvus/issues">Report an issue</a> ·
       Licensed under the <a href="https://github.com/ada-h00k/Corvus/blob/main/LICENSE">GNU AGPL v3.0</a></p>

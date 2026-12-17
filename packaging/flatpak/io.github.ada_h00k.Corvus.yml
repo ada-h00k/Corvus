@@ -248,6 +248,28 @@ modules:
         commit: 9b3c9d247a10091c3244266a2ebd04688f778040
       - corvus-matrix-cargo-sources.json
 
+  # The optional IRC backend. It is pinned to a published release tag and its
+  # commit, never to the main branch; release.yml pins the same release.
+  - name: corvus-irc
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/corvus-irc/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo build --release --offline --locked
+      - install -Dm755 target/release/corvus-irc /app/bin/corvus-irc
+    sources:
+      - type: git
+        url: https://github.com/ada-h00k/corvus-irc.git
+        tag: v1.0.0
+        commit: fdfae16237cbe8902377428c28b859e72ac318ef
+        x-checker-data:
+          type: git
+          tag-pattern: ^v(\d+\.\d+\.\d+)$
+      - corvus-irc-cargo-sources.json
+
   - name: corvus
     buildsystem: cmake-ninja
     builddir: true
@@ -267,7 +289,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.0.2
+        tag: v2.1.0
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

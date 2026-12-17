@@ -4,7 +4,7 @@
   <id>io.github.ada_h00k.Corvus</id>
 
   <name>Corvus</name>
-  <summary>Desktop messenger for Signal and Matrix with an encrypted local chat history</summary>
+  <summary>Desktop messenger for Signal, Matrix and IRC with an encrypted local chat history</summary>
 
   <metadata_license>FSFAP</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
@@ -15,8 +15,9 @@
 
   <description>
     <p>
-      Corvus is a native Qt 6 desktop messenger for Signal and Matrix. Link it to your Signal
-      account as an additional device, or sign in with a Matrix account, and chat from your desktop.
+      Corvus is a native Qt 6 desktop messenger for Signal, Matrix and IRC. Link it to your Signal
+      account as an additional device, sign in with a Matrix account or connect to an IRC server,
+      and chat from your desktop.
     </p>
     <ul>
       <li>Read and send messages, including group chats, replies and reactions</li>
@@ -24,11 +25,12 @@
       <li>Edit or delete messages, manage archived chats and disappearing messages</li>
       <li>Desktop notifications, notification sounds and a tray icon</li>
       <li>Encrypted local chat history, protected by the system keyring or a passphrase</li>
-      <li>Multiple accounts at the same time, with Signal and Matrix support; more protocols will follow later</li>
+      <li>Multiple accounts at the same time, with Signal, Matrix and IRC support; more protocols will follow later</li>
     </ul>
     <p>
-      This package includes corvus-cli, the Signal backend, and corvus-matrix, the optional Matrix backend. Corvus is
-      an unofficial client and is not affiliated with Signal.
+      This package includes corvus-cli, the Signal backend, corvus-matrix, the optional Matrix backend
+      and corvus-irc, the optional IRC backend. Corvus is an unofficial client and is not affiliated with
+      Signal.
     </p>
   </description>
 
@@ -58,6 +60,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.1.0" date="2026-12-17">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.1.0</url>
+      <description>
+        <p>Release 2.1.0.</p>
+        <p>Corvus now supports IRC in addition to Signal and Matrix. IRC supports channels, direct chats, member lists and slash commands.</p>
+        <p>Corvus includes the new corvus-irc 1.0.0 backend, together with corvus-cli 2.0.1 and corvus-matrix 1.2.0.</p>
+      </description>
+    </release>
     <release version="2.0.2" date="2026-12-17">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.2</url>
       <description>

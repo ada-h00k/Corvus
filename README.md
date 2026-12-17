@@ -2,7 +2,7 @@
 
 **A modular desktop multi-messenger for Linux, Windows and macOS.**
 
-Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports **Signal** and **Matrix**. More protocols will follow.
+Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports **Signal**, **Matrix** and **IRC**. More protocols will follow.
 
 | Breeze Light | Breeze Dark |
 |---|---|
@@ -15,6 +15,7 @@ Corvus brings your accounts together in one window, with one chat list, one sear
 - [Installation](#installation)
 - [Getting started](#getting-started)
 - [Using Matrix](#using-matrix)
+- [Using IRC](#using-irc)
 - [Data and encryption](#data-and-encryption)
 - [Build from source](#build-from-source)
 - [License](#license)
@@ -26,10 +27,11 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Messenger | Backend | Status |
 |---|---|---|
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
-| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable (v1.1) |
+| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable (v1.2) |
+| IRC | [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) | Stable |
 | More protocols | | Planned |
 
-- **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only or Matrix-only client.
+- **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only, Matrix-only or IRC-only client.
 - **Switch backends on and off** under **Settings → Advanced**. Switching one off stops it and hides its chats without deleting anything.
 - **Run them side by side.** Every chat belongs to one backend and always sends through it.
 - **Update them independently** of the Corvus app.
@@ -61,19 +63,26 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 - Public rooms, invite links and Spaces
 - Invitations and room management
 
+### IRC
+
+- Connect to an IRC server with one nickname per account
+- Join channels from the channel list or with slash commands
+- Direct chats with other users
+- Member list with context actions
+
 ## Installation
 
 Download packages from the [latest release](https://github.com/ada-h00k/Corvus/releases/latest). Which backends are included depends on the package:
 
-| Package | Signal (`corvus-cli`) | Matrix (`corvus-matrix`) |
-|---|---|---|
-| Flatpak, AppImage | Included | Included |
-| Windows setup | Included | Included |
-| macOS DMG / Homebrew cask `corvus` (recommended) | Included | Included |
-| macOS Homebrew cask `corvus-qt` (zip) | Install separately | Install separately |
-| Linux installer, Arch package | Install separately | Install separately |
+| Package | Signal (`corvus-cli`) | Matrix (`corvus-matrix`) | IRC (`corvus-irc`) |
+|---|---|---|---|
+| Flatpak, AppImage | Included | Included | Included |
+| Windows setup | Included | Included | Included |
+| macOS DMG / Homebrew cask `corvus` (recommended) | Included | Included | Included |
+| macOS Homebrew cask `corvus-qt` (zip) | Install separately | Install separately | Install separately |
+| Linux installer, Arch package | Install separately | Install separately | Install separately |
 
-To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
+To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest), [IRC](https://github.com/ada-h00k/corvus-irc/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
 
 ### Linux (x86_64)
 
@@ -86,7 +95,7 @@ flatpak remote-add --if-not-exists --user flatpark https://dl.flatpark.org/flatp
 flatpak install --user flatpark io.github.ada_h00k.Corvus
 ```
 
-Both backends and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
+All three backends and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
 
 #### AppImage
 
@@ -97,13 +106,13 @@ chmod +x corvus-linux-x86_64.AppImage
 ./corvus-linux-x86_64.AppImage
 ```
 
-Qt and both backends are bundled. Add `--install` to create an application menu entry, or `--uninstall` to remove it.
+Qt and all three backends are bundled. Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
 ### Windows 11 or newer (x86_64)
 
 - **Setup:** run `corvus-windows-x64-setup.exe`.
 
-The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal and [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, so both backends work without separate downloads. The setup isn't code-signed, so SmartScreen may show a warning.
+The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC, so all three backends work without separate downloads. The setup isn't code-signed, so SmartScreen may show a warning.
 
 ### macOS (Apple silicon)
 
@@ -114,11 +123,11 @@ brew tap ada-h00k/corvus
 brew install --cask corvus
 ```
 
-The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and `qrencode`, so nothing else is needed.
+The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC and `qrencode`, so nothing else is needed.
 
 #### DMG
 
-Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes both backends and `qrencode`, like the Homebrew Cask.
+Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes all three backends and `qrencode`, like the Homebrew Cask.
 
 #### Optional: separate app and backends
 
@@ -132,7 +141,7 @@ brew install --cask corvus-matrix
 brew install qrencode
 ```
 
-The `corvus-qt` Cask installs the plain app from the ZIP without bundled backends or `qrencode`. You can also download [`corvus-cli`](https://github.com/ada-h00k/corvus-cli/releases/latest) and [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix/releases/latest) from their releases pages.
+The `corvus-qt` Cask installs the plain app from the ZIP without bundled backends or `qrencode`. You can also download [`corvus-cli`](https://github.com/ada-h00k/corvus-cli/releases/latest), [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix/releases/latest) and [`corvus-irc`](https://github.com/ada-h00k/corvus-irc/releases/latest) from their releases pages and put them on your `PATH`.
 
 The app is ad-hoc signed, not notarized, so the first launch may require **right-click → Open**. Only do this if you trust the source.
 
@@ -143,6 +152,7 @@ The app is ad-hoc signed, not notarized, so the first launch may require **right
 3. Add your account:
    - **Signal:** follow the prompt to link this computer with your phone.
    - **Matrix:** enter homeserver, user name and password, and optionally your recovery key.
+   - **IRC:** enter server, port, nickname and optional SASL or server password, plus channels to join.
 
 Check for backend updates under **Help → Check for backend update**. Bundled backends are updated along with Corvus.
 
@@ -154,7 +164,14 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 - **Join rooms and Spaces:** **Chat → Join group → Matrix → account**.
 - **Manage a room:** right-click it for **Invite …** or **Group settings …**. Your permissions are set by the homeserver.
 
-Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, Windows setup, and the macOS DMG or `corvus` Cask), otherwise it looks for `corvus-cli` and `corvus-matrix` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.
+## Using IRC
+
+- **Sign in:** **Accounts → IRC → Add account …**. Enter the server, port, nickname and any optional passwords. Channels can be joined right away or later.
+- **Join channels:** **Chat → Join group → IRC → account** shows the channel list, or type `/join #channel` in the message field.
+- **Direct chats:** **Chat → New conversation → IRC → account** starts a private chat with a nickname.
+- **Member list:** use the **Members** button in the chat header. Right-click a member for context actions.
+
+Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, Windows setup, and the macOS DMG or `corvus` Cask), otherwise it looks for `corvus-cli`, `corvus-matrix` and `corvus-irc` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.
 
 ## Data and encryption
 
@@ -166,9 +183,9 @@ Corvus stores its chat history in an encrypted `history.corvus` file. Choose bet
 | macOS | `~/Library/Application Support/corvus/corvus/` |
 | Windows | `%APPDATA%\corvus` |
 
-Backends keep their own account data in separate `corvus-cli` and `corvus-matrix` directories, usually under `~/.local/share/`. The Flatpak keeps its data below `~/.var/app/io.github.ada_h00k.Corvus/`.
+Backends keep their own account data in separate `corvus-cli`, `corvus-matrix` and `corvus-irc` directories, usually under `~/.local/share/`. The Flatpak keeps its data below `~/.var/app/io.github.ada_h00k.Corvus/`.
 
-Removing an account deletes its chats and attachments from Corvus. Matrix is also logged out. A Signal device stays linked until you unlink it on your phone.
+Removing an account deletes its chats and attachments from Corvus. Matrix and IRC accounts are also logged out. A Signal device stays linked until you unlink it on your phone.
 
 ## Build from source
 
