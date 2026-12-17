@@ -424,6 +424,8 @@ private:
     bool avatarsWanted() const;
     QPixmap avatarPixmap(const Conversation &c) const;
     void showConversation(bool keepScroll = false);
+    void updateMemberList();
+    void toggleMemberList();
     void openMessageSearch();
     void closeMessageSearch();
     // Chat search above the list: hidden by default, revealed only via the File menu
@@ -774,6 +776,10 @@ private:
     QAction *m_contactSearchAction = nullptr; // File menu entry: toggles m_contactSearch, text follows the state
     QLabel *m_title;
     QLabel *m_typingLabel = nullptr;
+    QToolButton *m_memberToggle = nullptr;
+    QWidget *m_memberPanel = nullptr;
+    QListWidget *m_memberList = nullptr;
+    bool m_memberListVisible = false;
     ChatView *m_view = nullptr;
     QWidget *m_searchBar;
     QLineEdit *m_searchEdit;

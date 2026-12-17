@@ -862,7 +862,11 @@ MainWindow::MainWindow()
 #endif
 
     auto *right = new QWidget;
-    auto *v = new QVBoxLayout(right);
+    auto *rightLayout = new QHBoxLayout(right);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(0);
+    auto *chatColumn = new QWidget(right);
+    auto *v = new QVBoxLayout(chatColumn);
     m_title = new QLabel(tr("No conversation selected"));
     // Profile and group names come from the network: never interpret them as rich text.
     m_title->setTextFormat(Qt::PlainText);
@@ -891,6 +895,14 @@ MainWindow::MainWindow()
     findMessages->setToolTip(tr("Search this conversation (Ctrl+F)"));
     findMessages->setAccessibleName(tr("Search this conversation"));
     titleRow->addWidget(findMessages);
+    m_memberToggle = new QToolButton(right);
+    m_memberToggle->setObjectName(QStringLiteral("toggleMemberList"));
+    m_memberToggle->setText(tr("Members"));
+    m_memberToggle->setToolTip(tr("Show or hide the member list"));
+    m_memberToggle->setAccessibleName(tr("Show or hide the member list"));
+    m_memberToggle->setCheckable(true);
+    m_memberToggle->hide();
+    titleRow->addWidget(m_memberToggle);
     v->addLayout(titleRow);
 
     // "Safety number changed" warning above the chat (shown by updateSafetyBar()).
@@ -1254,6 +1266,7 @@ MainWindow::MainWindow()
     connect(nextMatch, &QToolButton::clicked, this, [this] { navigateMessageSearch(false); });
     connect(closeSearch, &QToolButton::clicked, this, &MainWindow::closeMessageSearch);
     connect(findMessages, &QToolButton::clicked, this, &MainWindow::openMessageSearch);
+    connect(m_memberToggle, &QToolButton::clicked, this, &MainWindow::toggleMemberList);
     m_input->installEventFilter(this);
     right->installEventFilter(this);
     v->addWidget(m_recordBar);
@@ -1261,6 +1274,31 @@ MainWindow::MainWindow()
     // remains visible without competing with the conversation title or actions.
     v->addWidget(m_typingLabel, 0, Qt::AlignLeft);
     v->addLayout(h);
+    rightLayout->addWidget(chatColumn, 1);
+
+    // Optional member sidebar on the right side of the chat, toggled from the
+    // title row next to the message search button.
+    m_memberPanel = new QWidget(right);
+    m_memberPanel->setObjectName(QStringLiteral("memberListPanel"));
+    m_memberPanel->setMinimumWidth(180);
+    m_memberPanel->setMaximumWidth(260);
+    m_memberPanel->setStyleSheet(QStringLiteral(
+        "#memberListPanel { border-left: 1px solid palette(mid); }"));
+    auto *memberLayout = new QVBoxLayout(m_memberPanel);
+    memberLayout->setContentsMargins(8, 6, 6, 6);
+    memberLayout->setSpacing(4);
+    auto *memberTitle = new QLabel(tr("Members"), m_memberPanel);
+    memberTitle->setObjectName(QStringLiteral("memberListTitle"));
+    QFont memberFont = memberTitle->font();
+    memberFont.setBold(true);
+    memberTitle->setFont(memberFont);
+    memberLayout->addWidget(memberTitle);
+    m_memberList = new QListWidget(m_memberPanel);
+    m_memberList->setObjectName(QStringLiteral("memberList"));
+    m_memberList->setUniformItemSizes(true);
+    memberLayout->addWidget(m_memberList, 1);
+    m_memberPanel->hide();
+    rightLayout->addWidget(m_memberPanel);
     split->addWidget(right);
     split->setStretchFactor(1, 1);
     setCentralWidget(split);
@@ -3254,7 +3292,10 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
                                }
                                if (!memberKeys.isEmpty() || m_groupMembers.value(qualifiedGroup).isEmpty())
                                    m_groupMembers.insert(qualifiedGroup, memberKeys);
-                               if (m_current == qualifiedGroup) updateMentionSuggestions();
+                               if (m_current == qualifiedGroup) {
+                                   updateMentionSuggestions();
+                                   updateMemberList();
+                               }
                            });
             }
         }
@@ -3311,6 +3352,7 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             showConversation();
         else if (m_convs.contains(m_current) && m_convs.value(m_current).isGroup)
             m_title->setText(m_convs.value(m_current).title);
+        updateMemberList();
         if (done) done();
     });
 }
@@ -6930,6 +6972,7 @@ void MainWindow::showConversation(bool keepScroll)
         updateTypingIndicator();
         updateSafetyBar();
         updateMatrixInviteBar();
+        updateMemberList();
         updateMessageSearch();
         return;
     }
@@ -6941,9 +6984,43 @@ void MainWindow::showConversation(bool keepScroll)
     updateTypingIndicator();
     updateSafetyBar();
     updateMatrixInviteBar();
+    updateMemberList();
     m_view->showMessages(c.msgs, keepScroll, m_current, c.isGroup, activePins(m_current));
     updateMessageSearch();
     updateAudioPlaybackView();
+}
+
+void MainWindow::toggleMemberList()
+{
+    m_memberListVisible = !m_memberListVisible;
+    updateMemberList();
+}
+
+void MainWindow::updateMemberList()
+{
+    if (!m_memberToggle || !m_memberPanel || !m_memberList) return;
+    const bool isGroup = m_convs.contains(m_current) && m_convs.value(m_current).isGroup;
+    m_memberToggle->setVisible(isGroup);
+    m_memberToggle->setChecked(isGroup && m_memberListVisible);
+    if (!isGroup || !m_memberListVisible) {
+        m_memberPanel->hide();
+        return;
+    }
+    m_memberList->clear();
+    const QString selfKey = selfKeyForChat(m_current);
+    const QString selfName = selfKey.isEmpty() ? QString() : displayName(selfKey).trimmed();
+    if (!selfName.isEmpty()) m_memberList->addItem(selfName);
+    QStringList others;
+    for (const QString &memberKey : m_groupMembers.value(m_current)) {
+        if (!selfKey.isEmpty() && resolveKey(memberKey) == selfKey) continue;
+        const QString name = displayName(memberKey).trimmed();
+        if (!name.isEmpty()) others.append(name);
+    }
+    std::sort(others.begin(), others.end(), [](const QString &a, const QString &b) {
+        return a.compare(b, Qt::CaseInsensitive) < 0;
+    });
+    for (const QString &name : others) m_memberList->addItem(name);
+    m_memberPanel->show();
 }
 
 void MainWindow::openMessageSearch()
