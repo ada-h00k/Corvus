@@ -4,8 +4,10 @@
 #include "Backends.h"
 #include "SignalCli.h"
 
+#include <QAction>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -73,30 +75,29 @@ AccountsDialog::AccountsDialog(QWidget *parent)
     layout->addWidget(m_tree, 1);
 
     auto *buttons = new QHBoxLayout;
-    m_addSignal = new QPushButton(tr("Add Signal account …"), this);
-    m_addSignal->setObjectName(QStringLiteral("accountsAddSignal"));
-    m_addMatrix = new QPushButton(tr("Add Matrix account …"), this);
-    m_addMatrix->setObjectName(QStringLiteral("accountsAddMatrix"));
-    m_addIrc = new QPushButton(tr("Add IRC account …"), this);
-    m_addIrc->setObjectName(QStringLiteral("accountsAddIrc"));
+    m_add = new QPushButton(tr("Add account …"), this);
+    m_add->setObjectName(QStringLiteral("accountsAdd"));
+    m_add->setToolTip(tr("Add an account for one of the protocols"));
+    auto *addMenu = new QMenu(m_add);
+    QAction *addSignal = addMenu->addAction(tr("Signal"));
+    QAction *addMatrix = addMenu->addAction(tr("Matrix"));
+    QAction *addIrc = addMenu->addAction(tr("IRC"));
+    connect(addSignal, &QAction::triggered, this,
+            [this] { emit addRequested(QStringLiteral("signal")); });
+    connect(addMatrix, &QAction::triggered, this,
+            [this] { emit addRequested(QStringLiteral("matrix")); });
+    connect(addIrc, &QAction::triggered, this,
+            [this] { emit addRequested(QStringLiteral("irc")); });
+    m_add->setMenu(addMenu);
     m_remove = new QPushButton(tr("Remove account …"), this);
     m_remove->setObjectName(QStringLiteral("accountsRemove"));
     auto *close = new QPushButton(tr("Close"), this);
     close->setObjectName(QStringLiteral("accountsClose"));
-    buttons->addWidget(m_addSignal);
-    buttons->addWidget(m_addMatrix);
-    buttons->addWidget(m_addIrc);
+    buttons->addWidget(m_add);
     buttons->addStretch(1);
     buttons->addWidget(m_remove);
     buttons->addWidget(close);
     layout->addLayout(buttons);
-
-    connect(m_addSignal, &QPushButton::clicked, this,
-            [this] { emit addRequested(QStringLiteral("signal")); });
-    connect(m_addMatrix, &QPushButton::clicked, this,
-            [this] { emit addRequested(QStringLiteral("matrix")); });
-    connect(m_addIrc, &QPushButton::clicked, this,
-            [this] { emit addRequested(QStringLiteral("irc")); });
     connect(m_remove, &QPushButton::clicked, this, [this] {
         const QString key = selectedKey();
         if (!key.isEmpty()) emit removeRequested(key);
