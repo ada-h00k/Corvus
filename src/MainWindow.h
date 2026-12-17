@@ -145,7 +145,7 @@ private:
     // own backend process and its own encrypted history file.
     struct AccountSession {
         QString key;        // opaque account key: <backend>:<hash16>
-        QString backend;    // "signal" | "matrix"
+        QString backend;    // "signal" | "matrix" | "irc"
         QString accountId;  // phone number / Matrix user id
         bool enabled = true;
         SignalCli *cli = nullptr;
@@ -211,6 +211,8 @@ private:
     void forgetBackendHistory(Backends::Kind kind);
     void runBackendLogin(Backends::Kind kind, const QString &homeserver, const QString &user, const QString &password,
                          const QString &recoveryKey);
+    void runIrcLogin(const QString &server, int port, bool tls, const QString &nick,
+                     const QString &saslPassword, const QString &serverPassword, const QStringList &channels);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();
@@ -305,6 +307,10 @@ private:
     void newMatrixConversation(const QString &accountKey = QString()); // Chat > New conversation > Matrix > account
     void newMatrixGroup(const QString &accountKey = QString());        // Chat > New group > Matrix > account
     void joinMatrixGroup(const QString &accountKey = QString());       // Chat > Join group > Matrix > account
+    void newIrcConversation(const QString &accountKey = QString());    // Chat > New conversation > IRC > account
+    void joinIrcChannel(const QString &accountKey = QString());        // Chat > Join group > IRC > account
+    void leaveIrcChannel(const QString &key);                          // right click on an IRC channel → Leave channel
+    void openIrcChannelSettings(const QString &key);                   // right click on an IRC channel → Group settings …
     void openMatrixGroup(const QString &roomId, const QString &accountKey = QString()); // opens a room the backend just created or joined
     void inviteToGroup(const QString &key);      // right click on a Matrix group → Invite …
     // Device verification: Corvus starts the flow and follows it with a dialog.
@@ -536,12 +542,14 @@ private:
     int m_mentionStart = -1;
     int m_mentionEnd = -1;
 
-    // One process per backend, and both can run at the same time. m_cli is the Signal
-    // backend, m_matrixCli the Matrix one. A chat says which backend owns it through
-    // its key (Backends::kindOfConversation).
+    // One process per backend, and all can run at the same time. m_cli is the Signal
+    // backend, m_matrixCli the Matrix one and m_ircCli the IRC one. A chat says which
+    // backend owns it through its key (Backends::kindOfConversation).
     SignalCli m_cli;
     SignalCli m_matrixCli;
+    SignalCli m_ircCli;
     QString m_matrixAccount; // the account of the Matrix backend
+    QString m_ircAccount;    // the account of the IRC backend
     HistoryStore m_store;
     QHash<QString, AccountSession *> m_sessions;
     QStringList m_sessionOrder;
@@ -638,6 +646,7 @@ private:
     bool m_showArchived = false;
     int m_connectGen = 0; // invalidates callbacks of an older connect attempt
     int m_matrixConnectGen = 0; // the same for the Matrix backend
+    int m_ircConnectGen = 0;    // the same for the IRC backend
     Appearance m_appearance;
     NotificationSettings m_notify;
     SoundPlayer *m_sound = nullptr;

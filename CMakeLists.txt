@@ -196,6 +196,8 @@ set(APP_SOURCES
     src/AccountsDialog.cpp
     src/MatrixAccountDialog.h
     src/MatrixAccountDialog.cpp
+    src/IrcAccountDialog.h
+    src/IrcAccountDialog.cpp
     src/HistoryStore.h
     src/HistoryStore.cpp
     src/HistoryKeychain.h

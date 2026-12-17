@@ -61,22 +61,53 @@ QString findOnPath(const QString &program)
 
 QList<Kind> all()
 {
-    return {Kind::Signal, Kind::Matrix};
+    return {Kind::Signal, Kind::Matrix, Kind::Irc};
+}
+
+bool fromId(const QString &id, Kind *kind)
+{
+    Kind found;
+    if (id == QLatin1String("signal"))
+        found = Kind::Signal;
+    else if (id == QLatin1String("matrix"))
+        found = Kind::Matrix;
+    else if (id == QLatin1String("irc"))
+        found = Kind::Irc;
+    else
+        return false;
+    if (kind)
+        *kind = found;
+    return true;
 }
 
 QString id(Kind kind)
 {
-    return kind == Kind::Signal ? QStringLiteral("signal") : QStringLiteral("matrix");
+    switch (kind) {
+    case Kind::Signal: return QStringLiteral("signal");
+    case Kind::Matrix: return QStringLiteral("matrix");
+    case Kind::Irc: return QStringLiteral("irc");
+    }
+    return QStringLiteral("signal");
 }
 
 QString name(Kind kind)
 {
-    return kind == Kind::Signal ? QStringLiteral("Signal") : QStringLiteral("Matrix");
+    switch (kind) {
+    case Kind::Signal: return QStringLiteral("Signal");
+    case Kind::Matrix: return QStringLiteral("Matrix");
+    case Kind::Irc: return QStringLiteral("IRC");
+    }
+    return QStringLiteral("Signal");
 }
 
 QString program(Kind kind)
 {
-    return kind == Kind::Signal ? QStringLiteral("corvus-cli") : QStringLiteral("corvus-matrix");
+    switch (kind) {
+    case Kind::Signal: return QStringLiteral("corvus-cli");
+    case Kind::Matrix: return QStringLiteral("corvus-matrix");
+    case Kind::Irc: return QStringLiteral("corvus-irc");
+    }
+    return QStringLiteral("corvus-cli");
 }
 
 QString storedPath(Kind kind)
@@ -125,8 +156,9 @@ void setEnabled(Kind kind, bool on)
 Kind active()
 {
     QSettings s;
-    return s.value(QStringLiteral("backend/active")).toString() == QStringLiteral("matrix") ? Kind::Matrix
-                                                                                            : Kind::Signal;
+    Kind kind = Kind::Signal;
+    fromId(s.value(QStringLiteral("backend/active")).toString(), &kind);
+    return kind;
 }
 
 void setActive(Kind kind)
@@ -147,25 +179,36 @@ QString removedAccountsKey(Kind kind)
 
 Kind kindOfConversation(const QString &key)
 {
+    Kind kind;
     // Composite keys carry their account and therefore their backend.
-    if (Accounts::isChatKey(key))
-        return Accounts::backendOfConversation(key) == QLatin1String("matrix") ? Kind::Matrix : Kind::Signal;
+    if (Accounts::isChatKey(key) && fromId(Accounts::backendOfConversation(key), &kind))
+        return kind;
     // A Matrix group: "g:" and a room id, which starts with "!". Signal group ids
-    // are base64, so they never start with "!".
+    // are base64, so they never start with "!". IRC channels start with "#" or "&".
     if (key.startsWith(QLatin1String("g:!"))) return Kind::Matrix;
-    // A Matrix direct chat: the peer's user id, "@name:server".
+    if (key.startsWith(QLatin1String("g:#")) || key.startsWith(QLatin1String("g:&"))) return Kind::Irc;
+    // A Matrix direct chat: the peer's user id, "@name:server". An IRC direct
+    // chat is keyed as "irc:" and a nick.
     if (key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'))) return Kind::Matrix;
+    if (key.startsWith(QLatin1String("irc:"))) return Kind::Irc;
     return Kind::Signal;
 }
 
 bool kindOfVersionLine(const QString &line, Kind *kind)
 {
-    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix)\s+\S)"));
+    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix|corvus-irc)\s+\S)"));
     const QRegularExpressionMatch m = re.match(line);
     if (!m.hasMatch())
         return false;
-    if (kind)
-        *kind = m.captured(1) == QLatin1String("corvus-matrix") ? Kind::Matrix : Kind::Signal;
+    if (kind) {
+        const QString captured = m.captured(1);
+        if (captured == QLatin1String("corvus-matrix"))
+            *kind = Kind::Matrix;
+        else if (captured == QLatin1String("corvus-irc"))
+            *kind = Kind::Irc;
+        else
+            *kind = Kind::Signal;
+    }
     return true;
 }
 

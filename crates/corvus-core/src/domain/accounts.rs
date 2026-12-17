@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 
-const BACKENDS: [&str; 2] = ["signal", "matrix"];
+const BACKENDS: [&str; 3] = ["signal", "matrix", "irc"];
 
 /// SHA-256 of `data`, as 32 bytes (FIPS 180-4).
 pub fn sha256(data: &[u8]) -> [u8; 32] {
@@ -165,9 +165,12 @@ pub fn history_file_name(account_key: &str) -> String {
 
 /// The old heuristic for bare conversation keys (before account keys existed):
 /// Matrix direct chats start with `@` and contain `:`, Matrix groups with `g:!`.
+/// IRC direct chats start with `irc:` and IRC channels with `g:#` or `g:&`.
 pub fn legacy_backend(key: &str) -> &'static str {
     if key.starts_with("g:!") || (key.starts_with('@') && key.contains(':')) {
         "matrix"
+    } else if key.starts_with("irc:") || key.starts_with("g:#") || key.starts_with("g:&") {
+        "irc"
     } else {
         "signal"
     }
@@ -176,15 +179,11 @@ pub fn legacy_backend(key: &str) -> &'static str {
 /// Backend of a conversation key: from its account prefix, else the legacy heuristic.
 pub fn conversation_backend(key: &str) -> &'static str {
     let account = chat_account_key(key);
-    let backend = backend_of_account(&account);
-    if !backend.is_empty() {
-        if backend == "matrix" {
-            "matrix"
-        } else {
-            "signal"
-        }
-    } else {
-        legacy_backend(key)
+    match backend_of_account(&account) {
+        "signal" => "signal",
+        "matrix" => "matrix",
+        "irc" => "irc",
+        _ => legacy_backend(key),
     }
 }
 
@@ -497,5 +496,18 @@ mod tests {
         assert_eq!(conversation_backend("g:!room:example.org"), "matrix");
         assert_eq!(conversation_backend("+49111"), "signal");
         assert_eq!(conversation_backend("g:GROUP"), "signal");
+        assert_eq!(conversation_backend("irc:bob"), "irc");
+        assert_eq!(conversation_backend("g:#corvus"), "irc");
+        assert_eq!(conversation_backend("g:&local"), "irc");
+    }
+
+    #[test]
+    fn irc_accounts_use_their_own_backend() {
+        let key = account_key("irc", "alice@irc.example.org");
+        assert_eq!(backend_of_account(&key), "irc");
+        assert_eq!(conversation_backend(&chat_key(&key, "irc:bob")), "irc");
+        assert_eq!(conversation_backend(&chat_key(&key, "g:#corvus")), "irc");
+        let registry = registry_add(&json!([]), "irc", "alice@irc.example.org", true);
+        assert_eq!(registry_key(&registry, "irc", "alice@irc.example.org"), key);
     }
 }

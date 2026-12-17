@@ -37,5 +37,6 @@ private:
     QPushButton *m_remove = nullptr;
     QPushButton *m_addSignal = nullptr;
     QPushButton *m_addMatrix = nullptr;
+    QPushButton *m_addIrc = nullptr;
     bool m_updating = false;
 };

@@ -15,6 +15,13 @@
 #include <QVBoxLayout>
 
 namespace {
+Backends::Kind backendKind(const QString &id)
+{
+    Backends::Kind kind = Backends::Kind::Signal;
+    Backends::fromId(id, &kind);
+    return kind;
+}
+
 // Clicking anywhere in the Active cell toggles the account, not only the small
 // check indicator. Clicks on the indicator itself stay with the default handler.
 class AccountTree : public QTreeWidget
@@ -70,12 +77,15 @@ AccountsDialog::AccountsDialog(QWidget *parent)
     m_addSignal->setObjectName(QStringLiteral("accountsAddSignal"));
     m_addMatrix = new QPushButton(tr("Add Matrix account …"), this);
     m_addMatrix->setObjectName(QStringLiteral("accountsAddMatrix"));
+    m_addIrc = new QPushButton(tr("Add IRC account …"), this);
+    m_addIrc->setObjectName(QStringLiteral("accountsAddIrc"));
     m_remove = new QPushButton(tr("Remove account …"), this);
     m_remove->setObjectName(QStringLiteral("accountsRemove"));
     auto *close = new QPushButton(tr("Close"), this);
     close->setObjectName(QStringLiteral("accountsClose"));
     buttons->addWidget(m_addSignal);
     buttons->addWidget(m_addMatrix);
+    buttons->addWidget(m_addIrc);
     buttons->addStretch(1);
     buttons->addWidget(m_remove);
     buttons->addWidget(close);
@@ -85,6 +95,8 @@ AccountsDialog::AccountsDialog(QWidget *parent)
             [this] { emit addRequested(QStringLiteral("signal")); });
     connect(m_addMatrix, &QPushButton::clicked, this,
             [this] { emit addRequested(QStringLiteral("matrix")); });
+    connect(m_addIrc, &QPushButton::clicked, this,
+            [this] { emit addRequested(QStringLiteral("irc")); });
     connect(m_remove, &QPushButton::clicked, this, [this] {
         const QString key = selectedKey();
         if (!key.isEmpty()) emit removeRequested(key);
@@ -125,8 +137,7 @@ void AccountsDialog::setRows(const QList<Row> &rows)
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
             item->setDisabled(!row.available);
-            item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
-                                                                                   : Backends::Kind::Signal));
+            item->setText(1, Backends::name(backendKind(row.backend)));
             item->setText(2, SignalCli::maskNumbers(row.accountId));
             item->setText(3, row.status);
         }
@@ -138,8 +149,7 @@ void AccountsDialog::setRows(const QList<Row> &rows)
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(0, row.enabled ? Qt::Checked : Qt::Unchecked);
             if (!row.available) item->setDisabled(true);
-            item->setText(1, Backends::name(row.backend == QLatin1String("matrix") ? Backends::Kind::Matrix
-                                                                                   : Backends::Kind::Signal));
+            item->setText(1, Backends::name(backendKind(row.backend)));
             item->setText(2, SignalCli::maskNumbers(row.accountId));
             item->setText(3, row.status);
             if (row.key == selected) item->setSelected(true);

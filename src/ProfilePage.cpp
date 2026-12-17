@@ -133,6 +133,29 @@ void ProfilePage::setUsernameSectionVisible(bool visible)
     if (m_usernameBox) m_usernameBox->setVisible(visible);
 }
 
+void ProfilePage::setOfflineText(const QString &text)
+{
+    m_offline->setText(text);
+}
+
+void ProfilePage::setEditable(bool editable)
+{
+    m_editable = editable;
+    m_displayName->setReadOnly(!editable);
+    m_username->setReadOnly(!editable);
+    m_applyUsername->setVisible(editable);
+    m_applyDisplayName->setVisible(editable);
+    m_chooseAvatar->setVisible(editable);
+    m_removeAvatar->setVisible(editable);
+    if (editable) {
+        m_applyDisplayName->setEnabled(!m_displayName->text().trimmed().isEmpty() &&
+                                       m_displayName->text().trimmed() != m_currentName);
+    } else {
+        m_applyDisplayName->setEnabled(false);
+        m_applyUsername->setEnabled(false);
+    }
+}
+
 void ProfilePage::setAccountLabel(const QString &text)
 {
     if (m_accountLabel) m_accountLabel->setText(text);
@@ -155,7 +178,7 @@ void ProfilePage::setCurrentDisplayName(const QString &name)
     const bool untouched = m_displayName->text().trimmed() == m_currentName;
     m_currentName = name.trimmed();
     if (untouched) m_displayName->setText(m_currentName);
-    m_applyDisplayName->setEnabled(!m_displayName->text().trimmed().isEmpty() &&
+    m_applyDisplayName->setEnabled(m_editable && !m_displayName->text().trimmed().isEmpty() &&
                                    m_displayName->text().trimmed() != m_currentName);
 }
 

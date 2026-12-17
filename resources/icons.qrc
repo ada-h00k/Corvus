@@ -6,5 +6,6 @@
         <file alias="tray-dark.svg">../packaging/tray-dark.svg</file>
         <file alias="messenger-signal.svg">messenger-signal.svg</file>
         <file alias="messenger-matrix.svg">messenger-matrix.svg</file>
+        <file alias="messenger-irc.svg">messenger-irc.svg</file>
     </qresource>
 </RCC>

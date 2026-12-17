@@ -35,6 +35,10 @@ public:
 
     // Signal only: the username of a Signal account. Matrix has none.
     void setUsernameSectionVisible(bool visible);
+    // Read-only pages (IRC) show the profile without offering changes.
+    void setEditable(bool editable);
+    // Text shown while no backend connection is available.
+    void setOfflineText(const QString &text);
     // What the top line shows, e.g. "Account: +49151…" or "@alice:example.org".
     void setAccountLabel(const QString &text);
     // Whose contacts see the display name ("your Signal contacts" / "your Matrix contacts").
@@ -64,4 +68,5 @@ private:
     QWidget *m_usernameBox;
     QLabel *m_accountLabel;
     QLabel *m_nameHint;
+    bool m_editable = true;
 };

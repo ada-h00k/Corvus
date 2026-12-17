@@ -47,13 +47,20 @@ int main(int argc, char **argv)
     QSettings().clear();
 
     // The names the rest of the program and the settings file rely on.
-    CHECK(Backends::all().size() == 2);
+    CHECK(Backends::all().size() == 3);
     CHECK(Backends::id(Kind::Signal) == "signal");
     CHECK(Backends::id(Kind::Matrix) == "matrix");
+    CHECK(Backends::id(Kind::Irc) == "irc");
     CHECK(Backends::name(Kind::Signal) == "Signal");
     CHECK(Backends::name(Kind::Matrix) == "Matrix");
+    CHECK(Backends::name(Kind::Irc) == "IRC");
     CHECK(Backends::program(Kind::Signal) == "corvus-cli");
     CHECK(Backends::program(Kind::Matrix) == "corvus-matrix");
+    CHECK(Backends::program(Kind::Irc) == "corvus-irc");
+    Kind parsed = Kind::Signal;
+    CHECK(Backends::fromId(QStringLiteral("irc"), &parsed) && parsed == Kind::Irc);
+    CHECK(Backends::fromId(QStringLiteral("matrix"), &parsed) && parsed == Kind::Matrix);
+    CHECK(!Backends::fromId(QStringLiteral("slack"), &parsed));
 
     // Both are on until the user turns one off: a missing program decides anyway.
     CHECK(Backends::enabled(Kind::Signal));
@@ -104,6 +111,8 @@ int main(int argc, char **argv)
     CHECK(kind == Kind::Matrix);
     CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-matrix 0.1.0 (abc1234)\n"), &kind));
     CHECK(kind == Kind::Matrix);
+    CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-irc 0.1.0"), &kind));
+    CHECK(kind == Kind::Irc);
     // Anything else is not a backend, so Corvus can refuse it.
     CHECK(!Backends::kindOfVersionLine(QStringLiteral("signal-cli 0.14.9"), &kind));
     CHECK(!Backends::kindOfVersionLine(QString(), &kind));
@@ -118,6 +127,10 @@ int main(int argc, char **argv)
     CHECK(Backends::kindOfConversation(QStringLiteral("5f1c3a9e-1111-2222-3333-444455556666")) == Kind::Signal);
     // A Signal group id is base64: no "!" after "g:", so it stays Signal.
     CHECK(Backends::kindOfConversation(QStringLiteral("g:AbCdEf0123456789")) == Kind::Signal);
+    CHECK(Backends::kindOfConversation(QStringLiteral("irc:bob")) == Kind::Irc);
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:#corvus")) == Kind::Irc);
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:&local")) == Kind::Irc);
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:!room:example.org")) == Kind::Matrix);
 
     if (g_failed == 0)
         std::printf("backends_test: ok\n");
