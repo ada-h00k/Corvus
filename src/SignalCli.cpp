@@ -42,6 +42,10 @@ QString SignalCli::autodetect()
 {
     // Only decides for a first start: an executable chosen in the settings always wins
     // (see MainWindow::ensureExecutable).
+    // Bundled next to the app executable (macOS app bundle, AppImage, Flatpak).
+    const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/corvus-cli");
+    if (QFileInfo(bundled).isFile() && QFileInfo(bundled).isExecutable())
+        return bundled;
 #ifdef Q_OS_WIN
     // corvus-cli shipped by the Windows setup in <app>/corvus-cli/.
     {

@@ -69,7 +69,7 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 |---|---|---|
 | Flatpak, AppImage | Included | Included |
 | Windows setup | Included | Included |
-| macOS (Homebrew) | Install via Homebrew | Install separately |
+| macOS (DMG, Homebrew) | Included | Included |
 | Linux installer, Arch package | Install separately | Install separately |
 
 To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
@@ -123,13 +123,16 @@ The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Si
 
 ### macOS (Apple silicon)
 
+Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and `qrencode`, so nothing else is needed.
+
+You can also install with Homebrew:
+
 ```sh
 brew tap ada-h00k/corvus
-brew install --cask corvus-cli   # Signal backend
-brew install --cask corvus-qt    # Corvus
+brew install --cask corvus-qt    # Corvus, includes both backends
 ```
 
-You can also download `corvus-qt-macos-arm64.zip` from the releases. The app is ad-hoc signed, not notarized, so the first launch may require **right-click → Open**. Only do this if you trust the source.
+The app is ad-hoc signed, not notarized, so the first launch may require **right-click → Open**. Only do this if you trust the source.
 
 ## Getting started
 

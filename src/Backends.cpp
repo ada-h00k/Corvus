@@ -36,6 +36,10 @@ QString enabledKey(Kind kind)
 // so that directory is looked at as well.
 QString findOnPath(const QString &program)
 {
+    // Bundled next to the app executable (macOS app bundle, AppImage, Flatpak).
+    const QString bundled = QCoreApplication::applicationDirPath() + QLatin1Char('/') + program;
+    if (QFileInfo(bundled).isFile() && QFileInfo(bundled).isExecutable())
+        return bundled;
     QStringList dirs;
     dirs << QCoreApplication::applicationDirPath() + QLatin1Char('/') + program;
     QString found = QStandardPaths::findExecutable(program, dirs);

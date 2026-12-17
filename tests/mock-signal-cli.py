@@ -145,18 +145,24 @@ STICKER_WEBP_STATIC = base64.b64decode(
 
 
 nap = float(os.environ.get("MOCK_SLEEP", "0"))      # simulate a slow JVM start
+matrix_backend = os.environ.get("MOCK_MATRIX") == "1"
 mode = os.environ.get("MOCK_ACCOUNTS", "ok")        # ok | empty | fail | okexit1 | +491...,+492...
 if mode in ("ok", "empty", "fail", "okexit1"):
     ACCOUNT_LIST = [] if mode == "empty" else ["+491234567"]
 else:
     ACCOUNT_LIST = [a.strip() for a in mode.split(",") if a.strip()]
+if matrix_backend and mode not in ("ok", "empty", "fail", "okexit1"):
+    ACCOUNT_LIST = ["@me:example.org"]
 
 if "--version" in args:
     time.sleep(nap)
     # MOCK_VERSION overrides the reported backend, e.g. for the screenshots: a
     # "corvus-cli <version> compatible with signal-cli <version>" line (without a
     # commit in parentheses) overrides the default, which already is a corvus-cli.
-    print(os.environ.get("MOCK_VERSION", "corvus-cli 1.6.0 (0123456) compatible with signal-cli 0.14.9"))
+    if matrix_backend:
+        print(os.environ.get("MOCK_VERSION", "corvus-matrix 1.1.0 (0123456)"))
+    else:
+        print(os.environ.get("MOCK_VERSION", "corvus-cli 1.6.0 (0123456) compatible with signal-cli 0.14.9"))
     sys.exit(0)
 
 if "listAccounts" in args:
@@ -172,8 +178,12 @@ if "listAccounts" in args:
 
 if "describe" in args and "jsonRpc" not in args:
     print(json.dumps({
-        "protocol": "corvus-backend", "version": 1, "id": "signal", "name": "Signal",
-        "program": "corvus-cli", "programVersion": "1.6.0", "accounts": ACCOUNT_LIST,
+        "protocol": "corvus-backend", "version": 1,
+        "id": "matrix" if matrix_backend else "signal",
+        "name": "Matrix" if matrix_backend else "Signal",
+        "program": "corvus-matrix" if matrix_backend else "corvus-cli",
+        "programVersion": "1.1.0" if matrix_backend else "1.6.0",
+        "accounts": ACCOUNT_LIST,
         "capabilities": ["text", "attachments", "groups", "reactions", "edits", "deletes",
                          "receipts", "typing", "polls", "pins", "avatars", "mentions",
                          "link_previews", "stickers", "view_once", "disappearing",
@@ -254,6 +264,13 @@ own_given, own_family = "Old", "Name"
 account_index = args.index("-a") + 1 if "-a" in args else -1
 self_account = args[account_index] if 0 < account_index < len(args) else (
     ACCOUNT_LIST[0] if len(ACCOUNT_LIST) == 1 else "")
+is_matrix = matrix_backend or self_account.startswith("@")
+MATRIX_ROOM = "!team:example.org"
+MATRIX_MEMBERS = [
+    {"userId": self_account, "name": "Me", "admin": True},
+    {"userId": "@alice:example.org", "name": "Alice", "admin": False},
+    {"userId": "@bob:example.org", "name": "Bob", "admin": False},
+]
 sent = 0
 # Attachments the backend parked (F4): getAttachment fails for ids starting with "parked"
 # until downloadAttachment fetched them.
@@ -414,7 +431,10 @@ for line in sys.stdin:
             f.write(json.dumps(entry) + "\n")
     m, p, rid = req.get("method"), req.get("params", {}), req.get("id")
     if m == "listContacts":
-        if self_account in p.get("recipients", []):
+        if is_matrix:
+            # Matrix rooms get their names from roomInfo; there are no address-book contacts.
+            res = []
+        elif self_account in p.get("recipients", []):
             res = [{"number": self_account, "uuid": "self-uuid", "username": current_username,
                     "profile": {"givenName": own_given, "familyName": own_family}}]
         else:
@@ -439,7 +459,18 @@ for line in sys.stdin:
         res = {}
     elif m == "listGroups":
         wanted = p.get("groupId")
-        res = [listed(g) for g in GROUPS if not wanted or g["id"] in wanted]
+        if is_matrix:
+            # Like corvus-matrix 1.1: the list has no members; roomInfo has them.
+            res = [{"id": MATRIX_ROOM, "name": "Matrix Team", "isMember": True, "isBlocked": False,
+                    "isArchived": False, "isAdmin": False, "messageExpirationTime": 0, "members": []}]
+        else:
+            res = [listed(g) for g in GROUPS if not wanted or g["id"] in wanted]
+    elif m == "roomInfo":
+        if not is_matrix or p.get("roomId") != MATRIX_ROOM:
+            emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -1, "message": "Room not found"}})
+            continue
+        res = {"id": MATRIX_ROOM, "isGroup": True, "name": "Matrix Team", "topic": "",
+               "canEdit": True, "canInvite": True, "members": MATRIX_MEMBERS, "invited": []}
     elif m == "listIdentities":
         reload_identities()
         found = [i for i in IDENTITIES if p.get("number") in (None, i["number"], i["uuid"])]

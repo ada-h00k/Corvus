@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # Stable local/default version; release builds take their version from the
 # vX.Y.Z or pre-release vX.Y.Z-beta.N Git tag. The numeric part feeds project()
 # and the package metadata; the suffix is only shown in the app's About dialog.
-set(CORVUS_VERSION "2.0.1")
+set(CORVUS_VERSION "2.0.2")
 set(CORVUS_VERSION_SUFFIX "")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
@@ -585,6 +585,16 @@ if(CORVUS_TESTS)
     set_tests_properties(mentions PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 60
+    )
+
+    add_executable(mention_ui_test tests/mention_ui_test.cpp)
+    target_link_libraries(mention_ui_test PRIVATE app_core)
+    target_compile_definitions(mention_ui_test PRIVATE
+        MOCK_CLI="${CMAKE_BINARY_DIR}/tests/mock-signal-cli.py")
+    add_test(NAME mention_ui COMMAND mention_ui_test)
+    set_tests_properties(mention_ui PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 180
     )
 
     add_executable(message_styles_test tests/message_styles_test.cpp)

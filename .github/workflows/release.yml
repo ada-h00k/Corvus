@@ -34,21 +34,22 @@ env:
   CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
-  # AppImage downloads the pinned corvus-cli and corvus-matrix release assets and
-  # checks their SHA-256 values; Flatpak builds both tags from source; Windows
-  # downloads the pinned corvus-cli executable and its OpenSSL DLL and the pinned
-  # corvus-matrix Windows archive, and checks their SHA-256 values.
-  CORVUS_CLI_VERSION: "2.0.0"
-  CORVUS_CLI_COMMIT: "e2a5f3f1170f141a1db9b4007734caa8b312496d"
-  CORVUS_CLI_WINDOWS_EXE_SHA256: "3373b0f73c3c1d06c8df36b45cc1f7d447d2c4574dbb32a468dd5019a82d4151"
-  CORVUS_CLI_WINDOWS_DLL_SHA256: "a267345d08705e5ab3c4e50f4d38ac95fc01266f253c302d8fecc25efe4864ea"
+  # AppImage downloads the pinned corvus-cli and corvus-matrix Linux release
+  # archives and checks their SHA-256 values; Flatpak builds both tags from
+  # source; Windows downloads the pinned corvus-cli and corvus-matrix Windows
+  # archives and checks their SHA-256 values.
+  CORVUS_CLI_VERSION: "2.0.1"
+  CORVUS_CLI_COMMIT: "8b1faf95bba642c59e96f831c48ced40e86cf650"
+  CORVUS_CLI_MACOS_SHA256: "dcf925603c4726fabab732a597c6230da09c7cad7822b514f5d11880271706dd"
+  CORVUS_CLI_WINDOWS_ZIP_SHA256: "9b2b3b0ff009df3aebd53a587764cda4ea77b43833ba6e603d157437f0f0a16c"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.1.0"
-  CORVUS_MATRIX_COMMIT: "866bf9538953441d0108005080fd5a882206fb0a"
-  CORVUS_MATRIX_LINUX_SHA256: "fb002f95ea61b6adcba6e9e59dcc5d6f7c960002d9c6508aac13e0b8f4d29077"
-  CORVUS_MATRIX_WINDOWS_SHA256: "e4b9a9056eb0c7cc7ab47bd01ae030aafef47142cfaaebd1a29b28f0b858a948"
+  CORVUS_MATRIX_VERSION: "1.2.0"
+  CORVUS_MATRIX_COMMIT: "9b3c9d247a10091c3244266a2ebd04688f778040"
+  CORVUS_MATRIX_LINUX_SHA256: "b340d8a9c5669666d79fb4e86a6beb55e9a1b912f03f9f83fe9909dfa432f8bf"
+  CORVUS_MATRIX_MACOS_SHA256: "6323dc9d38dc8cc330f6e5ca26c03c335dedd74ae37812f3202cbd8e62b08ffa"
+  CORVUS_MATRIX_WINDOWS_SHA256: "1eafb9bd3d684aeadea04bb2edc3af888395aed4929cc3396a0e40932f345cd4"
 
 jobs:
   build:
@@ -314,11 +315,11 @@ jobs:
 
           asset = next(
               (item for item in release.get("assets", [])
-               if item.get("name") == "corvus-cli-linux-x86_64"),
+               if item.get("name") == "corvus-cli-linux-x86_64.tar.gz"),
               None,
           )
           if asset is None:
-              raise SystemExit(f"corvus-cli release {tag} has no Linux x86_64 binary")
+              raise SystemExit(f"corvus-cli release {tag} has no Linux x86_64 archive")
 
           digest = asset.get("digest", "")
           if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -330,9 +331,13 @@ jobs:
 
           mapfile -t CLI_ASSET < "$RUNNER_TEMP/corvus-cli-asset.txt"
           test "${#CLI_ASSET[@]}" -eq 2
-          curl --fail --location --retry 3 "${CLI_ASSET[0]}" -o "$APPDIR/usr/bin/corvus-cli"
-          printf '%s  %s\n' "${CLI_ASSET[1]}" "$APPDIR/usr/bin/corvus-cli" | sha256sum --check
-          chmod 755 "$APPDIR/usr/bin/corvus-cli"
+          CLI_ARCHIVE="$RUNNER_TEMP/corvus-cli-linux-x86_64.tar.gz"
+          curl --fail --location --retry 3 "${CLI_ASSET[0]}" -o "$CLI_ARCHIVE"
+          printf '%s  %s\n' "${CLI_ASSET[1]}" "$CLI_ARCHIVE" | sha256sum --check
+          rm -rf "$RUNNER_TEMP/corvus-cli-extract"
+          mkdir -p "$RUNNER_TEMP/corvus-cli-extract"
+          tar -xzf "$CLI_ARCHIVE" -C "$RUNNER_TEMP/corvus-cli-extract" corvus-cli
+          install -m 755 "$RUNNER_TEMP/corvus-cli-extract/corvus-cli" "$APPDIR/usr/bin/corvus-cli"
 
           # corvus-matrix is the optional Matrix backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
@@ -1277,7 +1282,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          brew install cmake ninja pkgconf qrencode
+          brew install cmake ninja pkgconf qrencode dylibbundler
 
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
@@ -1378,6 +1383,65 @@ jobs:
 
           echo "QT_APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
 
+      - name: Bundle corvus-cli and corvus-matrix
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          APP_PATH="$QT_APP_PATH"
+
+          CLI_ARCHIVE="$RUNNER_TEMP/corvus-cli-macos-aarch64.tar.gz"
+          curl --fail --location --retry 3 \
+            "https://github.com/ada-h00k/corvus-cli/releases/download/v${CORVUS_CLI_VERSION}/corvus-cli-macos-aarch64.tar.gz" \
+            -o "$CLI_ARCHIVE"
+          cli_hash="$(shasum -a 256 "$CLI_ARCHIVE" | awk '{print $1}')"
+          test "$cli_hash" = "$CORVUS_CLI_MACOS_SHA256"
+          rm -rf "$RUNNER_TEMP/corvus-cli-extract"
+          mkdir -p "$RUNNER_TEMP/corvus-cli-extract"
+          tar -xzf "$CLI_ARCHIVE" -C "$RUNNER_TEMP/corvus-cli-extract" corvus-cli
+          install -m 755 "$RUNNER_TEMP/corvus-cli-extract/corvus-cli" \
+            "$APP_PATH/Contents/MacOS/corvus-cli"
+
+          MATRIX_ARCHIVE="$RUNNER_TEMP/corvus-matrix-macos-arm64.tar.gz"
+          curl --fail --location --retry 3 \
+            "https://github.com/ada-h00k/corvus-matrix/releases/download/v${CORVUS_MATRIX_VERSION}/corvus-matrix-${CORVUS_MATRIX_VERSION}-macos-arm64.tar.gz" \
+            -o "$MATRIX_ARCHIVE"
+          matrix_hash="$(shasum -a 256 "$MATRIX_ARCHIVE" | awk '{print $1}')"
+          test "$matrix_hash" = "$CORVUS_MATRIX_MACOS_SHA256"
+          rm -rf "$RUNNER_TEMP/corvus-matrix-extract"
+          mkdir -p "$RUNNER_TEMP/corvus-matrix-extract"
+          tar -xzf "$MATRIX_ARCHIVE" -C "$RUNNER_TEMP/corvus-matrix-extract" corvus-matrix
+          install -m 755 "$RUNNER_TEMP/corvus-matrix-extract/corvus-matrix" \
+            "$APP_PATH/Contents/MacOS/corvus-matrix"
+
+          # qrencode renders the Signal linking and safety-number QR codes.
+          install -m 755 "$(command -v qrencode)" "$APP_PATH/Contents/MacOS/qrencode"
+          dylibbundler -od -b \
+            -x "$APP_PATH/Contents/MacOS/qrencode" \
+            -d "$APP_PATH/Contents/Frameworks" \
+            -p "@executable_path/../Frameworks"
+
+          mkdir -p "$APP_PATH/Contents/Resources/licenses"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/ada-h00k/corvus-cli/${CORVUS_CLI_COMMIT}/LICENSE" \
+            -o "$APP_PATH/Contents/Resources/licenses/corvus-cli-LICENSE.txt"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/ada-h00k/corvus-matrix/${CORVUS_MATRIX_COMMIT}/LICENSE" \
+            -o "$APP_PATH/Contents/Resources/licenses/corvus-matrix-LICENSE.txt"
+          find "$(brew --prefix qrencode)" -maxdepth 3 -iname 'COPYING*' \
+            -exec cp {} "$APP_PATH/Contents/Resources/licenses/libqrencode-COPYING.txt" \; || true
+
+          codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-cli"
+          codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-matrix"
+          codesign --force --sign - "$APP_PATH/Contents/MacOS/qrencode"
+          find "$APP_PATH/Contents/Frameworks" -maxdepth 1 -type f -name '*.dylib' \
+            -exec codesign --force --sign - {} \;
+          codesign --force --sign - "$APP_PATH"
+
+          "$APP_PATH/Contents/MacOS/corvus-cli" --version
+          "$APP_PATH/Contents/MacOS/corvus-matrix" --version
+          "$APP_PATH/Contents/MacOS/qrencode" -V
+
       - name: Package and verify Qt app
         shell: bash
         run: |
@@ -1402,6 +1466,16 @@ jobs:
 
           test -s dist/corvus-qt-macos-arm64.zip
           unzip -l dist/corvus-qt-macos-arm64.zip
+
+          DMG_STAGE="$RUNNER_TEMP/corvus-dmg"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          ditto "$QT_APP_PATH" "$DMG_STAGE/Corvus.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          hdiutil create -volname "Corvus" -srcfolder "$DMG_STAGE" \
+            -ov -format UDZO dist/corvus-macos-arm64.dmg
+          test -s dist/corvus-macos-arm64.dmg
+          hdiutil verify dist/corvus-macos-arm64.dmg
           ls -lh dist
 
       - name: Upload Qt macOS artifact
@@ -1578,10 +1652,10 @@ jobs:
 
           find stage -maxdepth 1 -type f | sort
 
-      # corvus-cli: a single native exe (no Java) plus the OpenSSL DLL it
-      # links dynamically. Both go to <app>\corvus-cli\, where Corvus looks first
-      # (SignalCli::autodetect). The build fails if a download does not match the pinned hash
-      # or the program does not start.
+      # corvus-cli: a native exe (no Java) plus the OpenSSL DLL it links
+      # dynamically, shipped together in one archive. Both go to <app>\corvus-cli\,
+      # where Corvus looks first (SignalCli::autodetect). The build fails if the
+      # download does not match the pinned hash or the program does not start.
       - name: Bundle corvus-cli
         shell: pwsh
         run: |
@@ -1592,29 +1666,28 @@ jobs:
           $dest = 'stage\corvus-cli'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-          $assets = @(
-            @{ Name = 'corvus-cli.exe'; Sha256 = $env:CORVUS_CLI_WINDOWS_EXE_SHA256 },
-            @{ Name = 'libcrypto-3-x64.dll'; Sha256 = $env:CORVUS_CLI_WINDOWS_DLL_SHA256 }
-          )
-          foreach ($asset in $assets) {
-            $out = Join-Path $dest $asset.Name
-            $ok = $false
-            foreach ($attempt in 1..4) {
-              try {
-                Invoke-WebRequest -Uri "$base/$($asset.Name)" -OutFile $out -UseBasicParsing
-                $ok = $true
-                break
-              } catch {
-                Write-Host "Download attempt $attempt for $($asset.Name) failed: $($_.Exception.Message)"
-                Start-Sleep -Seconds (10 * $attempt)
-              }
+          $archive = 'corvus-cli-windows-x86_64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          $ok = $false
+          foreach ($attempt in 1..4) {
+            try {
+              Invoke-WebRequest -Uri "$base/$archive" -OutFile $zip -UseBasicParsing
+              $ok = $true
+              break
+            } catch {
+              Write-Host "Download attempt $attempt for $archive failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (10 * $attempt)
             }
-            if (-not $ok) { throw "$($asset.Name) could not be downloaded" }
+          }
+          if (-not $ok) { throw "$archive could not be downloaded" }
 
-            $hash = (Get-FileHash -Algorithm SHA256 $out).Hash.ToLowerInvariant()
-            if ($hash -ne $asset.Sha256) {
-              throw "$($asset.Name) SHA-256 mismatch: expected $($asset.Sha256), got $hash"
-            }
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CORVUS_CLI_WINDOWS_ZIP_SHA256) {
+            throw "$archive SHA-256 mismatch: expected $env:CORVUS_CLI_WINDOWS_ZIP_SHA256, got $hash"
+          }
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          foreach ($name in 'corvus-cli.exe', 'libcrypto-3-x64.dll') {
+            if (-not (Test-Path (Join-Path $dest $name))) { throw "$name is missing from $archive" }
           }
 
           # corvus-cli is AGPL-3.0 (source: github.com/ada-h00k/corvus-cli): ship its license
@@ -1965,11 +2038,12 @@ jobs:
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli and corvus-matrix (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, qrencode and libraries) used by the FlatPark package; not meant for manual installation
-            - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies
+            - `corvus-macos-arm64.dmg` — macOS disk image for Apple silicon, including Corvus, corvus-cli, corvus-matrix and qrencode
+            - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies, corvus-cli, corvus-matrix and qrencode
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli and corvus-matrix
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch), and on macOS (`brew install --cask corvus-cli`). The Flatpak, the AppImage and the Windows setup include both corvus-cli and corvus-matrix and need nothing else.
+            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch). The Flatpak, the AppImage, the macOS DMG/zip and the Windows setup include corvus-cli, corvus-matrix and qrencode and need nothing else.
           # Published only after the assets are uploaded (see "Publish release"):
           # an immutable release rejects asset uploads once it is published.
           draft: true
@@ -1983,6 +2057,7 @@ jobs:
             dist/*.pkg.tar.zst
             dist/corvus-linux-x86_64.flatpak
             dist/corvus-linux-x86_64-flatpark.tar.gz
+            dist/corvus-macos-arm64.dmg
             dist/corvus-qt-macos-arm64.zip
             dist/corvus-windows-x64-setup.exe
             dist/SHA256SUMS

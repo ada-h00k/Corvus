@@ -3123,11 +3123,13 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
     auto q = [accountKey](const QString &localKey) {
         return localKey.isEmpty() ? QString() : Accounts::chatKey(accountKey, localKey);
     };
-    sess->cli->call(QStringLiteral("listGroups"), {}, [this, done, kind, accountKey, selfAccount, q](const QJsonValue &res, const QString &err) {
+    SignalCli *client = sess->cli;
+    client->call(QStringLiteral("listGroups"), {}, [this, done, kind, accountKey, selfAccount, q, client](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) return;
         QList<GroupInfo::Info> invitations;
         QSet<QString> matrixInvites;
         QSet<QString> matrixJoined;
+        QList<QPair<QString, QString>> matrixRooms; // qualified chat key, raw room id
         QSet<QString> left;
         QSet<QString> unlisted;
         QHash<QString, GroupInfo::Info> inviteInfos;
@@ -3157,7 +3159,10 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             if (id.isEmpty()) continue;
             const QString localGroup = QStringLiteral("g:") + id;
             const QString qualifiedGroup = q(localGroup);
-            if (kind == Backends::Kind::Matrix) matrixJoined.insert(qualifiedGroup);
+            if (kind == Backends::Kind::Matrix) {
+                matrixJoined.insert(qualifiedGroup);
+                matrixRooms.append({qualifiedGroup, id});
+            }
             const QJsonValue listedValue = g.value(QStringLiteral("isListed"));
             if (listedValue.isBool() && !listedValue.toBool()) unlisted.insert(qualifiedGroup);
             QString title = g.value(QStringLiteral("name")).toString();
@@ -3174,11 +3179,41 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
                 if (memberKey.isEmpty() || memberKey == selfKey) continue;
                 if (!memberKeys.contains(memberKey)) memberKeys.append(memberKey);
             }
-            m_groupMembers.insert(c.key, memberKeys);
+            if (kind != Backends::Kind::Matrix || !m_groupMembers.contains(c.key))
+                m_groupMembers.insert(c.key, memberKeys);
             const int expiration = g.value(QStringLiteral("messageExpirationTime")).toInt();
             if (c.expirationSeconds != expiration) {
                 m_convs.setField(c.key, QStringLiteral("expirationSeconds"), expiration);
                 persist(Records::expiration(c.key, expiration));
+            }
+        }
+        // Matrix listGroups does not include the members (they are Signal-shaped);
+        // roomInfo has the joined Matrix users and their display names. Fetch them
+        // so @mentions in Matrix rooms can suggest the same people as Signal.
+        if (kind == Backends::Kind::Matrix && !matrixRooms.isEmpty()) {
+            const QString selfKey = q(selfAccount);
+            for (const auto &room : std::as_const(matrixRooms)) {
+                const QString qualifiedGroup = room.first;
+                const QString roomId = room.second;
+                client->call(QStringLiteral("roomInfo"), {{QStringLiteral("roomId"), roomId}},
+                           [this, qualifiedGroup, accountKey, selfKey, q](const QJsonValue &roomRes, const QString &roomErr) {
+                               if (!roomErr.isEmpty() || !m_convs.contains(qualifiedGroup)) return;
+                               if (Accounts::chatAccountKey(qualifiedGroup) != accountKey) return;
+                               QStringList memberKeys;
+                               for (const QJsonValue &mv : roomRes.toObject().value(QStringLiteral("members")).toArray()) {
+                                   const QJsonObject member = mv.toObject();
+                                   const QString userId = member.value(QStringLiteral("userId")).toString();
+                                   if (userId.isEmpty() || userId == selfKey) continue;
+                                   const QString memberKey = resolveKey(q(userId));
+                                   if (memberKey.isEmpty() || memberKey == selfKey) continue;
+                                   if (!memberKeys.contains(memberKey)) memberKeys.append(memberKey);
+                                   const QString name = member.value(QStringLiteral("name")).toString().trimmed();
+                                   if (!name.isEmpty() && name != userId) m_profileNames.insert(memberKey, name);
+                               }
+                               if (!memberKeys.isEmpty() || m_groupMembers.value(qualifiedGroup).isEmpty())
+                                   m_groupMembers.insert(qualifiedGroup, memberKeys);
+                               if (m_current == qualifiedGroup) updateMentionSuggestions();
+                           });
             }
         }
         bool currentInviteGone = false;
@@ -3237,7 +3272,13 @@ QString MainWindow::memberName(const QString &id) const
     if (isNoteToSelf(id) || isNoteToSelf(key)) return tr("You");
     const auto it = m_convs.constFind(key);
     if (it != m_convs.constEnd() && !it->isGroup && it->title != key) return it->title;
-    return m_contactNames.value(key, id);
+    for (const QString &candidate : {key, id}) {
+        const QString contactName = m_contactNames.value(candidate);
+        if (!contactName.isEmpty()) return contactName;
+        const QString profileName = m_profileNames.value(candidate);
+        if (!profileName.isEmpty()) return profileName;
+    }
+    return id;
 }
 
 // The title of a group chat. A name the backend just sent with a message wins,
@@ -6410,8 +6451,9 @@ void MainWindow::updateMentionSuggestions()
 
     struct Candidate { QString id; QString name; };
     QList<Candidate> candidates;
+    const QString selfKey = selfKeyForChat(m_current);
     for (const QString &id : m_groupMembers.value(m_current)) {
-        if (id.isEmpty() || isNoteToSelf(id) || accountOfChat(id) == accountOfChat(m_current)) continue;
+        if (id.isEmpty() || isNoteToSelf(id) || id == selfKey || resolveKey(id) == selfKey) continue;
         QString name = memberName(id).trimmed();
         if (name.isEmpty()) name = id;
         if (!query.isEmpty() && !name.contains(query, Qt::CaseInsensitive) &&

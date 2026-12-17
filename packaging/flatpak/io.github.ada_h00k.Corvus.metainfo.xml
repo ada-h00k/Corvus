@@ -58,6 +58,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.0.2" date="2026-12-17">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.2</url>
+      <description>
+        <p>Release 2.0.2.</p>
+        <p>Mentions with @names now work in Signal and Matrix groups.</p>
+        <p>Corvus includes the updated corvus-cli 2.0.1 and corvus-matrix 1.2.0 backends.</p>
+      </description>
+    </release>
     <release version="2.0.1" date="2026-12-16">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.0.1</url>
       <description>
