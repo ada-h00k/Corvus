@@ -1296,6 +1296,9 @@ MainWindow::MainWindow()
     m_memberList = new QListWidget(m_memberPanel);
     m_memberList->setObjectName(QStringLiteral("memberList"));
     m_memberList->setUniformItemSizes(true);
+    m_memberList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_memberList, &QListWidget::customContextMenuRequested, this,
+            &MainWindow::showMemberListMenu);
     memberLayout->addWidget(m_memberList, 1);
     m_memberPanel->hide();
     rightLayout->addWidget(m_memberPanel);
@@ -3246,7 +3249,7 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
                     if (name.isEmpty()) continue;
                     for (const QString &id : {mo.value(QStringLiteral("uuid")).toString(),
                                               mo.value(QStringLiteral("number")).toString()}) {
-                        if (id.isEmpty() || id == selfAccount) continue;
+                        if (id.isEmpty()) continue;
                         m_profileNames.insert(resolveKey(q(id)), name);
                     }
                 }
@@ -7008,19 +7011,86 @@ void MainWindow::updateMemberList()
     }
     m_memberList->clear();
     const QString selfKey = selfKeyForChat(m_current);
-    const QString selfName = selfKey.isEmpty() ? QString() : displayName(selfKey).trimmed();
-    if (!selfName.isEmpty()) m_memberList->addItem(selfName);
-    QStringList others;
+    QString selfName;
+    if (!selfKey.isEmpty()) {
+        selfName = m_profileNames.value(selfKey).trimmed();
+        if (selfName.isEmpty() && Backends::kindOfConversation(m_current) == Backends::Kind::Irc) {
+            const QString account = Accounts::chatAccountKey(m_current);
+            selfName = accountIdOfKey(account).section(QLatin1Char('@'), 0, 0).trimmed();
+        }
+        if (selfName.isEmpty()) selfName = displayName(selfKey).trimmed();
+    }
+    if (!selfName.isEmpty()) {
+        auto *selfItem = new QListWidgetItem(selfName, m_memberList);
+        selfItem->setData(Qt::UserRole, selfKey);
+    }
+    QList<QPair<QString, QString>> others; // display name, chat key
     for (const QString &memberKey : m_groupMembers.value(m_current)) {
         if (!selfKey.isEmpty() && resolveKey(memberKey) == selfKey) continue;
         const QString name = displayName(memberKey).trimmed();
-        if (!name.isEmpty()) others.append(name);
+        if (!name.isEmpty()) others.append({name, memberKey});
     }
-    std::sort(others.begin(), others.end(), [](const QString &a, const QString &b) {
-        return a.compare(b, Qt::CaseInsensitive) < 0;
+    std::sort(others.begin(), others.end(), [](const auto &a, const auto &b) {
+        return a.first.compare(b.first, Qt::CaseInsensitive) < 0;
     });
-    for (const QString &name : others) m_memberList->addItem(name);
+    for (const auto &entry : others) {
+        auto *item = new QListWidgetItem(entry.first, m_memberList);
+        item->setData(Qt::UserRole, entry.second);
+    }
     m_memberPanel->show();
+}
+
+void MainWindow::showMemberListMenu(const QPoint &pos)
+{
+    if (!m_memberList) return;
+    QListWidgetItem *item = m_memberList->itemAt(pos);
+    if (!item) return;
+    const QString memberKey = item->data(Qt::UserRole).toString();
+    if (memberKey.isEmpty()) return;
+    const QString selfKey = selfKeyForChat(m_current);
+    const bool isSelf = !selfKey.isEmpty()
+                        && (memberKey == selfKey || resolveKey(memberKey) == selfKey);
+    const bool isIrc = Backends::kindOfConversation(memberKey) == Backends::Kind::Irc
+                       || Backends::kindOfConversation(m_current) == Backends::Kind::Irc;
+    QMenu menu(this);
+    if (!isSelf) {
+        QAction *openChat = menu.addAction(tr("Open chat"));
+        connect(openChat, &QAction::triggered, this, [this, memberKey] { openMentionChat(memberKey); });
+    }
+    if (isIrc) {
+        QString nick = item->text().trimmed();
+        if (nick.isEmpty()) {
+            const QString local = backendLocalId(memberKey);
+            nick = local.startsWith(QLatin1String("irc:")) ? local.mid(4) : local;
+        }
+        if (!nick.isEmpty()) {
+            QAction *whois = menu.addAction(tr("WHOIS"));
+            connect(whois, &QAction::triggered, this, [this, nick] {
+                SignalCli &client = cliForChat(m_current);
+                if (!client.isRunning()) {
+                    showIrcText(this, tr("WHOIS %1").arg(nick),
+                                tr("IRC is not connected. Check the account in the Accounts menu."), true);
+                    return;
+                }
+                client.call(QStringLiteral("whois"), {{QStringLiteral("nick"), nick}},
+                            [this, nick](const QJsonValue &res, const QString &err) {
+                    if (!err.isEmpty()) {
+                        showIrcText(this, tr("WHOIS %1").arg(nick),
+                                    tr("Could not query %1: %2").arg(nick, err), true);
+                        return;
+                    }
+                    QStringList lines;
+                    for (const QJsonValue &value : res.toObject().value(QStringLiteral("lines")).toArray())
+                        lines << value.toString();
+                    if (lines.isEmpty()) lines << tr("No information available.");
+                    QString shown = res.toObject().value(QStringLiteral("nick")).toString();
+                    if (shown.isEmpty()) shown = nick;
+                    showIrcText(this, tr("WHOIS %1").arg(shown), lines.join(QLatin1Char('\n')), false);
+                });
+            });
+        }
+    }
+    if (!menu.isEmpty()) menu.exec(m_memberList->viewport()->mapToGlobal(pos));
 }
 
 void MainWindow::openMessageSearch()

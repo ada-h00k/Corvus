@@ -426,6 +426,7 @@ private:
     void showConversation(bool keepScroll = false);
     void updateMemberList();
     void toggleMemberList();
+    void showMemberListMenu(const QPoint &pos);
     void openMessageSearch();
     void closeMessageSearch();
     // Chat search above the list: hidden by default, revealed only via the File menu
