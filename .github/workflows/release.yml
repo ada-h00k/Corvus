@@ -1416,10 +1416,14 @@ jobs:
 
           # qrencode renders the Signal linking and safety-number QR codes.
           install -m 755 "$(command -v qrencode)" "$APP_PATH/Contents/MacOS/qrencode"
-          dylibbundler -od -b \
+          # Keep the Qt frameworks already deployed in Contents/Frameworks (-of, not -od).
+          dylibbundler -of -b -ns \
             -x "$APP_PATH/Contents/MacOS/qrencode" \
             -d "$APP_PATH/Contents/Frameworks" \
-            -p "@executable_path/../Frameworks"
+            -p "@executable_path/../Frameworks" \
+            -s "$(brew --prefix qrencode)/lib" \
+            -s "$(brew --prefix libpng)/lib" \
+            -s "$HOMEBREW_PREFIX/lib"
 
           mkdir -p "$APP_PATH/Contents/Resources/licenses"
           curl --fail --location --retry 3 \
