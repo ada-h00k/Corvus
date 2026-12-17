@@ -1383,6 +1383,41 @@ jobs:
 
           echo "QT_APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
 
+      - name: Package and verify Qt app
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          mkdir -p dist
+
+          test -d "$QT_APP_PATH"
+          test -s "$QT_APP_PATH/Contents/Info.plist"
+
+          codesign --verify --deep --strict --verbose=2 "$QT_APP_PATH"
+
+          # Files created by the app must be quarantined; corvus-cli runs through the helper app.
+          packaging/macos/check-signal-cli-helper.sh "$QT_APP_PATH"
+
+          # The Homebrew zip is the plain Qt app; only the DMG below adds the backends and qrencode.
+          test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-cli"
+          test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-matrix"
+          test ! -e "$QT_APP_PATH/Contents/MacOS/qrencode"
+
+          find "$QT_APP_PATH/Contents/MacOS" \
+            -maxdepth 1 -type f -exec file {} \;
+
+          ditto -c -k --keepParent \
+            "$QT_APP_PATH" \
+            dist/corvus-qt-macos-arm64.zip
+
+          test -s dist/corvus-qt-macos-arm64.zip
+          unzip -l dist/corvus-qt-macos-arm64.zip
+          if unzip -l dist/corvus-qt-macos-arm64.zip \
+            | grep -Eq 'Contents/MacOS/(corvus-cli|corvus-matrix|qrencode)$'; then
+            echo "::error::corvus-qt-macos-arm64.zip must not bundle backends or qrencode"
+            exit 1
+          fi
+
       - name: Bundle corvus-cli and corvus-matrix
         shell: bash
         run: |
@@ -1446,30 +1481,12 @@ jobs:
           "$APP_PATH/Contents/MacOS/corvus-matrix" --version
           "$APP_PATH/Contents/MacOS/qrencode" -V
 
-      - name: Package and verify Qt app
+      - name: Create and verify macOS DMG
         shell: bash
         run: |
           set -euxo pipefail
 
-          mkdir -p dist
-
-          test -d "$QT_APP_PATH"
-          test -s "$QT_APP_PATH/Contents/Info.plist"
-
           codesign --verify --deep --strict --verbose=2 "$QT_APP_PATH"
-
-          # Files created by the app must be quarantined; corvus-cli runs through the helper app.
-          packaging/macos/check-signal-cli-helper.sh "$QT_APP_PATH"
-
-          find "$QT_APP_PATH/Contents/MacOS" \
-            -maxdepth 1 -type f -exec file {} \;
-
-          ditto -c -k --keepParent \
-            "$QT_APP_PATH" \
-            dist/corvus-qt-macos-arm64.zip
-
-          test -s dist/corvus-qt-macos-arm64.zip
-          unzip -l dist/corvus-qt-macos-arm64.zip
 
           DMG_STAGE="$RUNNER_TEMP/corvus-dmg"
           rm -rf "$DMG_STAGE"
@@ -2043,11 +2060,11 @@ jobs:
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli and corvus-matrix (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
             - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, qrencode and libraries) used by the FlatPark package; not meant for manual installation
             - `corvus-macos-arm64.dmg` — macOS disk image for Apple silicon, including Corvus, corvus-cli, corvus-matrix and qrencode
-            - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon, including deployed Qt dependencies, corvus-cli, corvus-matrix and qrencode
+            - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon with deployed Qt dependencies (no bundled backends or qrencode)
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli and corvus-matrix
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch). The Flatpak, the AppImage, the macOS DMG/zip and the Windows setup include corvus-cli, corvus-matrix and qrencode and need nothing else.
+            `corvus-cli` must be installed separately on Linux (plain executable, installer, Arch) and with the macOS zip/Homebrew package. The Flatpak, the AppImage, the macOS DMG and the Windows setup include corvus-cli, corvus-matrix and qrencode and need nothing else.
           # Published only after the assets are uploaded (see "Publish release"):
           # an immutable release rejects asset uploads once it is published.
           draft: true

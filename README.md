@@ -69,7 +69,8 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 |---|---|---|
 | Flatpak, AppImage | Included | Included |
 | Windows setup | Included | Included |
-| macOS (DMG, Homebrew) | Included | Included |
+| macOS DMG / Homebrew cask `corvus` (recommended) | Included | Included |
+| macOS Homebrew cask `corvus-qt` (zip) | Install separately | Install separately |
 | Linux installer, Arch package | Install separately | Install separately |
 
 To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
@@ -98,23 +99,6 @@ chmod +x corvus-linux-x86_64.AppImage
 
 Qt and both backends are bundled. Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
-#### Standalone installer
-
-Requires Qt 6 (releases are built with 6.12), QtKeychain 0.14+, Hunspell 1.7 and a desktop keyring such as GNOME Keyring or KWallet.
-
-```sh
-tar -xzf corvus-linux-x86_64-installer.tar.gz
-./install.sh
-```
-
-The installation is per user and needs no `sudo`. Run it again to update, or use `./install.sh --uninstall` to remove it.
-
-#### Arch Linux
-
-```sh
-sudo pacman -U ./corvus-*.pkg.tar.zst
-```
-
 ### Windows 11 or newer (x86_64)
 
 - **Setup:** run `corvus-windows-x64-setup.exe`.
@@ -123,14 +107,32 @@ The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Si
 
 ### macOS (Apple silicon)
 
-Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and `qrencode`, so nothing else is needed.
-
-You can also install with Homebrew:
+#### Homebrew (recommended)
 
 ```sh
 brew tap ada-h00k/corvus
-brew install --cask corvus-qt    # Corvus, includes both backends
+brew install --cask corvus
 ```
+
+The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and `qrencode`, so nothing else is needed.
+
+#### DMG
+
+Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes both backends and `qrencode`, like the Homebrew Cask.
+
+#### Optional: separate app and backends
+
+To manage the app and backends separately, install the `corvus-qt` Cask instead:
+
+```sh
+brew tap ada-h00k/corvus
+brew install --cask corvus-qt
+brew install --cask corvus-cli
+brew install --cask corvus-matrix
+brew install qrencode
+```
+
+The `corvus-qt` Cask installs the plain app from the ZIP without bundled backends or `qrencode`. You can also download [`corvus-cli`](https://github.com/ada-h00k/corvus-cli/releases/latest) and [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix/releases/latest) from their releases pages.
 
 The app is ad-hoc signed, not notarized, so the first launch may require **right-click → Open**. Only do this if you trust the source.
 
@@ -152,7 +154,7 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 - **Join rooms and Spaces:** **Chat → Join group → Matrix → account**.
 - **Manage a room:** right-click it for **Invite …** or **Group settings …**. Your permissions are set by the homeserver.
 
-Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, and Windows setup), otherwise it looks for `corvus-cli` and `corvus-matrix` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.
+Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, Windows setup, and the macOS DMG or `corvus` Cask), otherwise it looks for `corvus-cli` and `corvus-matrix` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.
 
 ## Data and encryption
 
