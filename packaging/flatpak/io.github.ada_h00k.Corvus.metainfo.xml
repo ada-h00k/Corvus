@@ -15,22 +15,14 @@
 
   <description>
     <p>
-      Corvus is a native Qt 6 desktop messenger for Signal, Matrix and IRC. Link it to your Signal
-      account as an additional device, sign in with a Matrix account or connect to an IRC server,
-      and chat from your desktop.
+      Corvus is a modular desktop multi-messenger for Linux, Windows and macOS.
     </p>
     <ul>
-      <li>Read and send messages, including group chats, replies and reactions</li>
-      <li>Send and receive files, images, video and audio</li>
-      <li>Edit or delete messages, manage archived chats and disappearing messages</li>
-      <li>Desktop notifications, notification sounds and a tray icon</li>
-      <li>Encrypted local chat history, protected by the system keyring or a passphrase</li>
-      <li>Multiple accounts at the same time, with Signal, Matrix and IRC support; more protocols will follow later</li>
+      Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports Signal, Matrix and IRC. More protocols will follow.
     </ul>
     <p>
       This package includes corvus-cli, the Signal backend, corvus-matrix, the optional Matrix backend
-      and corvus-irc, the optional IRC backend. Corvus is an unofficial client and is not affiliated with
-      Signal.
+      and corvus-irc, the optional IRC backend.
     </p>
   </description>
 
