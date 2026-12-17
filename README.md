@@ -27,7 +27,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Messenger | Backend | Status |
 |---|---|---|
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
-| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable (v1.2) |
+| Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable |
 | IRC | [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) | Stable |
 | More protocols | | Planned |
 
