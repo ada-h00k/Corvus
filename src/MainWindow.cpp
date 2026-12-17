@@ -25,6 +25,7 @@
 #include "MatrixGroupDialog.h"
 #include "MatrixGroupSettingsDialog.h"
 #include "MatrixJoinDialog.h"
+#include "IrcJoinDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -3731,7 +3732,41 @@ void MainWindow::newIrcConversation(const QString &accountKey)
     showConversation();
 }
 
-// Chat > Join group > IRC > account: a channel name such as #corvus.
+// IRC command helpers. The composer treats a line starting with `/` as an
+// IRC command and keeps the usual slash commands working.
+static void showIrcText(QMainWindow *parent, const QString &title, const QString &text, bool warning)
+{
+    QMessageBox box(parent);
+    box.setWindowTitle(title);
+    box.setIcon(warning ? QMessageBox::Warning : QMessageBox::Information);
+    box.setTextFormat(Qt::PlainText);
+    box.setText(text);
+    box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+    box.exec();
+}
+
+static QString takeIrcToken(QString &rest)
+{
+    rest = rest.trimmed();
+    if (rest.isEmpty()) return QString();
+    int index = 0;
+    while (index < rest.size() && !rest.at(index).isSpace()) ++index;
+    const QString token = rest.left(index);
+    rest = rest.mid(index).trimmed();
+    return token;
+}
+
+static QString normalizeIrcChannelInput(QString channel)
+{
+    channel = channel.trimmed();
+    if (channel.isEmpty()) return QString();
+    if (!channel.startsWith(QLatin1Char('#')) && !channel.startsWith(QLatin1Char('&')))
+        channel.prepend(QLatin1Char('#'));
+    return channel;
+}
+
+// Chat > Join group > IRC > account: the channel list of the server, with a
+// filter and a field for entering a channel (and optional key) directly.
 void MainWindow::joinIrcChannel(const QString &accountKey)
 {
     const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Irc) : accountKey;
@@ -3741,32 +3776,61 @@ void MainWindow::joinIrcChannel(const QString &accountKey)
                              tr("IRC is not connected. Check the account in the Accounts menu."));
         return;
     }
-    bool ok = false;
-    QString channel = QInputDialog::getText(this, tr("Join channel"),
-                                            tr("Channel (e.g. #corvus):"), QLineEdit::Normal, QString(), &ok)
-                          .trimmed();
-    if (!ok || channel.isEmpty()) return;
-    if (!channel.startsWith(QLatin1Char('#')) && !channel.startsWith(QLatin1Char('&')))
-        channel.prepend(QLatin1Char('#'));
-    SignalCli *client = s->cli;
-    client->call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), channel}},
-                 [this, owner, channel](const QJsonValue &res, const QString &err) {
+    IrcJoinDialog dialog(*s->cli, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString channel = dialog.joinedChannel();
+    if (!channel.isEmpty()) openIrcChannel(owner, channel);
+}
+
+QString MainWindow::ircChannelKey(const QString &accountKey, const QString &channel) const
+{
+    const QString local = QStringLiteral("g:") + channel;
+    for (const QString &key : m_convs.keys()) {
+        if (Accounts::chatAccountKey(key) == accountKey &&
+            Accounts::chatLocalKey(key).compare(local, Qt::CaseInsensitive) == 0)
+            return key;
+    }
+    return Accounts::chatKey(accountKey, local);
+}
+
+void MainWindow::openIrcChannel(const QString &accountKey, const QString &channel)
+{
+    const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Irc) : accountKey;
+    if (owner.isEmpty() || channel.isEmpty()) return;
+    const QString key = ircChannelKey(owner, channel);
+    m_leftGroups.remove(key);
+    refreshGroups([this, key] {
+        if (!m_convs.contains(key)) return;
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    }, session(owner));
+}
+
+void MainWindow::joinIrcChannelByName(const QString &accountKey, const QString &channel, const QString &key)
+{
+    const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Irc) : accountKey;
+    AccountSession *s = session(owner);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("IRC"),
+                             tr("IRC is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QString normalized = normalizeIrcChannelInput(channel);
+    if (normalized.isEmpty()) return;
+    QJsonObject params;
+    params[QStringLiteral("roomId")] = normalized;
+    if (!key.trimmed().isEmpty()) params[QStringLiteral("key")] = key.trimmed();
+    s->cli->call(QStringLiteral("joinRoom"), params,
+                 [this, owner, normalized](const QJsonValue &res, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Join channel"),
                                  tr("Could not join the channel: %1").arg(err.toHtmlEscaped()));
             return;
         }
         const QString joined = res.toObject().value(QStringLiteral("roomId")).toString();
-        const QString id = joined.isEmpty() ? channel : joined;
-        const QString key = Accounts::chatKey(owner, QStringLiteral("g:") + id);
-        m_leftGroups.remove(key);
-        refreshGroups([this, key] {
-            if (!m_convs.contains(key)) return;
-            m_showArchived = false;
-            switchConversation(key);
-            refreshList();
-            showConversation();
-        }, session(owner));
+        openIrcChannel(owner, joined.isEmpty() ? normalized : joined);
     });
 }
 
@@ -3787,8 +3851,25 @@ void MainWindow::leaveIrcChannel(const QString &key)
     if (QMessageBox::question(this, tr("Leave channel"), tr("Leave %1?").arg(title))
         != QMessageBox::Yes)
         return;
+    leaveIrcChannelNow(key);
+}
+
+void MainWindow::leaveIrcChannelNow(const QString &key, const QString &reason)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Irc) return;
+    const QString local = Accounts::chatLocalKey(key);
+    if (!local.startsWith(QLatin1String("g:#")) && !local.startsWith(QLatin1String("g:&"))) return;
+    SignalCli &client = cliForChat(key);
+    if (!client.isRunning()) {
+        QMessageBox::warning(this, tr("IRC"),
+                             tr("IRC is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    QJsonObject params;
+    params[QStringLiteral("roomId")] = backendGroupId(key);
+    if (!reason.trimmed().isEmpty()) params[QStringLiteral("reason")] = reason.trimmed();
     const QString accountKey = Accounts::chatAccountKey(key);
-    client.call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), backendGroupId(key)}},
+    client.call(QStringLiteral("leaveRoom"), params,
                 [this, key, accountKey](const QJsonValue &, const QString &err) {
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Leave channel"),
@@ -3816,7 +3897,7 @@ void MainWindow::leaveIrcChannel(const QString &key)
 }
 
 // Right click on an IRC channel → Group settings …: IRC channels only have a topic.
-void MainWindow::openIrcChannelSettings(const QString &key)
+void MainWindow::setIrcTopic(const QString &key, const QString &topic)
 {
     if (Backends::kindOfConversation(key) != Backends::Kind::Irc) return;
     const QString local = Accounts::chatLocalKey(key);
@@ -3827,12 +3908,6 @@ void MainWindow::openIrcChannelSettings(const QString &key)
                              tr("IRC is not connected. Check the account in the Accounts menu."));
         return;
     }
-    const QString channel = local.mid(2);
-    bool ok = false;
-    const QString topic = QInputDialog::getText(this, tr("Channel topic"),
-                                                tr("Topic of %1:").arg(channel), QLineEdit::Normal,
-                                                m_groupInfos.value(key).description, &ok);
-    if (!ok) return;
     const QString accountKey = Accounts::chatAccountKey(key);
     client.call(QStringLiteral("updateRoom"),
                 {{QStringLiteral("roomId"), backendGroupId(key)}, {QStringLiteral("topic"), topic}},
@@ -3845,6 +3920,355 @@ void MainWindow::openIrcChannelSettings(const QString &key)
         if (m_groupInfos.contains(key)) m_groupInfos[key].description = topic;
         refreshGroups({}, session(accountKey));
     });
+}
+
+void MainWindow::openIrcChannelSettings(const QString &key)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Irc) return;
+    const QString local = Accounts::chatLocalKey(key);
+    if (!local.startsWith(QLatin1String("g:#")) && !local.startsWith(QLatin1String("g:&"))) return;
+    if (!cliForChat(key).isRunning()) {
+        QMessageBox::warning(this, tr("IRC"),
+                             tr("IRC is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QString channel = local.mid(2);
+    bool ok = false;
+    const QString topic = QInputDialog::getText(this, tr("Channel topic"),
+                                                tr("Topic of %1:").arg(channel), QLineEdit::Normal,
+                                                m_groupInfos.value(key).description, &ok);
+    if (!ok) return;
+    setIrcTopic(key, topic);
+}
+
+void MainWindow::openIrcConversationKey(const QString &key, const QString &title, bool group)
+{
+    const Conversation existing = conv(key, title, group);
+    if (existing.archived) setArchived(key, false);
+    m_showArchived = false;
+    switchConversation(key);
+    refreshList();
+    showConversation();
+}
+
+void MainWindow::sendIrcConversationMessage(const QString &key, const QString &title, bool group, const QString &text)
+{
+    openIrcConversationKey(key, title, group);
+    if (text.trimmed().isEmpty()) return;
+    m_ircLiteralSend = true;
+    m_input->setText(text);
+    sendMessage();
+    m_ircLiteralSend = false;
+}
+
+bool MainWindow::handleIrcCommand(const QString &text)
+{
+    if (Backends::kindOfConversation(m_current) != Backends::Kind::Irc) return false;
+    const QString raw = text.trimmed();
+    if (!raw.startsWith(QLatin1Char('/'))) return false;
+    QString rest = raw.mid(1);
+    const QString command = takeIrcToken(rest).toLower();
+    if (command.isEmpty()) return true;
+    const QString accountKey = Accounts::chatAccountKey(m_current);
+    const QString currentKey = m_current;
+    auto currentChannel = [&]() -> QString {
+        const QString local = Accounts::chatLocalKey(currentKey);
+        if (local.startsWith(QLatin1String("g:#")) || local.startsWith(QLatin1String("g:&")))
+            return local.mid(2);
+        return QString();
+    };
+    auto fail = [this](const QString &message) {
+        showIrcText(this, tr("IRC"), message, true);
+    };
+    auto sendRaw = [this, currentKey](const QString &line) {
+        SignalCli &client = cliForChat(currentKey);
+        if (!client.isRunning()) {
+            showIrcText(this, tr("IRC"),
+                        tr("IRC is not connected. Check the account in the Accounts menu."), true);
+            return;
+        }
+        client.call(QStringLiteral("command"), {{QStringLiteral("line"), line}},
+                    [this](const QJsonValue &, const QString &err) {
+            if (!err.isEmpty())
+                showIrcText(this, tr("IRC"),
+                            tr("Could not send the IRC command: %1").arg(err), true);
+        });
+    };
+
+    if (command == QLatin1String("join") || command == QLatin1String("j")) {
+        if (rest.trimmed().isEmpty()) {
+            joinIrcChannel(accountKey);
+            return true;
+        }
+        const QString channelList = takeIrcToken(rest);
+        const QString key = takeIrcToken(rest);
+        const QStringList channels = channelList.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (channels.isEmpty()) {
+            fail(tr("Usage: /join #channel [key]"));
+            return true;
+        }
+        for (QString channel : channels) {
+            channel = channel.trimmed();
+            if (!channel.isEmpty()) joinIrcChannelByName(accountKey, channel, key);
+        }
+        return true;
+    }
+    if (command == QLatin1String("part") || command == QLatin1String("leave")) {
+        QString channel = takeIrcToken(rest);
+        QString reason = rest.trimmed();
+        if (channel.startsWith(QLatin1Char('#')) || channel.startsWith(QLatin1Char('&'))) {
+            // The first token was the channel; the rest is the part message.
+        } else {
+            if (!channel.isEmpty())
+                reason = (channel + (reason.isEmpty() ? QString() : QStringLiteral(" ") + reason)).trimmed();
+            channel = currentChannel();
+        }
+        if (channel.isEmpty()) {
+            fail(tr("Not in a channel. Usage: /part [#channel] [reason]"));
+            return true;
+        }
+        const QString key = ircChannelKey(accountKey, channel);
+        leaveIrcChannelNow(key, reason);
+        return true;
+    }
+    if (command == QLatin1String("topic") || command == QLatin1String("t")) {
+        if (currentChannel().isEmpty()) {
+            fail(tr("Not in a channel."));
+            return true;
+        }
+        if (rest.trimmed().isEmpty())
+            openIrcChannelSettings(currentKey);
+        else
+            setIrcTopic(currentKey, rest.trimmed());
+        return true;
+    }
+    if (command == QLatin1String("nick") || command == QLatin1String("n")) {
+        const QString nick = takeIrcToken(rest);
+        if (nick.isEmpty() || !rest.trimmed().isEmpty()) {
+            fail(tr("Usage: /nick nickname"));
+            return true;
+        }
+        SignalCli &client = cliForChat(currentKey);
+        if (!client.isRunning()) {
+            fail(tr("IRC is not connected. Check the account in the Accounts menu."));
+            return true;
+        }
+        client.call(QStringLiteral("nick"), {{QStringLiteral("nick"), nick}},
+                    [this](const QJsonValue &, const QString &err) {
+            if (!err.isEmpty())
+                showIrcText(this, tr("IRC"), tr("Could not change the nickname: %1").arg(err), true);
+        });
+        return true;
+    }
+    if (command == QLatin1String("msg") || command == QLatin1String("query")) {
+        const QString target = takeIrcToken(rest);
+        const QString body = rest.trimmed();
+        if (target.isEmpty()) {
+            fail(tr("Usage: /msg target message"));
+            return true;
+        }
+        if (target.startsWith(QLatin1Char('#')) || target.startsWith(QLatin1Char('&'))) {
+            if (command == QLatin1String("query")) {
+                fail(tr("Usage: /query nickname [message]"));
+                return true;
+            }
+            const QString channel = normalizeIrcChannelInput(target);
+            const QString key = ircChannelKey(accountKey, channel);
+            const QString title = m_convs.contains(key) ? m_convs.value(key).title : channel;
+            sendIrcConversationMessage(key, title, true, body);
+        } else {
+            if (target.contains(QLatin1Char(',')) || target.contains(QLatin1Char(':'))) {
+                fail(tr("That is not a valid nickname."));
+                return true;
+            }
+            const QString key = Accounts::chatKey(accountKey, QStringLiteral("irc:") + target.toLower());
+            sendIrcConversationMessage(key, target, false, body);
+        }
+        return true;
+    }
+    if (command == QLatin1String("me")) {
+        fail(tr("Usage: /me action"));
+        return true;
+    }
+    if (command == QLatin1String("list") || command == QLatin1String("channels")) {
+        joinIrcChannel(accountKey);
+        return true;
+    }
+    if (command == QLatin1String("names")) {
+        QString channel = takeIrcToken(rest);
+        if (channel.isEmpty()) channel = currentChannel();
+        if (channel.isEmpty()) {
+            fail(tr("Usage: /names [#channel]"));
+            return true;
+        }
+        const QString normalized = normalizeIrcChannelInput(channel);
+        SignalCli &client = cliForChat(currentKey);
+        if (!client.isRunning()) {
+            fail(tr("IRC is not connected. Check the account in the Accounts menu."));
+            return true;
+        }
+        client.call(QStringLiteral("names"), {{QStringLiteral("channel"), normalized}},
+                    [this, normalized](const QJsonValue &res, const QString &err) {
+            if (!err.isEmpty()) {
+                showIrcText(this, tr("Names"), tr("Could not list the names: %1").arg(err), true);
+                return;
+            }
+            QStringList names;
+            for (const QJsonValue &value : res.toObject().value(QStringLiteral("names")).toArray())
+                names << value.toString();
+            QString shown = res.toObject().value(QStringLiteral("channel")).toString();
+            if (shown.isEmpty()) shown = normalized;
+            showIrcText(this, tr("Names in %1").arg(shown),
+                        names.isEmpty() ? tr("No one is in this channel.") : names.join(QStringLiteral(", ")), false);
+        });
+        return true;
+    }
+    if (command == QLatin1String("whois")) {
+        const QString nick = takeIrcToken(rest);
+        if (nick.isEmpty()) {
+            fail(tr("Usage: /whois nickname"));
+            return true;
+        }
+        SignalCli &client = cliForChat(currentKey);
+        if (!client.isRunning()) {
+            fail(tr("IRC is not connected. Check the account in the Accounts menu."));
+            return true;
+        }
+        client.call(QStringLiteral("whois"), {{QStringLiteral("nick"), nick}},
+                    [this, nick](const QJsonValue &res, const QString &err) {
+            if (!err.isEmpty()) {
+                showIrcText(this, tr("WHOIS %1").arg(nick),
+                            tr("Could not query %1: %2").arg(nick, err), true);
+                return;
+            }
+            QStringList lines;
+            for (const QJsonValue &value : res.toObject().value(QStringLiteral("lines")).toArray())
+                lines << value.toString();
+            if (lines.isEmpty()) lines << tr("No information available.");
+            QString shown = res.toObject().value(QStringLiteral("nick")).toString();
+            if (shown.isEmpty()) shown = nick;
+            showIrcText(this, tr("WHOIS %1").arg(shown), lines.join(QLatin1Char('\n')), false);
+        });
+        return true;
+    }
+    if (command == QLatin1String("invite")) {
+        QString first = takeIrcToken(rest);
+        QString second = takeIrcToken(rest);
+        QString nick = first;
+        QString channel = second;
+        if (nick.startsWith(QLatin1Char('#')) || nick.startsWith(QLatin1Char('&'))) {
+            channel = first;
+            nick = second;
+        }
+        if (channel.isEmpty()) channel = currentChannel();
+        if (nick.isEmpty() || channel.isEmpty()) {
+            fail(tr("Usage: /invite nickname [#channel]"));
+            return true;
+        }
+        sendRaw(QStringLiteral("INVITE %1 %2").arg(nick, normalizeIrcChannelInput(channel)));
+        return true;
+    }
+    if (command == QLatin1String("kick")) {
+        const QString first = takeIrcToken(rest);
+        QString channel;
+        QString nick;
+        if (first.startsWith(QLatin1Char('#')) || first.startsWith(QLatin1Char('&'))) {
+            channel = first;
+            nick = takeIrcToken(rest);
+        } else {
+            channel = currentChannel();
+            nick = first;
+        }
+        const QString reason = rest.trimmed();
+        if (nick.isEmpty() || channel.isEmpty()) {
+            fail(tr("Usage: /kick [#channel] nickname [reason]"));
+            return true;
+        }
+        QString line = QStringLiteral("KICK %1 %2").arg(normalizeIrcChannelInput(channel), nick);
+        if (!reason.isEmpty()) line += QStringLiteral(" :") + reason;
+        sendRaw(line);
+        return true;
+    }
+    if (command == QLatin1String("op") || command == QLatin1String("deop") ||
+        command == QLatin1String("voice") || command == QLatin1String("devoice")) {
+        const QString nick = takeIrcToken(rest);
+        const QString channel = currentChannel();
+        if (nick.isEmpty() || channel.isEmpty()) {
+            fail(tr("Usage: /%1 nickname").arg(command));
+            return true;
+        }
+        const QString mode = command == QLatin1String("op") ? QStringLiteral("+o")
+                           : command == QLatin1String("deop") ? QStringLiteral("-o")
+                           : command == QLatin1String("voice") ? QStringLiteral("+v")
+                                                                 : QStringLiteral("-v");
+        sendRaw(QStringLiteral("MODE %1 %2 %3").arg(channel, mode, nick));
+        return true;
+    }
+    if (command == QLatin1String("mode")) {
+        if (rest.trimmed().isEmpty()) {
+            fail(tr("Usage: /mode target modes…"));
+            return true;
+        }
+        sendRaw(QStringLiteral("MODE ") + rest.trimmed());
+        return true;
+    }
+    if (command == QLatin1String("away")) {
+        sendRaw(rest.trimmed().isEmpty() ? QStringLiteral("AWAY")
+                                         : QStringLiteral("AWAY :") + rest.trimmed());
+        return true;
+    }
+    if (command == QLatin1String("notice")) {
+        const QString target = takeIrcToken(rest);
+        const QString body = rest.trimmed();
+        if (target.isEmpty() || body.isEmpty()) {
+            fail(tr("Usage: /notice target message"));
+            return true;
+        }
+        sendRaw(QStringLiteral("NOTICE %1 :%2").arg(target, body));
+        return true;
+    }
+    if (command == QLatin1String("quit")) {
+        const QString reason = rest.trimmed();
+        sendRaw(reason.isEmpty() ? QStringLiteral("QUIT") : QStringLiteral("QUIT :") + reason);
+        return true;
+    }
+    if (command == QLatin1String("raw")) {
+        QString line = rest.trimmed();
+        if (line.startsWith(QLatin1Char('/'))) line = line.mid(1).trimmed();
+        if (line.isEmpty()) {
+            fail(tr("Usage: /raw IRC command"));
+            return true;
+        }
+        sendRaw(line);
+        return true;
+    }
+    if (command == QLatin1String("help")) {
+        showIrcText(this, tr("IRC commands"),
+                    tr("/join [#channel [key]]          join a channel\n"
+                       "/part [#channel] [reason]       leave a channel\n"
+                       "/topic [text]                   show or change the topic\n"
+                       "/me action                      send an action\n"
+                       "/msg target text                send a message\n"
+                       "/query nickname [text]          open a private chat\n"
+                       "/nick nickname                  change your nickname\n"
+                       "/list                           show the channel list\n"
+                       "/names [#channel]               list the users in a channel\n"
+                       "/whois nickname                 show information about a user\n"
+                       "/invite nickname [#channel]     invite a user\n"
+                       "/kick [#channel] nickname [reason]\n"
+                       "/mode target modes…             change modes\n"
+                       "/op, /deop, /voice, /devoice nickname\n"
+                       "/away [message]                 set or clear the away status\n"
+                       "/notice target text             send a notice\n"
+                       "/raw line                       send a raw IRC command\n"
+                       "/quit [reason]                  disconnect"),
+                    false);
+        return true;
+    }
+
+    // Unknown slash commands are sent as raw IRC commands, like other IRC clients do.
+    sendRaw(rest.trimmed().isEmpty() ? command : command + QStringLiteral(" ") + rest.trimmed());
+    return true;
 }
 
 // Right click on a Matrix group → Invite …: check people from the contacts or
@@ -8469,17 +8893,36 @@ void MainWindow::sendMessage()
     const Conversation c = m_convs.value(m_current);
     const bool ircChat = Backends::kindOfConversation(c.key) == Backends::Kind::Irc;
     const PreparedComposerMessage prepared = prepareComposerMessage(rawText, m_input->textStyles(), rawMentionRanges, c.isGroup);
-    const QString text = prepared.text;
+    QString text = prepared.text;
     const QJsonArray textStyles = prepared.textStyles;
     const QList<MentionRange> mentions = prepared.mentions;
     if (text.isEmpty() && m_pendingFiles.isEmpty()) return;
     if (m_convs.value(m_current).blocked) {
         return;
     }
+    bool ircAction = false;
     if (ircChat) {
         if (!m_pendingFiles.isEmpty()) {
             QMessageBox::information(this, tr("IRC"), tr("Attachments are not supported in IRC chats."));
             return;
+        }
+        if (!m_ircLiteralSend && text.startsWith(QLatin1Char('/'))) {
+            if (text.compare(QStringLiteral("/me"), Qt::CaseInsensitive) == 0 ||
+                text.startsWith(QStringLiteral("/me "), Qt::CaseInsensitive)) {
+                const QString actionText = text.mid(3).trimmed();
+                if (actionText.isEmpty()) {
+                    QMessageBox::information(this, tr("IRC"), tr("Usage: /me action"));
+                    return;
+                }
+                text = actionText;
+                ircAction = true;
+            } else {
+                m_input->clear();
+                m_replyQuote = Quote();
+                updateReplyBar();
+                handleIrcCommand(text);
+                return;
+            }
         }
         if (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
             QMessageBox::information(this, tr("IRC"), tr("IRC messages can only be one line."));
@@ -8519,6 +8962,7 @@ void MainWindow::sendMessage()
         const QJsonArray nativeMentions = mentionCliArguments(mentions);
         if (!nativeMentions.isEmpty()) p[QStringLiteral("mention")] = nativeMentions;
     }
+    if (ircAction) p[QStringLiteral("action")] = true;
 
     LinkPreview previewForSend;
     const QString textPreviewUrl = ircChat ? QString() : firstHttpsLink(text);

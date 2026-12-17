@@ -309,8 +309,16 @@ private:
     void joinMatrixGroup(const QString &accountKey = QString());       // Chat > Join group > Matrix > account
     void newIrcConversation(const QString &accountKey = QString());    // Chat > New conversation > IRC > account
     void joinIrcChannel(const QString &accountKey = QString());        // Chat > Join group > IRC > account
+    void joinIrcChannelByName(const QString &accountKey, const QString &channel, const QString &key = QString());
+    void openIrcChannel(const QString &accountKey, const QString &channel);
     void leaveIrcChannel(const QString &key);                          // right click on an IRC channel → Leave channel
+    void leaveIrcChannelNow(const QString &key, const QString &reason = QString());
     void openIrcChannelSettings(const QString &key);                   // right click on an IRC channel → Group settings …
+    void setIrcTopic(const QString &key, const QString &topic);
+    QString ircChannelKey(const QString &accountKey, const QString &channel) const;
+    void openIrcConversationKey(const QString &key, const QString &title, bool group);
+    void sendIrcConversationMessage(const QString &key, const QString &title, bool group, const QString &text);
+    bool handleIrcCommand(const QString &text);
     void openMatrixGroup(const QString &roomId, const QString &accountKey = QString()); // opens a room the backend just created or joined
     void inviteToGroup(const QString &key);      // right click on a Matrix group → Invite …
     // Device verification: Corvus starts the flow and follows it with a dialog.
@@ -647,6 +655,7 @@ private:
     int m_connectGen = 0; // invalidates callbacks of an older connect attempt
     int m_matrixConnectGen = 0; // the same for the Matrix backend
     int m_ircConnectGen = 0;    // the same for the IRC backend
+    bool m_ircLiteralSend = false; // a /msg or /query send must not be parsed as a command again
     Appearance m_appearance;
     NotificationSettings m_notify;
     SoundPlayer *m_sound = nullptr;
