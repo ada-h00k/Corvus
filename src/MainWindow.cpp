@@ -27,6 +27,8 @@
 #include "MatrixJoinDialog.h"
 #include "IrcJoinDialog.h"
 #include "XmppAccountDialog.h"
+#include "XmppGroupDialog.h"
+#include "XmppJoinDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -4049,7 +4051,35 @@ void MainWindow::newXmppConversation(const QString &accountKey)
     showConversation();
 }
 
-// Chat → Join group → XMPP → account: join a MUC room by its room JID.
+// Chat → New group → XMPP → account: the backend discovers the MUC service
+// and creates a new room there.
+void MainWindow::newXmppGroup(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Xmpp) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("XMPP"),
+                             tr("XMPP is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    XmppGroupDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    QJsonObject params;
+    params[QStringLiteral("name")] = dialog.groupName();
+    if (!dialog.topic().isEmpty()) params[QStringLiteral("topic")] = dialog.topic();
+    const QString createdBy = s->key;
+    s->cli->call(QStringLiteral("createRoom"), params, [this, createdBy](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("New XMPP group"),
+                                 tr("Could not create the group: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        const QString room = res.toObject().value(QStringLiteral("roomId")).toString();
+        if (!room.isEmpty()) openXmppRoom(createdBy, room);
+    });
+}
+
+// Chat → Join group → XMPP → account: pick a room from the server's MUC
+// service or enter a room JID directly.
 void MainWindow::joinXmppRoom(const QString &accountKey)
 {
     const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Xmpp) : accountKey;
@@ -4059,28 +4089,10 @@ void MainWindow::joinXmppRoom(const QString &accountKey)
                              tr("XMPP is not connected. Check the account in the Accounts menu."));
         return;
     }
-    bool ok = false;
-    const QString room = QInputDialog::getText(this, tr("Join XMPP room"),
-                                               tr("Room address (JID):"), QLineEdit::Normal,
-                                               QStringLiteral("room@conference.example.org"), &ok)
-                             .trimmed().toLower();
-    if (!ok || room.isEmpty()) return;
-    if (!room.contains(QLatin1Char('@')) || room.contains(QLatin1Char('/')) ||
-        room.contains(QLatin1Char(' '))) {
-        QMessageBox::warning(this, tr("Join XMPP room"),
-                             tr("Enter a room JID such as room@conference.example.org."));
-        return;
-    }
-    s->cli->call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), room}},
-                 [this, owner, room](const QJsonValue &res, const QString &err) {
-        if (!err.isEmpty()) {
-            QMessageBox::warning(this, tr("Join room"),
-                                 tr("Could not join the room: %1").arg(err.toHtmlEscaped()));
-            return;
-        }
-        const QString joined = res.toObject().value(QStringLiteral("roomId")).toString();
-        openXmppRoom(owner, joined.isEmpty() ? room : joined);
-    });
+    XmppJoinDialog dialog(*s->cli, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString room = dialog.joinedRoomId();
+    if (!room.isEmpty()) openXmppRoom(owner, room);
 }
 
 void MainWindow::openXmppRoom(const QString &accountKey, const QString &room)
@@ -11257,7 +11269,7 @@ void MainWindow::updateChatMenuActions()
     // Invitations are a Signal group feature: the entry goes with that backend.
     if (m_invitesAction) m_invitesAction->setVisible(signal);
     if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
-    if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix);
+    if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix || xmpp);
     if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
     rebuildChatAccountMenus();
 }
@@ -11283,8 +11295,8 @@ void MainWindow::rebuildChatAccountMenus()
         bool shortcutAssigned = false;
         for (const Backends::Kind kind : Backends::all()) {
             if (!Backends::enabled(kind) || Backends::resolve(kind).isEmpty()) continue;
-            // IRC and XMPP have rooms/channels, but no notion of creating a group here.
-            if ((kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) && target.menu == m_newGroupMenu)
+            // IRC has channels, but no notion of creating a group here.
+            if (kind == Backends::Kind::Irc && target.menu == m_newGroupMenu)
                 continue;
             const QString backend = Backends::id(kind);
             QMenu *backendMenu = menu->addMenu(Backends::name(kind));
@@ -11316,8 +11328,10 @@ void MainWindow::rebuildChatAccountMenus()
                 } else if (target.menu == m_newGroupMenu) {
                     if (kind == Backends::Kind::Signal)
                         connect(action, &QAction::triggered, this, [this, accountKey] { newGroup(accountKey); });
-                    else
+                    else if (kind == Backends::Kind::Matrix)
                         connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixGroup(accountKey); });
+                    else if (kind == Backends::Kind::Xmpp)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newXmppGroup(accountKey); });
                 } else {
                     if (kind == Backends::Kind::Signal)
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinGroupByLink(accountKey); });

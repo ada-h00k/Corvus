@@ -185,7 +185,8 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 ## Using XMPP
 
 - **Sign in:** **Accounts → XMPP → Add account …**. Enter the bare Jabber ID and password; the server field is optional and skips SRV discovery.
-- **Join rooms:** **Chat → Join group → XMPP → account** joins a MUC room by its room JID.
+- **Join rooms:** **Chat → Join group → XMPP → account** shows the public rooms of the server's group chat service and joins the selected room or a room JID entered by hand.
+- **New group:** **Chat → New group → XMPP → account** creates a new MUC room with a name and optional topic.
 - **Direct chats:** **Chat → New conversation → XMPP → account** starts a chat with a bare JID.
 - **Unencrypted sending:** when OMEMO is not available, Corvus asks before sending plaintext. Turn on **Never send unencrypted** in the account menu to refuse plaintext without asking.
 

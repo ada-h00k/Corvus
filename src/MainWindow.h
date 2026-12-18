@@ -319,6 +319,7 @@ private:
     void setIrcTopic(const QString &key, const QString &topic);
     QString ircChannelKey(const QString &accountKey, const QString &channel) const;
     void newXmppConversation(const QString &accountKey = QString());     // Chat > New conversation > XMPP > account
+    void newXmppGroup(const QString &accountKey = QString());            // Chat > New group > XMPP > account
     void joinXmppRoom(const QString &accountKey = QString());           // Chat > Join group > XMPP > account
     void openXmppRoom(const QString &accountKey, const QString &room);
     void leaveXmppRoom(const QString &key);                             // right click on an XMPP room → Leave room
