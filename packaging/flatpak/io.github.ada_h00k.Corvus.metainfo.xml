@@ -52,6 +52,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.2.2" date="2026-12-18">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.2</url>
+      <description>
+        <p>Release 2.2.2.</p>
+        <p>corvus-xmpp 1.1.2 keeps the XMPP contact list in sync with the server roster, so accepted contacts are not shown as new message requests after a restart.</p>
+        <p>Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.2.</p>
+      </description>
+    </release>
     <release version="2.2.1" date="2026-12-18">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.1</url>
       <description>

@@ -62,11 +62,11 @@ env:
   # corvus-xmpp is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_XMPP_VERSION: "1.1.1"
-  CORVUS_XMPP_COMMIT: "8340e68797562a924c8205ae3b5041d48cc762c9"
-  CORVUS_XMPP_LINUX_SHA256: "167c71c5889e467627201f1d944eda3549eca8cda6db6068ab6dfa5af80bfce6"
-  CORVUS_XMPP_MACOS_SHA256: "5ebcc1811c742fb2539454d8ce720eabfd93e00497ce5216cae3c860bafc86c1"
-  CORVUS_XMPP_WINDOWS_SHA256: "17384eca0adf1e5ca9f4c0df9b16928661d687b21e5da85ae9a4b32a2f4edff4"
+  CORVUS_XMPP_VERSION: "1.1.2"
+  CORVUS_XMPP_COMMIT: "dd44ed779fd9be95f099250f86d86f0c1e46f2ef"
+  CORVUS_XMPP_LINUX_SHA256: "ce05889fad56357e20af4e8974df8abad52ab61c7ee38c13ab6ecab228f4b90f"
+  CORVUS_XMPP_MACOS_SHA256: "d1d655473d6dfb68f10a3dbba17d9e29ac9799877d62e661ddc35474adad0435"
+  CORVUS_XMPP_WINDOWS_SHA256: "e0c35a50167c4cfc50dbae3a3ca147161dab717a93e8910f7e6ae52a6d7aa9d5"
 
 jobs:
   build:
@@ -2373,9 +2373,10 @@ jobs:
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Changes:
+            - corvus-xmpp 1.1.2 keeps the XMPP contact list in sync with the server roster. Starting a chat or accepting a request adds the contact to the server roster, and the roster is loaded at login, so accepted contacts are no longer shown as new message requests after a restart.
             - Corvus supports XMPP in addition to Signal, Matrix and IRC. XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.
-            - Corvus bundles corvus-xmpp 1.1.1 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
-            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.1.
+            - Corvus bundles corvus-xmpp 1.1.2 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
+            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.2.
 
 
             Version: `${{ github.ref_name }}`

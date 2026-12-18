@@ -286,8 +286,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-xmpp.git
-        tag: v1.1.1
-        commit: 8340e68797562a924c8205ae3b5041d48cc762c9
+        tag: v1.1.2
+        commit: dd44ed779fd9be95f099250f86d86f0c1e46f2ef
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -312,7 +312,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.2.1
+        tag: v2.2.2
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
