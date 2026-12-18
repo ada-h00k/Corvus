@@ -30,7 +30,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
 | Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable |
 | IRC | [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) | Stable |
-| XMPP | [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) | Preview (OMEMO 2, install separately) |
+| XMPP | [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) | Preview (OMEMO 2) |
 | More protocols | | Planned |
 
 - **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only, Matrix-only, IRC-only or XMPP-only client.
@@ -86,9 +86,9 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 
 | Package | Signal (`corvus-cli`) | Matrix (`corvus-matrix`) | IRC (`corvus-irc`) | XMPP (`corvus-xmpp`) |
 |---|---|---|---|---|
-| Flatpak, AppImage | Included | Included | Included | Install separately |
-| Windows setup | Included | Included | Included | Install separately |
-| macOS DMG / Homebrew cask `corvus` (recommended) | Included | Included | Included | Install separately |
+| Flatpak, AppImage | Included | Included | Included | Included |
+| Windows setup | Included | Included | Included | Included |
+| macOS DMG / Homebrew cask `corvus` (recommended) | Included | Included | Included | Included |
 | macOS Homebrew cask `corvus-qt` (zip) | Install separately | Install separately | Install separately | Install separately |
 | Linux installer, Arch package | Install separately | Install separately | Install separately | Install separately |
 
@@ -105,7 +105,7 @@ flatpak remote-add --if-not-exists --user flatpark https://dl.flatpark.org/flatp
 flatpak install --user flatpark io.github.ada_h00k.Corvus
 ```
 
-All three backends and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
+All four backends (`corvus-cli`, `corvus-matrix`, `corvus-irc` and `corvus-xmpp`) and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
 
 #### AppImage
 
@@ -116,13 +116,13 @@ chmod +x corvus-linux-x86_64.AppImage
 ./corvus-linux-x86_64.AppImage
 ```
 
-Qt and all three backends are bundled. Add `--install` to create an application menu entry, or `--uninstall` to remove it.
+Qt and all four backends are bundled. Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
 ### Windows 11 or newer (x86_64)
 
 - **Setup:** run `corvus-windows-x64-setup.exe`.
 
-The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix and [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC, so all three backends work without separate downloads. The setup isn't code-signed, so SmartScreen may show a warning.
+The setup includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC and [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) for XMPP, so all four backends work without separate downloads. The setup isn't code-signed, so SmartScreen may show a warning.
 
 ### macOS (Apple silicon)
 
@@ -133,11 +133,11 @@ brew tap ada-h00k/corvus
 brew install --cask corvus
 ```
 
-The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC and `qrencode`, so nothing else is needed.
+The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. The app includes [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) for Signal, [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) for Matrix, [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) for IRC, [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) for XMPP and `qrencode`, so nothing else is needed.
 
 #### DMG
 
-Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes all three backends and `qrencode`, like the Homebrew Cask.
+Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes all four backends and `qrencode`, like the Homebrew Cask.
 
 #### Optional: separate app and backends
 
@@ -151,7 +151,7 @@ brew install --cask corvus-matrix
 brew install qrencode
 ```
 
-The `corvus-qt` Cask installs the plain app from the ZIP without bundled backends or `qrencode`. You can also download [`corvus-cli`](https://github.com/ada-h00k/corvus-cli/releases/latest), [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix/releases/latest) and [`corvus-irc`](https://github.com/ada-h00k/corvus-irc/releases/latest) from their releases pages and put them on your `PATH`.
+The `corvus-qt` Cask installs the plain app from the ZIP without bundled backends or `qrencode`. You can also download [`corvus-cli`](https://github.com/ada-h00k/corvus-cli/releases/latest), [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix/releases/latest), [`corvus-irc`](https://github.com/ada-h00k/corvus-irc/releases/latest) and [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp/releases/latest) from their releases pages and put them on your `PATH`.
 
 The app is ad-hoc signed, not notarized, so the first launch may require **right-click → Open**. Only do this if you trust the source.
 

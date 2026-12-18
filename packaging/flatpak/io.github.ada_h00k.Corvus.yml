@@ -270,6 +270,29 @@ modules:
           tag-pattern: ^v(\d+\.\d+\.\d+)$
       - corvus-irc-cargo-sources.json
 
+  # The optional XMPP backend. It is pinned to a published release tag and its
+  # commit, never to the main branch; release.yml pins the same release.
+  - name: corvus-xmpp
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      env:
+        CARGO_HOME: /run/build/corvus-xmpp/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+    build-commands:
+      - cargo build --release --offline --locked
+      - install -Dm755 target/release/corvus-xmpp /app/bin/corvus-xmpp
+    sources:
+      - type: git
+        url: https://github.com/ada-h00k/corvus-xmpp.git
+        tag: v1.1.1
+        commit: 8340e68797562a924c8205ae3b5041d48cc762c9
+        x-checker-data:
+          type: git
+          tag-pattern: ^v(\d+\.\d+\.\d+)$
+      - corvus-xmpp-cargo-sources.json
+
   - name: corvus
     buildsystem: cmake-ninja
     builddir: true
@@ -289,7 +312,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.2.0
+        tag: v2.2.1
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
