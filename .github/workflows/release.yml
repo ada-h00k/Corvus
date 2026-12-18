@@ -62,11 +62,11 @@ env:
   # corvus-xmpp is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_XMPP_VERSION: "1.1.2"
-  CORVUS_XMPP_COMMIT: "dd44ed779fd9be95f099250f86d86f0c1e46f2ef"
-  CORVUS_XMPP_LINUX_SHA256: "ce05889fad56357e20af4e8974df8abad52ab61c7ee38c13ab6ecab228f4b90f"
-  CORVUS_XMPP_MACOS_SHA256: "d1d655473d6dfb68f10a3dbba17d9e29ac9799877d62e661ddc35474adad0435"
-  CORVUS_XMPP_WINDOWS_SHA256: "e0c35a50167c4cfc50dbae3a3ca147161dab717a93e8910f7e6ae52a6d7aa9d5"
+  CORVUS_XMPP_VERSION: "1.1.3"
+  CORVUS_XMPP_COMMIT: "0fc5b88bce1b809ebf7786b33d4b1e9d20b60b3b"
+  CORVUS_XMPP_LINUX_SHA256: "efe848a33a0973de703f15e358a43cdbd8d715d2e6fdb14826a7de234699d959"
+  CORVUS_XMPP_MACOS_SHA256: "d92ae66c7f93ee0f65b4f633415d553f0eec4d509335e5cc752246db7a476c74"
+  CORVUS_XMPP_WINDOWS_SHA256: "e7df4cb51fd2f936b77f94df64864509197e9c54738b8cd102f9ab6bc7e71ec9"
 
 jobs:
   build:
@@ -2373,10 +2373,10 @@ jobs:
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Changes:
-            - corvus-xmpp 1.1.2 keeps the XMPP contact list in sync with the server roster. Starting a chat or accepting a request adds the contact to the server roster, and the roster is loaded at login, so accepted contacts are no longer shown as new message requests after a restart.
+            - corvus-xmpp 1.1.3 fixes XMPP contact requests. Accepting a request now works on servers that answer roster requests from the account JID, and local server components such as pubsub services are handled automatically. The message requests dialog no longer crashes when it is closed while a request is still running.
             - Corvus supports XMPP in addition to Signal, Matrix and IRC. XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.
-            - Corvus bundles corvus-xmpp 1.1.2 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
-            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.2.
+            - Corvus bundles corvus-xmpp 1.1.3 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
+            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.3.
 
 
             Version: `${{ github.ref_name }}`

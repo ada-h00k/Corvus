@@ -52,6 +52,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.2.3" date="2026-12-18">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.3</url>
+      <description>
+        <p>Release 2.2.3.</p>
+        <p>corvus-xmpp 1.1.3 fixes XMPP contact requests. Accepting a request now works on servers that answer roster requests from the account JID, and local server components such as pubsub services are handled automatically. The message requests dialog no longer crashes when it is closed while a request is still running.</p>
+        <p>Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.3.</p>
+      </description>
+    </release>
     <release version="2.2.2" date="2026-12-18">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.2</url>
       <description>

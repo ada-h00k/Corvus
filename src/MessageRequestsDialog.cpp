@@ -3,6 +3,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidgetItem>
+#include <QPointer>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -84,13 +85,18 @@ void MessageRequestsDialog::accept(const QString &key)
         removeRow(key);
         return;
     }
-    m_accept(key, [this, key](const QString &err) {
+    // The backend may answer after the dialog has been closed; do not touch
+    // the destroyed dialog in that case.
+    QPointer<MessageRequestsDialog> self(this);
+    m_accept(key, [self, key](const QString &err) {
+        if (!self) return;
         if (err.isEmpty()) {
-            emit accepted(key);
-            removeRow(key);
-        } else if (m_status) {
-            m_status->setText(tr("Could not accept the request: %1").arg(err));
-            m_status->show();
+            emit self->accepted(key);
+            self->removeRow(key);
+        } else if (self->m_status) {
+            self->m_status->setText(
+                MessageRequestsDialog::tr("Could not accept the request: %1").arg(err));
+            self->m_status->show();
         }
     });
 }
@@ -102,13 +108,16 @@ void MessageRequestsDialog::decline(const QString &key)
         removeRow(key);
         return;
     }
-    m_decline(key, [this, key](const QString &err) {
+    QPointer<MessageRequestsDialog> self(this);
+    m_decline(key, [self, key](const QString &err) {
+        if (!self) return;
         if (err.isEmpty()) {
-            emit declined(key);
-            removeRow(key);
-        } else if (m_status) {
-            m_status->setText(tr("Could not decline the request: %1").arg(err));
-            m_status->show();
+            emit self->declined(key);
+            self->removeRow(key);
+        } else if (self->m_status) {
+            self->m_status->setText(
+                MessageRequestsDialog::tr("Could not decline the request: %1").arg(err));
+            self->m_status->show();
         }
     });
 }
@@ -119,13 +128,16 @@ void MessageRequestsDialog::block(const QString &key)
         decline(key);
         return;
     }
-    m_block(key, [this, key](const QString &err) {
+    QPointer<MessageRequestsDialog> self(this);
+    m_block(key, [self, key](const QString &err) {
+        if (!self) return;
         if (err.isEmpty()) {
-            emit blockedContact(key);
-            removeRow(key);
-        } else if (m_status) {
-            m_status->setText(tr("Could not block the contact: %1").arg(err));
-            m_status->show();
+            emit self->blockedContact(key);
+            self->removeRow(key);
+        } else if (self->m_status) {
+            self->m_status->setText(
+                MessageRequestsDialog::tr("Could not block the contact: %1").arg(err));
+            self->m_status->show();
         }
     });
 }
