@@ -37,6 +37,8 @@ public:
     void setUsernameSectionVisible(bool visible);
     // Read-only pages (IRC) show the profile without offering changes.
     void setEditable(bool editable);
+    // XMPP profiles keep the Jabber ID read-only but still allow changing the avatar.
+    void setAvatarEditable(bool editable);
     // Text shown while no backend connection is available.
     void setOfflineText(const QString &text);
     // What the top line shows, e.g. "Account: +49151…" or "@alice:example.org".
@@ -69,4 +71,5 @@ private:
     QLabel *m_accountLabel;
     QLabel *m_nameHint;
     bool m_editable = true;
+    bool m_avatarEditable = true;
 };

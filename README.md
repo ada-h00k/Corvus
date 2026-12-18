@@ -188,6 +188,7 @@ Check for backend updates under **Help → Check for backend update**. Bundled b
 - **Join rooms:** **Chat → Join group → XMPP → account** shows the public rooms of the server's group chat service and joins the selected room or a room JID entered by hand.
 - **New group:** **Chat → New group → XMPP → account** creates a new MUC room with a name and optional topic.
 - **Direct chats:** **Chat → New conversation → XMPP → account** starts a chat with a bare JID.
+- **Profile avatar:** **Accounts → XMPP → account → Profile …** lets you choose or remove your avatar. Corvus sends it as a small PNG; the avatar is published with XEP-0084 (and mirrored to the vCard by servers with `mod_avatar`).
 - **Unencrypted sending:** when OMEMO is not available, Corvus asks before sending plaintext. Turn on **Never send unencrypted** in the account menu to refuse plaintext without asking.
 
 Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, Windows setup, and the macOS DMG or `corvus` Cask), otherwise it looks for `corvus-cli`, `corvus-matrix`, `corvus-irc` and `corvus-xmpp` on your `PATH`. An executable you chose manually is always kept. A backend that is not installed is simply not offered.

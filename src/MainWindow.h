@@ -548,9 +548,10 @@ private:
     void loadSignalUsername(); // username, display name and avatar of the Signal account
     void loadOwnAvatar();
     void applySignalUsername(const QString &username);
-    void loadMatrixProfile(); // display name and avatar of the Matrix account
-    void sendMatrixProfileUpdate(const QJsonObject &params, const QString &successMessage,
-                                 const std::function<void()> &onSuccess = {});
+    void loadBackendProfile(Backends::Kind kind); // display name and avatar of a Matrix or XMPP account
+    void sendBackendProfileUpdate(Backends::Kind kind, const QJsonObject &params,
+                                  const QString &successMessage,
+                                  const std::function<void()> &onSuccess = {});
     void reportProfileStatus(const QString &message, bool error);
 
     QPointer<AccountsDialog> m_accountsDialog;

@@ -12656,9 +12656,23 @@ void MainWindow::applySignalUsername(const QString &username)
     });
 }
 
-// Accounts → Signal/Matrix → <account> → Profile …: the profile of one account in its own window.
-// The Signal half is the page the settings window used to have; the Matrix half shows
-// the same page without the Signal username, because a Matrix account has none.
+// XEP-0084 publishes PNG avatars. Scale the chosen picture to at most 96 px and store
+// it as PNG in the temporary directory; an empty result means it could not be read.
+static QString prepareXmppAvatar(const QString &path, const QString &dir)
+{
+    const QImage source(path);
+    if (source.isNull()) return {};
+    const QImage prepared = source.width() > 96 || source.height() > 96
+                                ? source.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                                : source;
+    const QString out = dir + QStringLiteral("/avatar-") +
+                        QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png");
+    return prepared.save(out, "PNG") ? out : QString();
+}
+
+// Accounts → <protocol> → <account> → Profile …: the profile of one account in its own window.
+// Signal has a username, Matrix has a display name and an avatar; XMPP shows the
+// Jabber ID and lets the user change the avatar only.
 void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
 {
     const QString requestedKey = accountKey.isEmpty() ? primaryAccountKey(kind) : accountKey;
@@ -12680,12 +12694,13 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
     auto *page = new ProfilePage;
     page->setUsernameSectionVisible(signal);
     page->setEditable(!irc && !xmpp);
+    page->setAvatarEditable(!irc);
     page->setDisplayNameHint(signal ? tr("Name shown to your Signal contacts:")
                                     : irc ? tr("Nickname on this IRC server:")
                                     : xmpp ? tr("Jabber ID on this XMPP server:")
                                            : tr("Name shown to your Matrix contacts:"));
     if (irc) page->setOfflineText(tr("Connect to corvus-irc to view your IRC profile."));
-    if (xmpp) page->setOfflineText(tr("Connect to corvus-xmpp to view your XMPP profile."));
+    if (xmpp) page->setOfflineText(tr("Connect to corvus-xmpp to edit your XMPP profile."));
     // The account id is not a phone number in Matrix, so it is shown as it is.
     page->setAccountLabel(account.isEmpty() ? tr("no account")
                           : signal             ? SignalCli::maskNumbers(account)
@@ -12721,7 +12736,7 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
         });
         // Only a running backend can answer; the page says why when it cannot.
         if (!account.isEmpty() && profileClient->isRunning()) loadSignalUsername();
-    } else if (irc || xmpp) {
+    } else if (irc) {
         if (!account.isEmpty() && profileClient->isRunning()) {
             profileClient->call(QStringLiteral("getProfile"), {}, [this](const QJsonValue &res, const QString &err) {
                 if (!m_profilePage || !err.isEmpty()) return;
@@ -12729,26 +12744,47 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
             });
         }
     } else {
-        connect(page, &ProfilePage::displayNameChosen, this, [this](const QString &name) {
-            sendMatrixProfileUpdate({{QStringLiteral("displayName"), name}},
-                                    tr("Matrix display name updated."), [this, name] {
-                                        if (m_profilePage) m_profilePage->setCurrentDisplayName(name);
-                                    });
-        });
-        connect(page, &ProfilePage::avatarChosen, this, [this](const QString &path) {
-            // The backend reads the file; the copy in the temporary directory survives
-            // until Corvus quits.
-            const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
-                                                                  QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
-            sendMatrixProfileUpdate({{QStringLiteral("avatar"), staged}}, tr("Matrix avatar updated."),
-                                    [this] { loadMatrixProfile(); });
-        });
-        connect(page, &ProfilePage::avatarRemoveRequested, this, [this] {
-            sendMatrixProfileUpdate({{QStringLiteral("removeAvatar"), true}}, tr("Matrix avatar removed."), [this] {
-                if (m_profilePage) m_profilePage->setAvatar(QPixmap());
+        // Matrix has a display name and an avatar; XMPP only the avatar.
+        if (!xmpp) {
+            connect(page, &ProfilePage::displayNameChosen, this, [this, kind](const QString &name) {
+                sendBackendProfileUpdate(kind, {{QStringLiteral("displayName"), name}},
+                                         tr("%1 display name updated.").arg(Backends::name(kind)),
+                                         [this, name] {
+                                             if (m_profilePage) m_profilePage->setCurrentDisplayName(name);
+                                         });
             });
+            connect(page, &ProfilePage::avatarChosen, this, [this, kind](const QString &path) {
+                // The backend reads the file; the copy in the temporary directory survives
+                // until Corvus quits.
+                const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
+                                                                      QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
+                sendBackendProfileUpdate(kind, {{QStringLiteral("avatar"), staged}},
+                                         tr("Matrix avatar updated."), [this, kind] { loadBackendProfile(kind); });
+            });
+        } else {
+            connect(page, &ProfilePage::avatarChosen, this, [this, kind](const QString &path) {
+                const QString staged = prepareXmppAvatar(path, m_tmp.path());
+                if (staged.isEmpty()) {
+                    reportProfileStatus(tr("Could not read the chosen image."), true);
+                    return;
+                }
+                sendBackendProfileUpdate(kind, {{QStringLiteral("avatar"), staged},
+                                                {QStringLiteral("removeAvatar"), false}},
+                                         tr("XMPP avatar updated."), [this, staged] {
+                                             if (!m_profilePage) return;
+                                             const QImage img(staged);
+                                             m_profilePage->setAvatar(img.isNull() ? QPixmap() : roundAvatar(img, 80));
+                                         });
+            });
+        }
+        connect(page, &ProfilePage::avatarRemoveRequested, this, [this, kind, xmpp] {
+            sendBackendProfileUpdate(kind, {{QStringLiteral("removeAvatar"), true}},
+                                     xmpp ? tr("XMPP avatar removed.") : tr("Matrix avatar removed."),
+                                     [this] {
+                                         if (m_profilePage) m_profilePage->setAvatar(QPixmap());
+                                     });
         });
-        loadMatrixProfile();
+        loadBackendProfile(kind);
     }
 
     dlg.exec();
@@ -12756,26 +12792,28 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
     m_profileAccountKey.clear();
 }
 
-// Display name and avatar of the Matrix account, as the backend keeps them.
-void MainWindow::loadMatrixProfile()
+// Display name and avatar of a Matrix or XMPP account, as the backend keeps them.
+void MainWindow::loadBackendProfile(Backends::Kind kind)
 {
-    const QString profileKey = m_profileAccountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : m_profileAccountKey;
+    const QString profileKey = m_profileAccountKey.isEmpty() ? primaryAccountKey(kind) : m_profileAccountKey;
     AccountSession *ps = session(profileKey);
-    SignalCli *client = ps && ps->cli ? ps->cli : &cliFor(Backends::Kind::Matrix);
-    const QString account = ps ? ps->accountId : accountOf(Backends::Kind::Matrix);
+    SignalCli *client = ps && ps->cli ? ps->cli : &cliFor(kind);
+    const QString account = ps ? ps->accountId : accountOf(kind);
     if (!m_profilePage) return;
     if (account.isEmpty() || !client->isRunning()) {
-        reportProfileStatus(tr("Connect to corvus-matrix before editing your profile."), true);
+        reportProfileStatus(tr("Connect to %1 before editing your profile.").arg(Backends::program(kind)), true);
         return;
     }
-    client->call(QStringLiteral("getProfile"), {}, [this](const QJsonValue &res, const QString &err) {
+    client->call(QStringLiteral("getProfile"), {}, [this, kind](const QJsonValue &res, const QString &err) {
         if (!m_profilePage) return;
         if (!err.isEmpty()) {
-            reportProfileStatus(tr("Could not read your Matrix profile: %1").arg(err), true);
+            reportProfileStatus(tr("Could not read your %1 profile: %2").arg(Backends::name(kind), err), true);
             return;
         }
         const QJsonObject profile = res.toObject();
-        m_profilePage->setCurrentDisplayName(profile.value(QStringLiteral("displayName")).toString());
+        QString name = profile.value(QStringLiteral("displayName")).toString();
+        if (name.isEmpty()) name = profile.value(QStringLiteral("name")).toString();
+        m_profilePage->setCurrentDisplayName(name);
         const QByteArray data =
             QByteArray::fromBase64(profile.value(QStringLiteral("avatar")).toString().toLatin1());
         const QImage img = data.isEmpty() ? QImage() : AttachmentUtil::imageFromData(data);
@@ -12783,24 +12821,27 @@ void MainWindow::loadMatrixProfile()
     });
 }
 
-void MainWindow::sendMatrixProfileUpdate(const QJsonObject &params, const QString &successMessage,
-                                         const std::function<void()> &onSuccess)
+void MainWindow::sendBackendProfileUpdate(Backends::Kind kind, const QJsonObject &params,
+                                          const QString &successMessage,
+                                          const std::function<void()> &onSuccess)
 {
     if (!m_profilePage) return;
-    const QString profileKey = m_profileAccountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Matrix) : m_profileAccountKey;
+    const QString profileKey = m_profileAccountKey.isEmpty() ? primaryAccountKey(kind) : m_profileAccountKey;
     AccountSession *ps = session(profileKey);
-    SignalCli *client = ps && ps->cli ? ps->cli : &cliFor(Backends::Kind::Matrix);
+    SignalCli *client = ps && ps->cli ? ps->cli : &cliFor(kind);
     if (!client->isRunning()) {
-        reportProfileStatus(tr("Connect to corvus-matrix before editing your profile."), true);
+        reportProfileStatus(tr("Connect to %1 before editing your profile.").arg(Backends::program(kind)), true);
         return;
     }
     client->call(QStringLiteral("updateProfile"), params,
-                     [this, successMessage, onSuccess](const QJsonValue &, const QString &err) {
-                         if (err.isEmpty() && onSuccess) onSuccess();
-                         reportProfileStatus(err.isEmpty() ? successMessage
-                                                           : tr("Could not update your Matrix profile: %1").arg(err),
-                                             !err.isEmpty());
-                     });
+                 [this, kind, successMessage, onSuccess](const QJsonValue &, const QString &err) {
+                     if (err.isEmpty() && onSuccess) onSuccess();
+                     reportProfileStatus(err.isEmpty()
+                                             ? successMessage
+                                             : tr("Could not update your %1 profile: %2")
+                                                   .arg(Backends::name(kind), err),
+                                         !err.isEmpty());
+                 });
 }
 
 void MainWindow::sendProfileUpdate(const QJsonObject &params, const QString &successMessage,

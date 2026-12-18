@@ -145,8 +145,8 @@ void ProfilePage::setEditable(bool editable)
     m_username->setReadOnly(!editable);
     m_applyUsername->setVisible(editable);
     m_applyDisplayName->setVisible(editable);
-    m_chooseAvatar->setVisible(editable);
-    m_removeAvatar->setVisible(editable);
+    m_chooseAvatar->setVisible(m_avatarEditable);
+    m_removeAvatar->setVisible(m_avatarEditable);
     if (editable) {
         m_applyDisplayName->setEnabled(!m_displayName->text().trimmed().isEmpty() &&
                                        m_displayName->text().trimmed() != m_currentName);
@@ -154,6 +154,13 @@ void ProfilePage::setEditable(bool editable)
         m_applyDisplayName->setEnabled(false);
         m_applyUsername->setEnabled(false);
     }
+}
+
+void ProfilePage::setAvatarEditable(bool editable)
+{
+    m_avatarEditable = editable;
+    m_chooseAvatar->setVisible(editable);
+    m_removeAvatar->setVisible(editable);
 }
 
 void ProfilePage::setAccountLabel(const QString &text)
