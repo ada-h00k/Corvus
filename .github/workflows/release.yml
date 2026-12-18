@@ -2208,9 +2208,11 @@ jobs:
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Changes:
-            - Corvus now supports IRC in addition to Signal and Matrix.
-            - IRC supports channels, direct chats, member lists and slash commands.
-            - Corvus now supports multiple accounts at the same time.
+            - Corvus now supports XMPP in addition to Signal, Matrix and IRC.
+            - XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.
+            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1 and corvus-irc 1.0.0.
+
+            XMPP is available through the separate corvus-xmpp 1.1.1 preview backend.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
