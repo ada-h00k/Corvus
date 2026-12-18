@@ -213,6 +213,8 @@ private:
                          const QString &recoveryKey);
     void runIrcLogin(const QString &server, int port, bool tls, const QString &nick,
                      const QString &saslPassword, const QString &serverPassword, const QStringList &channels);
+    void runXmppLogin(const QString &jid, const QString &server, const QString &password);
+    void sendMessageWithPlaintext(bool allowPlaintext);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
     void connectAccount();
@@ -316,6 +318,11 @@ private:
     void openIrcChannelSettings(const QString &key);                   // right click on an IRC channel → Group settings …
     void setIrcTopic(const QString &key, const QString &topic);
     QString ircChannelKey(const QString &accountKey, const QString &channel) const;
+    void newXmppConversation(const QString &accountKey = QString());     // Chat > New conversation > XMPP > account
+    void joinXmppRoom(const QString &accountKey = QString());           // Chat > Join group > XMPP > account
+    void openXmppRoom(const QString &accountKey, const QString &room);
+    void leaveXmppRoom(const QString &key);                             // right click on an XMPP room → Leave room
+    void leaveXmppRoomNow(const QString &key);
     void openIrcConversationKey(const QString &key, const QString &title, bool group);
     void sendIrcConversationMessage(const QString &key, const QString &title, bool group, const QString &text);
     bool handleIrcCommand(const QString &text);
@@ -559,8 +566,10 @@ private:
     SignalCli m_cli;
     SignalCli m_matrixCli;
     SignalCli m_ircCli;
+    SignalCli m_xmppCli;
     QString m_matrixAccount; // the account of the Matrix backend
     QString m_ircAccount;    // the account of the IRC backend
+    QString m_xmppAccount;   // the account of the XMPP backend
     HistoryStore m_store;
     QHash<QString, AccountSession *> m_sessions;
     QStringList m_sessionOrder;
@@ -658,6 +667,7 @@ private:
     int m_connectGen = 0; // invalidates callbacks of an older connect attempt
     int m_matrixConnectGen = 0; // the same for the Matrix backend
     int m_ircConnectGen = 0;    // the same for the IRC backend
+    int m_xmppConnectGen = 0;   // the same for the XMPP backend
     bool m_ircLiteralSend = false; // a /msg or /query send must not be parsed as a command again
     Appearance m_appearance;
     NotificationSettings m_notify;

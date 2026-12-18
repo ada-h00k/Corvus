@@ -1,22 +1,25 @@
 #include "MessageRequestsDialog.h"
 
 #include <QHBoxLayout>
-#include <QJsonArray>
 #include <QLabel>
 #include <QListWidgetItem>
 #include <QPushButton>
 #include <QVBoxLayout>
 
-MessageRequestsDialog::MessageRequestsDialog(SignalCli &cli, const RequestList &requests, QWidget *parent)
+MessageRequestsDialog::MessageRequestsDialog(const RequestList &requests, Action accept, Action decline,
+                                             Action block, std::function<bool(const QString &key)> blockable,
+                                             QWidget *parent)
     : QDialog(parent)
-    , m_cli(cli)
+    , m_accept(std::move(accept))
+    , m_decline(std::move(decline))
+    , m_block(std::move(block))
 {
     setWindowTitle(tr("Message requests"));
     setMinimumSize(430, 260);
 
     auto *l = new QVBoxLayout(this);
-    auto *hint = new QLabel(tr("These people sent you a message but are not accepted yet. Accept to chat with "
-                               "them, decline to hide the request, or block them."));
+    auto *hint = new QLabel(tr("These people sent you a message or a contact request but are not accepted yet. "
+                               "Accept to chat with them, decline to hide the request, or block them."));
     hint->setWordWrap(true);
     l->addWidget(hint);
 
@@ -28,7 +31,7 @@ MessageRequestsDialog::MessageRequestsDialog(SignalCli &cli, const RequestList &
     m_status->hide();
     l->addWidget(m_status);
 
-    auto *buttons = new QHBoxLayout;
+    auto *buttons = new QHBoxLayout();
     buttons->addStretch(1);
     auto *close = new QPushButton(tr("Close"), this);
     close->setObjectName(QStringLiteral("requestsClose"));
@@ -54,30 +57,34 @@ MessageRequestsDialog::MessageRequestsDialog(SignalCli &cli, const RequestList &
 
         auto *acceptBtn = new QPushButton(tr("Accept"), row);
         acceptBtn->setObjectName(QStringLiteral("requestAccept"));
-        acceptBtn->setToolTip(tr("Accept the message request and show the conversation"));
+        acceptBtn->setToolTip(tr("Accept the request and show the conversation"));
         rowLayout->addWidget(acceptBtn);
         auto *declineBtn = new QPushButton(tr("Decline"), row);
         declineBtn->setObjectName(QStringLiteral("requestDecline"));
         declineBtn->setToolTip(tr("Keep the conversation hidden and remove the request"));
         rowLayout->addWidget(declineBtn);
-        auto *blockBtn = new QPushButton(tr("Block …"), row);
-        blockBtn->setObjectName(QStringLiteral("requestBlock"));
-        blockBtn->setToolTip(tr("Block this contact and remove the request"));
-        rowLayout->addWidget(blockBtn);
+        if (m_block && (!blockable || blockable(key))) {
+            auto *blockBtn = new QPushButton(tr("Block …"), row);
+            blockBtn->setObjectName(QStringLiteral("requestBlock"));
+            blockBtn->setToolTip(tr("Block this contact and remove the request"));
+            rowLayout->addWidget(blockBtn);
+            connect(blockBtn, &QPushButton::clicked, this, [this, key] { this->block(key); });
+        }
 
         m_list->setItemWidget(item, row);
-        connect(acceptBtn, &QPushButton::clicked, this, [this, key] { accept(key); });
-        connect(declineBtn, &QPushButton::clicked, this, [this, key] { decline(key); });
-        connect(blockBtn, &QPushButton::clicked, this, [this, key] { block(key); });
+        connect(acceptBtn, &QPushButton::clicked, this, [this, key] { this->accept(key); });
+        connect(declineBtn, &QPushButton::clicked, this, [this, key] { this->decline(key); });
     }
 }
 
-// Accept = clear the hidden state (signal-cli "removeContact" without options). The messages
-// and the session are kept; only the "not accepted yet" marker goes away.
 void MessageRequestsDialog::accept(const QString &key)
 {
-    m_cli.call(QStringLiteral("removeContact"), QJsonObject{{QStringLiteral("recipient"), key}},
-               [this, key](const QJsonValue &, const QString &err) {
+    if (!m_accept) {
+        emit accepted(key);
+        removeRow(key);
+        return;
+    }
+    m_accept(key, [this, key](const QString &err) {
         if (err.isEmpty()) {
             emit accepted(key);
             removeRow(key);
@@ -88,17 +95,31 @@ void MessageRequestsDialog::accept(const QString &key)
     });
 }
 
-// Decline is purely local: the contact stays hidden in signal-cli, Corvus just stops offering it.
 void MessageRequestsDialog::decline(const QString &key)
 {
-    emit declined(key);
-    removeRow(key);
+    if (!m_decline) {
+        emit declined(key);
+        removeRow(key);
+        return;
+    }
+    m_decline(key, [this, key](const QString &err) {
+        if (err.isEmpty()) {
+            emit declined(key);
+            removeRow(key);
+        } else if (m_status) {
+            m_status->setText(tr("Could not decline the request: %1").arg(err));
+            m_status->show();
+        }
+    });
 }
 
 void MessageRequestsDialog::block(const QString &key)
 {
-    m_cli.call(QStringLiteral("block"), QJsonObject{{QStringLiteral("recipient"), QJsonArray{key}}},
-               [this, key](const QJsonValue &, const QString &err) {
+    if (!m_block) {
+        decline(key);
+        return;
+    }
+    m_block(key, [this, key](const QString &err) {
         if (err.isEmpty()) {
             emit blockedContact(key);
             removeRow(key);

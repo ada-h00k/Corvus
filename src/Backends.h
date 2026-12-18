@@ -10,7 +10,7 @@
 // a second client inside the window.
 namespace Backends {
 
-enum class Kind { Signal, Matrix, Irc };
+enum class Kind { Signal, Matrix, Irc, Xmpp };
 
 struct Info {
     Kind kind;
@@ -23,7 +23,7 @@ struct Info {
 // Every backend, in the order the menu shows them.
 QList<Kind> all();
 
-// The backend with this id (`signal`, `matrix`, `irc`). Returns false when the
+// The backend with this id (`signal`, `matrix`, `irc`, `xmpp`). Returns false when the
 // id is unknown, so callers can fall back to a default instead of guessing.
 bool fromId(const QString &id, Kind *kind);
 
@@ -57,12 +57,14 @@ QString removedAccountsKey(Kind kind);
 // Which backend a chat belongs to, judged by its key: a Matrix chat is keyed by
 // the peer's user id (`@alice:example.org`) or by `g:` and a room id
 // (`g:!room:example.org`). An IRC chat is keyed by `irc:` and a nick or by `g:`
-// and a channel (`g:#corvus`). A Signal chat is keyed by a phone number or a
+// and a channel (`g:#corvus`). An XMPP chat is keyed by `xmpp:` and a bare JID or
+// by `g:` and a room JID (`g:room@conference.example.org`). A Signal chat is keyed by a phone number or a
 // uuid. They never look alike, so the history can hold all of them at once.
 Kind kindOfConversation(const QString &key);
 
 // Reads "corvus-cli 1.9.0 (abc1234) compatible with signal-cli 0.14.9",
-// "corvus-matrix 0.1.0" and "corvus-irc 0.1.0" and says which backend reported it.
+// "corvus-matrix 0.1.0", "corvus-irc 0.1.0" and "corvus-xmpp 0.1.0" and says
+// which backend reported it.
 bool kindOfVersionLine(const QString &line, Kind *kind);
 
 } // namespace Backends

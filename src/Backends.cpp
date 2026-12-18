@@ -19,7 +19,8 @@ namespace {
 // working after the update.
 QString pathKey(Kind kind)
 {
-    return kind == Kind::Signal ? QStringLiteral("executable") : QStringLiteral("backend/matrix/path");
+    return kind == Kind::Signal ? QStringLiteral("executable")
+                                : QStringLiteral("backend/") + id(kind) + QStringLiteral("/path");
 }
 
 QString storedPathKey(Kind kind)
@@ -61,7 +62,7 @@ QString findOnPath(const QString &program)
 
 QList<Kind> all()
 {
-    return {Kind::Signal, Kind::Matrix, Kind::Irc};
+    return {Kind::Signal, Kind::Matrix, Kind::Irc, Kind::Xmpp};
 }
 
 bool fromId(const QString &id, Kind *kind)
@@ -73,6 +74,8 @@ bool fromId(const QString &id, Kind *kind)
         found = Kind::Matrix;
     else if (id == QLatin1String("irc"))
         found = Kind::Irc;
+    else if (id == QLatin1String("xmpp"))
+        found = Kind::Xmpp;
     else
         return false;
     if (kind)
@@ -86,6 +89,7 @@ QString id(Kind kind)
     case Kind::Signal: return QStringLiteral("signal");
     case Kind::Matrix: return QStringLiteral("matrix");
     case Kind::Irc: return QStringLiteral("irc");
+    case Kind::Xmpp: return QStringLiteral("xmpp");
     }
     return QStringLiteral("signal");
 }
@@ -96,6 +100,7 @@ QString name(Kind kind)
     case Kind::Signal: return QStringLiteral("Signal");
     case Kind::Matrix: return QStringLiteral("Matrix");
     case Kind::Irc: return QStringLiteral("IRC");
+    case Kind::Xmpp: return QStringLiteral("XMPP");
     }
     return QStringLiteral("Signal");
 }
@@ -106,6 +111,7 @@ QString program(Kind kind)
     case Kind::Signal: return QStringLiteral("corvus-cli");
     case Kind::Matrix: return QStringLiteral("corvus-matrix");
     case Kind::Irc: return QStringLiteral("corvus-irc");
+    case Kind::Xmpp: return QStringLiteral("corvus-xmpp");
     }
     return QStringLiteral("corvus-cli");
 }
@@ -191,12 +197,15 @@ Kind kindOfConversation(const QString &key)
     // chat is keyed as "irc:" and a nick.
     if (key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'))) return Kind::Matrix;
     if (key.startsWith(QLatin1String("irc:"))) return Kind::Irc;
+    // An XMPP room is `g:` and a room JID; a direct chat is `xmpp:` and a bare JID.
+    if (key.startsWith(QLatin1String("g:")) && key.mid(2).contains(QLatin1Char('@'))) return Kind::Xmpp;
+    if (key.startsWith(QLatin1String("xmpp:"))) return Kind::Xmpp;
     return Kind::Signal;
 }
 
 bool kindOfVersionLine(const QString &line, Kind *kind)
 {
-    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix|corvus-irc)\s+\S)"));
+    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp)\s+\S)"));
     const QRegularExpressionMatch m = re.match(line);
     if (!m.hasMatch())
         return false;
@@ -206,6 +215,8 @@ bool kindOfVersionLine(const QString &line, Kind *kind)
             *kind = Kind::Matrix;
         else if (captured == QLatin1String("corvus-irc"))
             *kind = Kind::Irc;
+        else if (captured == QLatin1String("corvus-xmpp"))
+            *kind = Kind::Xmpp;
         else
             *kind = Kind::Signal;
     }

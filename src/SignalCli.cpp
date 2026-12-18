@@ -478,6 +478,10 @@ void SignalCli::handleLine(const QByteArray &line)
         emit roomsChanged();
         return;
     }
+    if (type == QLatin1String("contactsChanged")) {
+        emit contactsChanged();
+        return;
+    }
     if (type == QLatin1String("attachment"))
         emit attachmentDownloaded(kind.value(QStringLiteral("id")).toString());
 }

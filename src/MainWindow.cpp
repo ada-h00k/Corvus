@@ -26,6 +26,7 @@
 #include "MatrixGroupSettingsDialog.h"
 #include "MatrixJoinDialog.h"
 #include "IrcJoinDialog.h"
+#include "XmppAccountDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -159,6 +160,7 @@ static QPixmap messengerLogoPixmap(Backends::Kind kind, int px, qreal dpr, const
     QString path = QStringLiteral(":/icons/messenger-signal.svg");
     if (kind == Backends::Kind::Matrix) path = QStringLiteral(":/icons/messenger-matrix.svg");
     else if (kind == Backends::Kind::Irc) path = QStringLiteral(":/icons/messenger-irc.svg");
+    else if (kind == Backends::Kind::Xmpp) path = QStringLiteral(":/icons/messenger-xmpp.svg");
     QSvgRenderer renderer(path);
     QPixmap pm(size, size);
     pm.fill(Qt::transparent);
@@ -808,6 +810,27 @@ Backends::Kind backendKind(const QString &id)
     return kind;
 }
 
+// IRC and XMPP are text-only in Corvus: edits, receipts and the other
+// Signal/Matrix features are not offered for them.
+bool isPlainTextBackend(Backends::Kind kind)
+{
+    return kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp;
+}
+
+// IRC cannot send files. XMPP supports attachments (XEP-0363, XEP-0447 and
+// OMEMO or confirmed plaintext).
+bool supportsAttachments(Backends::Kind kind)
+{
+    return kind != Backends::Kind::Irc;
+}
+
+// Per-account switch: the user never wants unencrypted XMPP messages.
+QString xmppPlaintextBlockedKey(const QString &accountId)
+{
+    return QStringLiteral("backend/xmpp/") + QString::fromLatin1(QUrl::toPercentEncoding(accountId)) +
+           QStringLiteral("/noPlaintext");
+}
+
 } // namespace
 
 MainWindow::MainWindow()
@@ -1410,12 +1433,15 @@ MainWindow::MainWindow()
         // permissions and the invite link, the Matrix one name, topic, members and
         // leaving the room. A Matrix direct chat is a room too, so it gets the
         // same dialog and not only a group chat.
-        if (conversation.isGroup || Backends::kindOfConversation(key) == Backends::Kind::Matrix)
+        if ((conversation.isGroup || Backends::kindOfConversation(key) == Backends::Kind::Matrix) &&
+            Backends::kindOfConversation(key) != Backends::Kind::Xmpp)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Matrix)
             menu.addAction(tr("Invite …"), this, [this, key] { inviteToGroup(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Irc)
             menu.addAction(tr("Leave channel"), this, [this, key] { leaveIrcChannel(key); });
+        if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Xmpp)
+            menu.addAction(tr("Leave room"), this, [this, key] { leaveXmppRoom(key); });
         menu.addSeparator();
         if (!conversation.isGroup && !selfChat) {
             menu.addAction(conversation.localNickname.isEmpty() ? tr("Set nickname…") : tr("Change nickname…"),
@@ -1439,11 +1465,11 @@ MainWindow::MainWindow()
         menu.addAction(archived ? tr("Unarchive") : tr("Archive"), this, [this, key, archived] { setArchived(key, !archived); });
         const bool muted = m_convs.value(key).muted;
         menu.addAction(muted ? tr("Unmute notifications") : tr("Mute notifications"), this, [this, key, muted] { setMuted(key, !muted); });
-        if (Backends::kindOfConversation(key) != Backends::Kind::Irc)
+        if (!isPlainTextBackend(Backends::kindOfConversation(key)))
             menu.addAction(tr("Disappearing messages …"), this, [this, key] { editExpiration(key); });
         if (!selfChat)
             menu.addAction(tr("Delete conversation …"), this, [this, key] { deleteConversation(key); });
-        if (!conversation.isGroup && !selfChat && Backends::kindOfConversation(key) != Backends::Kind::Irc) {
+        if (!conversation.isGroup && !selfChat && !isPlainTextBackend(Backends::kindOfConversation(key))) {
             // Contact management, like the official client offers in the conversation menu.
             menu.addSeparator();
             if (conversation.blocked) {
@@ -2316,6 +2342,7 @@ SignalCli &MainWindow::cliFor(Backends::Kind kind)
     }
     if (kind == Backends::Kind::Matrix) return m_matrixCli;
     if (kind == Backends::Kind::Irc) return m_ircCli;
+    if (kind == Backends::Kind::Xmpp) return m_xmppCli;
     return m_cli;
 }
 
@@ -2359,6 +2386,7 @@ QString MainWindow::accountOf(Backends::Kind kind) const
     if (key.isEmpty()) {
         if (kind == Backends::Kind::Matrix) return m_matrixAccount;
         if (kind == Backends::Kind::Irc) return m_ircAccount;
+        if (kind == Backends::Kind::Xmpp) return m_xmppAccount;
         return m_account;
     }
     return accountIdOfKey(key);
@@ -2369,6 +2397,7 @@ int &MainWindow::connectGenOf(Backends::Kind kind)
     if (AccountSession *s = session(primaryAccountKey(kind))) return s->connectGen;
     if (kind == Backends::Kind::Matrix) return m_matrixConnectGen;
     if (kind == Backends::Kind::Irc) return m_ircConnectGen;
+    if (kind == Backends::Kind::Xmpp) return m_xmppConnectGen;
     return m_connectGen;
 }
 
@@ -2436,6 +2465,7 @@ MainWindow::~MainWindow()
     m_cli.stop();
     m_matrixCli.stop();
     m_ircCli.stop();
+    m_xmppCli.stop();
     m_store.close();
 }
 
@@ -2450,6 +2480,9 @@ void MainWindow::wireSession(AccountSession *s)
     connect(client, &SignalCli::verificationUpdated, this, &MainWindow::onBackendVerification);
     connect(client, &SignalCli::roomsChanged, this, [this, accountKey] {
         if (AccountSession *session = this->session(accountKey)) refreshGroups({}, session);
+    });
+    connect(client, &SignalCli::contactsChanged, this, [this, accountKey] {
+        if (AccountSession *session = this->session(accountKey)) loadContactsAndGroups(session);
     });
     connect(client, &SignalCli::backlogChanged, this, [this] { updateBacklogTitle(); });
     connect(client, &SignalCli::started, this, [this, accountKey] {
@@ -2535,7 +2568,6 @@ bool MainWindow::ensureExecutable()
             return false;
         }
     }
-    Backends::setPath(m_backend, exe);
     cliFor(m_backend).setExecutable(exe);
     return true;
 }
@@ -2616,7 +2648,7 @@ void MainWindow::connectSession(AccountSession *s)
             return;
         }
         static const QRegularExpression backendVersion(
-            QStringLiteral(R"(^(?:corvus-cli|corvus-matrix|corvus-irc)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
+            QStringLiteral(R"(^(?:corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
         const QRegularExpressionMatch cm = backendVersion.match(version);
         if (!cm.hasMatch()) {
             s->status = QStringLiteral("error");
@@ -2742,6 +2774,7 @@ void MainWindow::connectBackend(Backends::Kind kind)
             if (gen != connectGenOf(kind)) return;
             if (kind == Backends::Kind::Matrix) m_matrixAccount = account;
             else if (kind == Backends::Kind::Irc) m_ircAccount = account;
+            else if (kind == Backends::Kind::Xmpp) m_xmppAccount = account;
             else m_account = account;
             QSettings s;
             s.setValue(Backends::accountKey(kind), account);
@@ -2808,7 +2841,7 @@ void MainWindow::showUnsupportedBackend(const QString &reportedVersion)
     box.setIcon(QMessageBox::Warning);
     box.setWindowTitle(tr("Unsupported backend"));
     box.setText(tr("The selected program is not a Corvus backend.\n\nCorvus needs corvus-cli for Signal, "
-                    "corvus-matrix for Matrix or corvus-irc for IRC."));
+                    "corvus-matrix for Matrix, corvus-irc for IRC or corvus-xmpp for XMPP."));
     box.setInformativeText(tr("It reports: %1").arg(reportedVersion.trimmed().left(200)));
     QPushButton *dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
     QPushButton *pick = box.addButton(tr("Choose backend program …"), QMessageBox::ActionRole);
@@ -3015,6 +3048,50 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
 {
     if (!session || !session->cli) return;
     const auto kind = backendKind(session->backend);
+    if (kind == Backends::Kind::Xmpp) {
+        const QString accountKey = session->key;
+        auto q = [accountKey](const QString &localKey) {
+            return localKey.isEmpty() ? QString() : Accounts::chatKey(accountKey, localKey);
+        };
+        SignalCli *client = session->cli;
+        const QString selfKey = q(session->accountId);
+        client->call(QStringLiteral("listContacts"), {}, [this, q, accountKey, selfKey](const QJsonValue &res, const QString &err) {
+            if (!err.isEmpty()) return;
+            QSet<QString> freshContacts;
+            QSet<QString> freshHidden;
+            for (const QJsonValue &cv : res.toArray()) {
+                const QJsonObject c = cv.toObject();
+                const QString uuid = c.value(QStringLiteral("uuid")).toString();
+                if (uuid.isEmpty()) continue;
+                const QString key = q(uuid);
+                if (key == selfKey) continue;
+                QString title = c.value(QStringLiteral("name")).toString().trimmed();
+                if (title.isEmpty()) title = c.value(QStringLiteral("profileName")).toString().trimmed();
+                if (title.isEmpty()) title = uuid;
+                m_contactNames.insert(key, title);
+                m_profileNames.insert(key, title);
+                if (c.value(QStringLiteral("isHidden")).toBool()) {
+                    if (!m_declined.contains(key)) {
+                        m_hiddenContacts.insert(key, title);
+                        freshHidden.insert(key);
+                    }
+                    continue;
+                }
+                m_hiddenContacts.remove(key);
+                m_contacts.insert(key, title);
+                freshContacts.insert(key);
+            }
+            for (const QString &key : m_contacts.keys())
+                if (Accounts::chatAccountKey(key) == accountKey && !freshContacts.contains(key))
+                    m_contacts.remove(key);
+            for (const QString &key : m_hiddenContacts.keys())
+                if (Accounts::chatAccountKey(key) == accountKey && !freshHidden.contains(key))
+                    m_hiddenContacts.remove(key);
+            refreshList();
+        });
+        refreshGroups({}, session);
+        return;
+    }
     if (kind != Backends::Kind::Signal) {
         refreshGroups({}, session);
         return;
@@ -3230,7 +3307,7 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             if (kind == Backends::Kind::Matrix) {
                 matrixJoined.insert(qualifiedGroup);
                 matrixRooms.append({qualifiedGroup, id});
-            } else if (kind == Backends::Kind::Irc) {
+            } else if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
                 ircJoined.insert(qualifiedGroup);
             }
             const QJsonValue listedValue = g.value(QStringLiteral("isListed"));
@@ -3241,8 +3318,9 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             m_convs.setField(c.key, QStringLiteral("title"), title);
             const GroupInfo::Info groupInfo = GroupInfo::parseOne(g);
             m_groupInfos.insert(c.key, groupInfo);
-            if (kind == Backends::Kind::Irc) {
-                // IRC member entries carry the server's spelling of the nick.
+            if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
+                // IRC member entries carry the server's spelling of the nick; XMPP
+                // room members carry their room nick or real JID.
                 for (const QJsonValue &mv : g.value(QStringLiteral("members")).toArray()) {
                     const QJsonObject mo = mv.toObject();
                     const QString name = mo.value(QStringLiteral("name")).toString().trimmed();
@@ -3339,8 +3417,8 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             for (const QString &k : QSet<QString>(target)) if (own(k)) target.remove(k);
             target.unite(fresh);
         };
-        if (kind == Backends::Kind::Irc) {
-            // IRC lists joined channels only, so a locally left channel stays hidden
+        if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
+            // IRC and XMPP list joined rooms only, so a locally left room stays hidden
             // until the backend reports it as joined again.
             for (const QString &k : QSet<QString>(m_leftGroups))
                 if (own(k) && ircJoined.contains(k)) m_leftGroups.remove(k);
@@ -3573,14 +3651,14 @@ void MainWindow::updateRecordingUi()
         m_recordDot->setStyleSheet(QStringLiteral("color: #c0392b;"));
     }
     // While recording the composer is not usable: what is sent is the recording.
-    const bool irc = Backends::kindOfConversation(m_current) == Backends::Kind::Irc;
+    const bool plainText = isPlainTextBackend(Backends::kindOfConversation(m_current));
     const bool on = m_composerConnected && !recording && !m_matrixInvites.contains(m_current);
     m_input->setEnabled(on);
     m_expandInputBtn->setEnabled(on);
     m_sendBtn->setEnabled(on);
     m_emojiBtn->setEnabled(on);
-    m_attachBtn->setVisible(!irc);
-    m_micBtn->setVisible(!irc);
+    m_attachBtn->setVisible(supportsAttachments(Backends::kindOfConversation(m_current)));
+    m_micBtn->setVisible(!plainText);
     m_attachBtn->setEnabled(on);
     m_micBtn->setEnabled(on);
 }
@@ -3919,6 +3997,141 @@ void MainWindow::leaveIrcChannelNow(const QString &key, const QString &reason)
         if (!err.isEmpty()) {
             QMessageBox::warning(this, tr("Leave channel"),
                                  tr("Could not leave the channel: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        m_leftGroups.insert(key);
+        if (m_current == key) {
+            m_current.clear();
+            m_input->clear();
+            m_replyQuote = Quote();
+            m_pendingFiles.clear();
+            m_pendingGifAnalyticsUrl.clear();
+            updateReplyBar();
+            updateAttachBar();
+            updateRecordingUi();
+            updateTypingIndicator();
+            updateSafetyBar();
+            updateMatrixInviteBar();
+        }
+        refreshGroups({}, session(accountKey));
+        refreshList();
+        showConversation();
+    });
+}
+
+// Chat → New conversation → XMPP → account: one-to-one chat with a bare JID.
+void MainWindow::newXmppConversation(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Xmpp) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("XMPP"),
+                             tr("XMPP is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    QString jid = QInputDialog::getText(this, tr("New XMPP conversation"),
+                                        tr("XMPP address (bare JID):"), QLineEdit::Normal, QString(), &ok)
+                      .trimmed().toLower();
+    if (!ok || jid.isEmpty()) return;
+    if (!jid.contains(QLatin1Char('@')) || jid.contains(QLatin1Char('/')) ||
+        jid.contains(QLatin1Char(' ')) || jid.startsWith(QLatin1Char('@')) ||
+        jid.endsWith(QLatin1Char('@'))) {
+        QMessageBox::warning(this, tr("New XMPP conversation"),
+                             tr("Enter a bare Jabber ID such as alice@example.org."));
+        return;
+    }
+    const QString key = Accounts::chatKey(s->key, QStringLiteral("xmpp:") + jid);
+    const Conversation existing = conv(key, jid);
+    if (existing.archived) setArchived(key, false);
+    m_showArchived = false;
+    switchConversation(key);
+    refreshList();
+    showConversation();
+}
+
+// Chat → Join group → XMPP → account: join a MUC room by its room JID.
+void MainWindow::joinXmppRoom(const QString &accountKey)
+{
+    const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Xmpp) : accountKey;
+    AccountSession *s = session(owner);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("XMPP"),
+                             tr("XMPP is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    const QString room = QInputDialog::getText(this, tr("Join XMPP room"),
+                                               tr("Room address (JID):"), QLineEdit::Normal,
+                                               QStringLiteral("room@conference.example.org"), &ok)
+                             .trimmed().toLower();
+    if (!ok || room.isEmpty()) return;
+    if (!room.contains(QLatin1Char('@')) || room.contains(QLatin1Char('/')) ||
+        room.contains(QLatin1Char(' '))) {
+        QMessageBox::warning(this, tr("Join XMPP room"),
+                             tr("Enter a room JID such as room@conference.example.org."));
+        return;
+    }
+    s->cli->call(QStringLiteral("joinRoom"), {{QStringLiteral("roomId"), room}},
+                 [this, owner, room](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Join room"),
+                                 tr("Could not join the room: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        const QString joined = res.toObject().value(QStringLiteral("roomId")).toString();
+        openXmppRoom(owner, joined.isEmpty() ? room : joined);
+    });
+}
+
+void MainWindow::openXmppRoom(const QString &accountKey, const QString &room)
+{
+    const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Xmpp) : accountKey;
+    if (owner.isEmpty() || room.isEmpty()) return;
+    const QString key = Accounts::chatKey(owner, QStringLiteral("g:") + room.toLower());
+    m_leftGroups.remove(key);
+    refreshGroups([this, key] {
+        if (!m_convs.contains(key)) return;
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    }, session(owner));
+}
+
+// Right click on an XMPP room → Leave room. The chat keeps its history and is
+// hidden until the room is joined again.
+void MainWindow::leaveXmppRoom(const QString &key)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Xmpp || !Accounts::chatLocalKey(key).startsWith(QLatin1String("g:")))
+        return;
+    SignalCli &client = cliForChat(key);
+    if (!client.isRunning()) {
+        QMessageBox::warning(this, tr("XMPP"),
+                             tr("XMPP is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QString title = m_convs.contains(key) ? m_convs.value(key).title : Accounts::chatLocalKey(key).mid(2);
+    if (QMessageBox::question(this, tr("Leave room"), tr("Leave %1?").arg(title)) != QMessageBox::Yes)
+        return;
+    leaveXmppRoomNow(key);
+}
+
+void MainWindow::leaveXmppRoomNow(const QString &key)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Xmpp || !Accounts::chatLocalKey(key).startsWith(QLatin1String("g:")))
+        return;
+    SignalCli &client = cliForChat(key);
+    if (!client.isRunning()) {
+        QMessageBox::warning(this, tr("XMPP"),
+                             tr("XMPP is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QString accountKey = Accounts::chatAccountKey(key);
+    client.call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), backendGroupId(key)}},
+                [this, key, accountKey](const QJsonValue &, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Leave room"),
+                                 tr("Could not leave the room: %1").arg(err.toHtmlEscaped()));
             return;
         }
         m_leftGroups.insert(key);
@@ -4470,6 +4683,7 @@ void MainWindow::openGroupSettings(const QString &key)
         openIrcChannelSettings(key);
         return;
     }
+    if (Backends::kindOfConversation(key) == Backends::Kind::Xmpp) return;
     if (!cliForChat(key).isRunning()) return;
     const QString groupAccount = Accounts::chatAccountKey(key);
     auto *dialog = new GroupDialog(cliForChat(key), accountIdOfKey(groupAccount), backendGroupId(key),
@@ -5376,7 +5590,7 @@ void MainWindow::deleteMessage(int idx)
 
     const qint64 age = QDateTime::currentMSecsSinceEpoch() - message.ts();
     const bool canDeleteForEveryone = message.outgoing && !message.deleted && age >= 0 && age <= 24LL * 60 * 60 * 1000 &&
-                                      Backends::kindOfConversation(conversation.key) != Backends::Kind::Irc;
+                                      !isPlainTextBackend(Backends::kindOfConversation(conversation.key));
     QMessageBox box(QMessageBox::Question, tr("Delete message"),
                     canDeleteForEveryone ? tr("Delete this message from this device or for everyone?")
                                          : tr("Delete this message from this device?"),
@@ -6458,7 +6672,11 @@ void MainWindow::rebuildList()
             if (!accountAllowed(it.key())) continue;
             const auto convIt = m_convs.constFind(it.key());
             if (convIt != m_convs.constEnd() && convIt->blocked) continue;
-            if (!m_declined.contains(it.key()) && convIt != m_convs.constEnd()) ++requestCount;
+            // Signal requests show once a message arrived; an XMPP contact request
+            // has no message yet and must still be visible.
+            const bool xmppRequest = Backends::kindOfConversation(it.key()) == Backends::Kind::Xmpp;
+            if (!m_declined.contains(it.key()) && (convIt != m_convs.constEnd() || xmppRequest))
+                ++requestCount;
         }
     }
 
@@ -6744,7 +6962,7 @@ void MainWindow::fetchMissingAvatars()
 {
     // Only while connected (otherwise the request would just fail and never be retried).
     // Group members' pictures are needed for the chat view even if the chat list shows no avatars.
-    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning();
+    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() || m_xmppCli.isRunning();
     for (AccountSession *s : sessions()) if (s && s->cli && s->cli->isRunning()) anyRunning = true;
     if (!anyRunning) return;
     const bool listWanted = avatarsWanted();
@@ -6756,7 +6974,7 @@ void MainWindow::fetchMissingAvatars()
     for (const QString &key : std::as_const(keys)) {
         if (m_avatarInFlight >= kMaxParallel) return; // continues when a request finishes
         if (isNoteToSelf(key)) continue; // Note to Self keeps its drawn glyph, nothing to fetch
-        if (Backends::kindOfConversation(key) == Backends::Kind::Irc) continue; // IRC has no avatars
+        if (isPlainTextBackend(Backends::kindOfConversation(key))) continue; // IRC and XMPP have no avatars
         if (m_avatarTried.contains(key) || m_avatarBusy.contains(key)) continue;
         if (!cliForChat(key).isRunning()) continue;
         fetchAvatar(key);
@@ -6765,7 +6983,7 @@ void MainWindow::fetchMissingAvatars()
 
 void MainWindow::refreshAvatar(const QString &key)
 {
-    if (Backends::kindOfConversation(key) == Backends::Kind::Irc) return;
+    if (isPlainTextBackend(Backends::kindOfConversation(key))) return;
     if (!avatarsWanted() || !cliForChat(key).isRunning()) return;
     if (m_avatarBusy.contains(key)) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -6981,7 +7199,7 @@ void MainWindow::showConversation(bool keepScroll)
     }
     const Conversation &c = m_convs.value(m_current);
     m_title->setText(c.title);
-    m_view->setPlainTextChat(Backends::kindOfConversation(m_current) == Backends::Kind::Irc);
+    m_view->setPlainTextChat(isPlainTextBackend(Backends::kindOfConversation(m_current)));
     m_view->setReadReceiptsEnabled(m_notify.readReceipts);
     m_view->setDeliveryStatusVisible(m_notify.showDeliveryStatus);
     updateTypingIndicator();
@@ -7014,7 +7232,7 @@ void MainWindow::updateMemberList()
     QString selfName;
     if (!selfKey.isEmpty()) {
         selfName = m_profileNames.value(selfKey).trimmed();
-        if (selfName.isEmpty() && Backends::kindOfConversation(m_current) == Backends::Kind::Irc) {
+        if (selfName.isEmpty() && isPlainTextBackend(Backends::kindOfConversation(m_current))) {
             const QString account = Accounts::chatAccountKey(m_current);
             selfName = accountIdOfKey(account).section(QLatin1Char('@'), 0, 0).trimmed();
         }
@@ -7311,8 +7529,9 @@ void MainWindow::acceptMention(QListWidgetItem *item)
 
 void MainWindow::updateAttachBar()
 {
-    const bool irc = Backends::kindOfConversation(m_current) == Backends::Kind::Irc;
-    bool imageEligible = !irc && m_pendingFiles.size() == 1 && m_editKey.isEmpty() && m_voiceFiles.isEmpty();
+    const bool plainText = isPlainTextBackend(Backends::kindOfConversation(m_current));
+    const bool canAttach = supportsAttachments(Backends::kindOfConversation(m_current));
+    bool imageEligible = !plainText && m_pendingFiles.size() == 1 && m_editKey.isEmpty() && m_voiceFiles.isEmpty();
     if (imageEligible) {
         const QString path = m_pendingFiles.first();
         const QString mime = AttachmentUtil::mimeTypeForFile(path);
@@ -7339,7 +7558,7 @@ void MainWindow::updateAttachBar()
             ? tr("Send one photo that can be viewed once (one image, no caption)")
             : tr("View Once requires a newer corvus-cli"));
     }
-    if (irc || m_pendingFiles.isEmpty()) {
+    if (!canAttach || m_pendingFiles.isEmpty()) {
         m_attachBar->hide();
         return;
     }
@@ -7369,7 +7588,7 @@ void MainWindow::updateAttachBar()
 void MainWindow::refreshLinkPreviewBar()
 {
     if (!m_linkPreviewBar) return;
-    if (Backends::kindOfConversation(m_current) == Backends::Kind::Irc ||
+    if (isPlainTextBackend(Backends::kindOfConversation(m_current)) ||
         !m_appearance.generateLinkPreviews || !m_draftLinkPreview.isValid() ||
         m_draftLinkPreview.url == m_dismissedPreviewUrl) {
         m_linkPreviewBar->hide();
@@ -7402,7 +7621,7 @@ void MainWindow::updateDraftLinkPreview()
         m_pendingPreviewSendText.clear();
     }
 
-    if (Backends::kindOfConversation(m_current) == Backends::Kind::Irc ||
+    if (isPlainTextBackend(Backends::kindOfConversation(m_current)) ||
         !m_appearance.generateLinkPreviews || !m_editKey.isEmpty() || url.isEmpty()) {
         ++m_linkPreviewGeneration;
         if (m_linkPreviewReply) { m_linkPreviewReply->abort(); m_linkPreviewReply = nullptr; }
@@ -7745,16 +7964,21 @@ void MainWindow::finishPendingLinkPreviewSend()
 
 void MainWindow::addPendingFiles(const QStringList &files)
 {
-    if (Backends::kindOfConversation(m_current) == Backends::Kind::Irc) {
-        QMessageBox::information(this, tr("IRC"), tr("Attachments are not supported in IRC chats."));
+    const auto kind = Backends::kindOfConversation(m_current);
+    if (kind == Backends::Kind::Irc) {
+        QMessageBox::information(this, Backends::name(kind),
+                                 tr("Attachments are not supported in IRC chats."));
         return;
     }
+    const qint64 limit = kind == Backends::Kind::Xmpp ? 50LL * 1024 * 1024 : kMaxAttachment;
     for (const QString &f : files) {
         const QFileInfo fi(f);
         if (!fi.isFile() || !fi.isReadable()) continue;
-        if (fi.size() > kMaxAttachment) {
+        if (fi.size() > limit) {
             QMessageBox::warning(this, tr("Attach files"),
-                                 tr("“%1” is larger than 100 MB, the limit for Signal attachments.").arg(fi.fileName()));
+                                 kind == Backends::Kind::Xmpp
+                                     ? tr("“%1” is larger than 50 MB, the limit for XMPP attachments.").arg(fi.fileName())
+                                     : tr("“%1” is larger than 100 MB, the limit for Signal attachments.").arg(fi.fileName()));
             continue;
         }
         if (!m_pendingFiles.contains(fi.absoluteFilePath())) m_pendingFiles << fi.absoluteFilePath();
@@ -8305,7 +8529,7 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env, const QString &accountKey
 void MainWindow::queueReadReceipt(const QString &key, qint64 timestamp, const QString &author, bool viewOnce)
 {
     if (!m_notify.readReceipts || viewOnce || key.isEmpty() || author.isEmpty() || timestamp <= 0) return;
-    if (Backends::kindOfConversation(key) == Backends::Kind::Irc) return;
+    if (isPlainTextBackend(Backends::kindOfConversation(key))) return;
     m_pendingReadReceipts[key].insert(timestamp, author);
     enqueuePendingReadSync(key, timestamp, author);
     if (key == m_current && userIsLooking()) flushPendingReadReceipts(key);
@@ -8313,7 +8537,7 @@ void MainWindow::queueReadReceipt(const QString &key, qint64 timestamp, const QS
 
 void MainWindow::flushPendingReadReceipts(const QString &key)
 {
-    if (Backends::kindOfConversation(key) == Backends::Kind::Irc) return;
+    if (isPlainTextBackend(Backends::kindOfConversation(key))) return;
     if (!m_notify.readReceipts || key.isEmpty() || !cliForChat(key).isRunning() || !userIsLooking()) return;
     const auto pending = m_pendingReadReceipts.take(key);
 
@@ -8655,7 +8879,7 @@ void MainWindow::updateTypingIndicator()
 
 void MainWindow::sendTypingStatus(const QString &key, bool stop)
 {
-    if (Backends::kindOfConversation(key) == Backends::Kind::Irc) return;
+    if (isPlainTextBackend(Backends::kindOfConversation(key))) return;
     if (!cliForChat(key).isRunning() || key.isEmpty() || !m_convs.contains(key) || isNoteToSelf(key)) return;
     if (!stop && m_convs.value(key).blocked) return;
 
@@ -8687,7 +8911,7 @@ void MainWindow::updateLocalTypingState()
     const bool eligible = m_notify.typingIndicators && cli().isRunning() && !m_current.isEmpty() &&
                           m_convs.contains(m_current) && !m_convs.value(m_current).blocked &&
                           !isNoteToSelf(m_current) && !text.isEmpty() &&
-                          Backends::kindOfConversation(m_current) != Backends::Kind::Irc;
+                          !isPlainTextBackend(Backends::kindOfConversation(m_current));
     if (!eligible) {
         stopLocalTyping();
         return;
@@ -9023,8 +9247,13 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
 
 void MainWindow::sendMessage()
 {
+    sendMessageWithPlaintext(false);
+}
+
+void MainWindow::sendMessageWithPlaintext(bool allowPlaintext)
+{
     if (!m_editKey.isEmpty()) {
-        if (Backends::kindOfConversation(m_current) == Backends::Kind::Irc) return;
+        if (isPlainTextBackend(Backends::kindOfConversation(m_current))) return;
         const QString raw = m_input->text();
         const bool allowMentions = m_convs.contains(m_editKey) && m_convs.value(m_editKey).isGroup;
         const PreparedComposerMessage prepared = prepareComposerMessage(raw, m_input->textStyles(),
@@ -9038,7 +9267,9 @@ void MainWindow::sendMessage()
     const QList<MentionRange> rawMentionRanges = m_input->mentionRanges();
     if (!m_convs.contains(m_current)) return;
     const Conversation c = m_convs.value(m_current);
-    const bool ircChat = Backends::kindOfConversation(c.key) == Backends::Kind::Irc;
+    const auto chatKind = Backends::kindOfConversation(c.key);
+    const bool ircChat = chatKind == Backends::Kind::Irc;
+    const bool plainTextChat = isPlainTextBackend(chatKind);
     const PreparedComposerMessage prepared = prepareComposerMessage(rawText, m_input->textStyles(), rawMentionRanges, c.isGroup);
     QString text = prepared.text;
     const QJsonArray textStyles = prepared.textStyles;
@@ -9048,11 +9279,12 @@ void MainWindow::sendMessage()
         return;
     }
     bool ircAction = false;
+    if (ircChat && !m_pendingFiles.isEmpty()) {
+        QMessageBox::information(this, Backends::name(chatKind),
+                                 tr("Attachments are not supported in IRC chats."));
+        return;
+    }
     if (ircChat) {
-        if (!m_pendingFiles.isEmpty()) {
-            QMessageBox::information(this, tr("IRC"), tr("Attachments are not supported in IRC chats."));
-            return;
-        }
         if (!m_ircLiteralSend && text.startsWith(QLatin1Char('/'))) {
             if (text.compare(QStringLiteral("/me"), Qt::CaseInsensitive) == 0 ||
                 text.startsWith(QStringLiteral("/me "), Qt::CaseInsensitive)) {
@@ -9076,7 +9308,7 @@ void MainWindow::sendMessage()
             return;
         }
     }
-    const QString pendingPreviewUrl = ircChat ? QString() : firstHttpsLink(rawText);
+    const QString pendingPreviewUrl = plainTextChat ? QString() : firstHttpsLink(rawText);
     if (m_appearance.generateLinkPreviews && !pendingPreviewUrl.isEmpty() &&
         pendingPreviewUrl != m_dismissedPreviewUrl && m_linkPreviewLoading &&
         m_previewRequestedUrl == pendingPreviewUrl) {
@@ -9110,9 +9342,12 @@ void MainWindow::sendMessage()
         if (!nativeMentions.isEmpty()) p[QStringLiteral("mention")] = nativeMentions;
     }
     if (ircAction) p[QStringLiteral("action")] = true;
+    // XMPP sends unencrypted only when the backend is told it may; the UI sets
+    // this after the user confirmed, never by default.
+    if (allowPlaintext) p[QStringLiteral("allowPlaintext")] = true;
 
     LinkPreview previewForSend;
-    const QString textPreviewUrl = ircChat ? QString() : firstHttpsLink(text);
+    const QString textPreviewUrl = plainTextChat ? QString() : firstHttpsLink(text);
     if (!viewOnce && m_appearance.generateLinkPreviews && !textPreviewUrl.isEmpty() &&
         textPreviewUrl != m_dismissedPreviewUrl && m_draftLinkPreview.isValid() &&
         m_draftLinkPreview.url == textPreviewUrl) {
@@ -9135,8 +9370,12 @@ void MainWindow::sendMessage()
         if (a.isImage()) {
             // Like the official Signal clients: images go out under a generic, time-based
             // name instead of the local file name. One folder per file keeps the name intact.
+            const QString prefix = chatKind == Backends::Kind::Signal
+                                       ? QStringLiteral("signal")
+                                       : Backends::name(chatKind);
             const QString generic = AttachmentUtil::genericFileName(a.contentType, a.filename,
-                                                                    sendTime.addMSecs(fileIndex));
+                                                                    sendTime.addMSecs(fileIndex),
+                                                                    prefix);
             const QString renamed = stageDir + QStringLiteral("/named-") + QString::number(fileIndex) +
                                     QLatin1Char('/') + generic;
             if (QDir().mkpath(QFileInfo(renamed).path()) && QFile::copy(a.path, renamed)) {
@@ -9237,41 +9476,82 @@ void MainWindow::sendMessage()
             removePendingPreview(pending);
             m_pendingSends.erase(pendingIt);
             if (SafetyNumber::isUntrustedIdentityError(err)) checkIdentities(key, true);
-            if (Backends::kindOfConversation(key) == Backends::Kind::Irc)
-                QMessageBox::warning(this, tr("IRC"), tr("The message was not sent: %1").arg(err.toHtmlEscaped()));
-            if (key != m_current) {
-                // The user has moved on to another chat: put the unsent message back into
-                // that chat's draft, never into the composer of the chat that is open now.
-                Draft &d = m_drafts[key];
-                if (d.text.isEmpty() && d.files.isEmpty() && !d.reply.valid) {
-                    d.text = rawText;
-                    d.richText = rawRichText;
-                    d.mentions = rawMentionRanges;
-                    d.cursor = rawCursor;
-                    d.files = files;
-                    d.reply = quote;
-                    d.viewOnce = viewOnce;
+            auto restoreDraft = [&]() {
+                if (key != m_current) {
+                    // The user has moved on to another chat: put the unsent message back into
+                    // that chat's draft, never into the composer of the chat that is open now.
+                    Draft &d = m_drafts[key];
+                    if (d.text.isEmpty() && d.files.isEmpty() && !d.reply.valid) {
+                        d.text = rawText;
+                        d.richText = rawRichText;
+                        d.mentions = rawMentionRanges;
+                        d.cursor = rawCursor;
+                        d.files = files;
+                        d.reply = quote;
+                        d.viewOnce = viewOnce;
+                    }
+                    if (d.text.isEmpty() && d.files.isEmpty() && !d.reply.valid) m_drafts.remove(key);
+                    return;
                 }
-                if (d.text.isEmpty() && d.files.isEmpty() && !d.reply.valid) m_drafts.remove(key);
+                const bool draftWasEmpty = m_input->text().isEmpty();
+                if (draftWasEmpty) {
+                    if (!rawRichText.isEmpty()) m_input->setRichText(rawRichText);
+                    else m_input->setText(rawText);
+                    for (const MentionRange &mention : rawMentionRanges)
+                        m_input->applyMentionFormat(mention.start, mention.length, mention.uuid);
+                    m_input->setCursorPosition(rawCursor);
+                } // don't overwrite a newer draft
+                if (draftWasEmpty && m_pendingFiles.isEmpty() && !files.isEmpty()) {
+                    m_pendingFiles = files;
+                    if (m_viewOnceBtn) m_viewOnceBtn->setChecked(viewOnce);
+                    updateAttachBar();
+                }
+                if (draftWasEmpty && !m_replyQuote.valid && quote.valid) {
+                    m_replyQuote = quote;
+                    updateReplyBar();
+                }
+            };
+            const auto failedKind = Backends::kindOfConversation(key);
+            const QString plaintextPrefix = QStringLiteral("plaintext confirmation required: ");
+            if (failedKind == Backends::Kind::Xmpp && err.startsWith(plaintextPrefix)) {
+                const QString accountId = accountIdOfKey(Accounts::chatAccountKey(key));
+                if (QSettings().value(xmppPlaintextBlockedKey(accountId), false).toBool()) {
+                    restoreDraft();
+                    QMessageBox::warning(this, tr("XMPP"),
+                                         tr("The message was not sent. Unencrypted sending is turned off for this account."));
+                    return;
+                }
+                if (key == m_current && !m_input->text().isEmpty()) {
+                    QMessageBox::warning(this, tr("XMPP"),
+                                         tr("The message was not sent because OMEMO encryption is not available "
+                                            "and the message field already contains a newer draft."));
+                    return;
+                }
+                restoreDraft();
+                if (key != m_current) {
+                    m_showArchived = false;
+                    switchConversation(key);
+                    refreshList();
+                    showConversation();
+                }
+                const QString reason = err.mid(plaintextPrefix.size());
+                const auto answer = QMessageBox::question(
+                    this, tr("Send unencrypted message?"),
+                    tr("OMEMO encryption is not available for this message (%1).\n\n"
+                       "Send it unencrypted anyway?\n\n"
+                       "You can turn off unencrypted sending for this account in the Accounts menu.").arg(reason),
+                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                if (answer == QMessageBox::Yes) {
+                    QTimer::singleShot(0, this, [this, key]() {
+                        if (m_current == key) sendMessageWithPlaintext(true);
+                    });
+                }
                 return;
             }
-            const bool draftWasEmpty = m_input->text().isEmpty();
-            if (draftWasEmpty) {
-                if (!rawRichText.isEmpty()) m_input->setRichText(rawRichText);
-                else m_input->setText(rawText);
-                for (const MentionRange &mention : rawMentionRanges)
-                    m_input->applyMentionFormat(mention.start, mention.length, mention.uuid);
-                m_input->setCursorPosition(rawCursor);
-            } // don't overwrite a newer draft
-            if (draftWasEmpty && m_pendingFiles.isEmpty() && !files.isEmpty()) {
-                m_pendingFiles = files;
-                if (m_viewOnceBtn) m_viewOnceBtn->setChecked(viewOnce);
-                updateAttachBar();
-            }
-            if (draftWasEmpty && !m_replyQuote.valid && quote.valid) {
-                m_replyQuote = quote;
-                updateReplyBar();
-            }
+            if (isPlainTextBackend(failedKind))
+                QMessageBox::warning(this, Backends::name(failedKind),
+                                     tr("The message was not sent: %1").arg(err.toHtmlEscaped()));
+            restoreDraft();
             return;
         }
 
@@ -9295,7 +9575,7 @@ void MainWindow::sendMessage()
 
 void MainWindow::startEdit(int idx)
 {
-    if (Backends::kindOfConversation(m_current) == Backends::Kind::Irc) return;
+    if (isPlainTextBackend(Backends::kindOfConversation(m_current))) return;
     if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
     const Conversation &c = m_convs.value(m_current);
     const Message &m = c.msgs[idx];
@@ -10026,7 +10306,7 @@ void MainWindow::pumpThumbQueue()
     // the pipe busy; hundreds at once (the photos of a backlog) would delay the messages
     // behind them and pile up their decoded images in memory.
     constexpr int kMaxThumbParallel = 6;
-    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning(); // the jobs wait for the next connection
+    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() || m_xmppCli.isRunning(); // the jobs wait for the next connection
     for (AccountSession *s : sessions()) if (s && s->cli && s->cli->isRunning()) anyRunning = true;
     if (!anyRunning) return;
     while (m_thumbInFlight < kMaxThumbParallel && !m_thumbQueue.isEmpty()) {
@@ -10750,6 +11030,16 @@ void MainWindow::refreshAccountsMenu()
                 QAction *accountProfile = accountMenu->addAction(tr("Profile …"), this,
                                                                    [this, kind, key = entry.key] { openProfile(kind, key); });
                 accountProfile->setObjectName(QStringLiteral("profile-") + entry.key);
+                if (kind == Backends::Kind::Xmpp) {
+                    QAction *noPlaintext = accountMenu->addAction(tr("Never send unencrypted"));
+                    noPlaintext->setObjectName(QStringLiteral("accountPlaintext-") + entry.key);
+                    noPlaintext->setCheckable(true);
+                    noPlaintext->setChecked(QSettings().value(xmppPlaintextBlockedKey(entry.accountId), false).toBool());
+                    connect(noPlaintext, &QAction::triggered, this,
+                            [accountId = entry.accountId](bool checked) {
+                        QSettings().setValue(xmppPlaintextBlockedKey(accountId), checked);
+                    }, Qt::QueuedConnection);
+                }
                 QAction *connectNow = accountMenu->addAction(tr("Connect"));
                 connectNow->setEnabled(entry.enabled && on);
                 connect(connectNow, &QAction::triggered, this, [this, key = entry.key] {
@@ -10820,6 +11110,7 @@ void MainWindow::turnOffBackend(Backends::Kind which)
     }
     if (which == Backends::Kind::Matrix) m_matrixAccount.clear();
     if (which == Backends::Kind::Irc) m_ircAccount.clear();
+    if (which == Backends::Kind::Xmpp) m_xmppAccount.clear();
     if (Backends::kindOfConversation(m_current) == which) {
         m_current.clear();
         m_input->clear();
@@ -10910,13 +11201,14 @@ void MainWindow::removeAccountKey(const QString &accountKey)
     }
     const bool matrix = kind == Backends::Kind::Matrix;
     const bool irc = kind == Backends::Kind::Irc;
+    const bool xmpp = kind == Backends::Kind::Xmpp;
     const QString question =
         matrix ? tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted, "
                     "and its chats are removed from this computer. The messages stay in the %2 account.")
                      .arg(SignalCli::maskNumbers(account), Backends::name(kind))
-        : irc ? tr("Remove %1 from Corvus?\n\nThe local session and its chats are removed from this "
-                    "computer. The IRC account itself stays on the server. You can add it again later.")
-                     .arg(SignalCli::maskNumbers(account))
+        : (irc || xmpp) ? tr("Remove %1 from Corvus?\n\nThe local session and its chats are removed from this "
+                    "computer. The %2 account itself stays on the server. You can add it again later.")
+                     .arg(SignalCli::maskNumbers(account), Backends::name(kind))
                : tr("Remove %1 from Corvus?\n\nThe chats of this account are removed from this computer. "
                     "The Signal account itself stays: unlink the device on your phone if you want it gone "
                     "there too. You can add the account again later.")
@@ -10928,7 +11220,7 @@ void MainWindow::removeAccountKey(const QString &accountKey)
     if (s->cli) s->cli->stop();
     auto *p = new QProcess(this);
     p->setProgram(program);
-    const QString method = (matrix || irc) ? QStringLiteral("logout") : QStringLiteral("removeAccount");
+    const QString method = (matrix || irc || xmpp) ? QStringLiteral("logout") : QStringLiteral("removeAccount");
     p->setArguments({method, QStringLiteral("-a"), account});
     p->setProcessEnvironment(SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret));
     connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
@@ -10960,11 +11252,13 @@ void MainWindow::updateChatMenuActions()
                         !Backends::resolve(Backends::Kind::Matrix).isEmpty();
     const bool irc = Backends::enabled(Backends::Kind::Irc) &&
                      !Backends::resolve(Backends::Kind::Irc).isEmpty();
+    const bool xmpp = Backends::enabled(Backends::Kind::Xmpp) &&
+                      !Backends::resolve(Backends::Kind::Xmpp).isEmpty();
     // Invitations are a Signal group feature: the entry goes with that backend.
     if (m_invitesAction) m_invitesAction->setVisible(signal);
-    if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix || irc);
+    if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
     if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix);
-    if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix || irc);
+    if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
     rebuildChatAccountMenus();
 }
 
@@ -10989,8 +11283,9 @@ void MainWindow::rebuildChatAccountMenus()
         bool shortcutAssigned = false;
         for (const Backends::Kind kind : Backends::all()) {
             if (!Backends::enabled(kind) || Backends::resolve(kind).isEmpty()) continue;
-            // IRC has channels, but no notion of creating a group.
-            if (kind == Backends::Kind::Irc && target.menu == m_newGroupMenu) continue;
+            // IRC and XMPP have rooms/channels, but no notion of creating a group here.
+            if ((kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) && target.menu == m_newGroupMenu)
+                continue;
             const QString backend = Backends::id(kind);
             QMenu *backendMenu = menu->addMenu(Backends::name(kind));
             backendMenu->setObjectName(QString::fromLatin1(target.name) + QLatin1Char('-') + backend);
@@ -11014,6 +11309,8 @@ void MainWindow::rebuildChatAccountMenus()
                         connect(action, &QAction::triggered, this, [this, accountKey] { newConversation(accountKey); });
                     else if (kind == Backends::Kind::Matrix)
                         connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixConversation(accountKey); });
+                    else if (kind == Backends::Kind::Xmpp)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newXmppConversation(accountKey); });
                     else
                         connect(action, &QAction::triggered, this, [this, accountKey] { newIrcConversation(accountKey); });
                 } else if (target.menu == m_newGroupMenu) {
@@ -11026,6 +11323,8 @@ void MainWindow::rebuildChatAccountMenus()
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinGroupByLink(accountKey); });
                     else if (kind == Backends::Kind::Matrix)
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinMatrixGroup(accountKey); });
+                    else if (kind == Backends::Kind::Xmpp)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { joinXmppRoom(accountKey); });
                     else
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinIrcChannel(accountKey); });
                 }
@@ -11067,6 +11366,18 @@ void MainWindow::addAccountForBackend(Backends::Kind kind)
         if (dlg.exec() != QDialog::Accepted) return;
         runIrcLogin(dlg.server(), dlg.port(), dlg.tls(), dlg.nick(), dlg.saslPassword(),
                     dlg.serverPassword(), dlg.channels());
+        return;
+    }
+    if (kind == Backends::Kind::Xmpp) {
+        if (Backends::resolve(kind).isEmpty()) {
+            QMessageBox::information(this, tr("XMPP not installed"),
+                                     tr("corvus-xmpp was not found on this computer.\n\nChoose the program first."));
+            chooseBackend(kind);
+            return;
+        }
+        XmppAccountDialog dlg(this);
+        if (dlg.exec() != QDialog::Accepted) return;
+        runXmppLogin(dlg.jid(), dlg.server(), dlg.password());
         return;
     }
     if (Backends::resolve(kind).isEmpty()) {
@@ -11146,16 +11457,19 @@ void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &accoun
     QFile::remove(hist + QStringLiteral(".migrate"));
     Accounts::remove(key);
     QSettings s;
-    if (kind == Backends::Kind::Signal || kind == Backends::Kind::Irc) {
+    if (kind == Backends::Kind::Signal || kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
         QStringList gone = s.value(Backends::removedAccountsKey(kind)).toStringList();
         if (!gone.contains(account)) gone << account;
         s.setValue(Backends::removedAccountsKey(kind), gone);
         if (kind == Backends::Kind::Signal) {
             s.remove(QStringLiteral("account"));
             if (m_account == account) m_account.clear();
-        } else {
+        } else if (kind == Backends::Kind::Irc) {
             s.remove(QStringLiteral("backend/irc/account"));
             if (m_ircAccount == account) m_ircAccount.clear();
+        } else {
+            s.remove(QStringLiteral("backend/xmpp/account"));
+            if (m_xmppAccount == account) m_xmppAccount.clear();
         }
     } else {
         s.remove(QStringLiteral("backend/matrix/account"));
@@ -11335,6 +11649,59 @@ void MainWindow::runIrcLogin(const QString &server, int port, bool tls, const QS
     p->start();
 }
 
+// Runs `corvus-xmpp login` and reports what it said. The password travels in the
+// environment, not on the command line, so it does not show up in the process list.
+void MainWindow::runXmppLogin(const QString &jid, const QString &server, const QString &password)
+{
+    const QString program = Backends::resolve(Backends::Kind::Xmpp);
+    auto *p = new QProcess(this);
+    p->setProgram(program);
+    QStringList arguments{QStringLiteral("login"), QStringLiteral("--jid"), jid};
+    if (!server.isEmpty()) arguments << QStringLiteral("--server") << server;
+    p->setArguments(arguments);
+    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
+    env.insert(QStringLiteral("CORVUS_XMPP_PASSWORD"), password);
+    p->setProcessEnvironment(env);
+
+    connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, p, program](int code, QProcess::ExitStatus status) {
+                const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
+                const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+                p->deleteLater();
+                const QStringList lines = out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                const QString accountId = lines.isEmpty() ? QString() : lines.last().trimmed();
+                if (status == QProcess::NormalExit && code == 0 && !accountId.isEmpty()) {
+                    const auto kind = Backends::Kind::Xmpp;
+                    QSettings().setValue(Backends::accountKey(kind), accountId);
+                    QMessageBox::information(this, tr("XMPP"), tr("The account is ready."));
+                    const QString key = Accounts::add(QStringLiteral("xmpp"), accountId, true);
+                    AccountSession *added = ensureSession(Accounts::Entry{key, QStringLiteral("xmpp"), accountId, true});
+                    if (added) {
+                        ensureSessionHistory(added);
+                        m_backend = kind;
+                        Backends::setActive(kind);
+                        m_activeAccountKey = key;
+                        m_xmppAccount = accountId;
+                        connectSession(added);
+                    }
+                    refreshAccountsMenu();
+                    updateChatMenuActions();
+                    return;
+                }
+                QMessageBox::warning(this, tr("XMPP sign-in failed"),
+                                     tr("%1 could not sign in.\n\n%2")
+                                         .arg(program.toHtmlEscaped(),
+                                              (err.isEmpty() ? out : err).toHtmlEscaped()));
+            });
+    connect(p, &QProcess::errorOccurred, this, [this, p, program](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        p->deleteLater();
+        QMessageBox::warning(this, tr("XMPP sign-in failed"),
+                             tr("%1 could not be started.").arg(program));
+    });
+    p->start();
+}
+
 // corvus-cli publishes one release per commit (tag "commit-<sha>"), so it is compared by commit:
 // the installed build reports its commit in --version, and GitHub's compare API says whether the
 // latest build is ahead of it.
@@ -11451,7 +11818,7 @@ void MainWindow::showAbout()
                           "Graphical front end for several messengers. Each backend is "
                           "a separate program: "
                           "<a href=\"https://github.com/ada-h00k/corvus-cli\">corvus-cli</a> for Signal, "
-                          "corvus-matrix for Matrix and corvus-irc for IRC.<br><br>"
+                          "corvus-matrix for Matrix, corvus-irc for IRC and corvus-xmpp for XMPP.<br><br>"
                           "Backends: %2<br>Paths:<br>%3<br><br>"
                           "Chat history (encrypted, one file per account):<br>%4")
                            .arg(QStringLiteral(APP_VERSION), backends.join(QStringLiteral(", ")).toHtmlEscaped(),
@@ -11695,12 +12062,14 @@ void MainWindow::performDuressWipe()
     m_cli.stop();
     m_matrixCli.stop();
     m_ircCli.stop();
+    m_xmppCli.stop();
     for (AccountSession *s : sessions()) {
         if (s->cli) s->cli->stop();
         if (s->store) s->store->close();
     }
     m_matrixAccount.clear();
     m_ircAccount.clear();
+    m_xmppAccount.clear();
     setConnected(false);
     if (m_recorder && m_recorder->isRecording()) stopVoiceRecording(false);
 
@@ -11999,7 +12368,33 @@ void MainWindow::openMessageRequests()
     }
     if (requests.isEmpty()) return;
 
-    MessageRequestsDialog dlg(cliFor(Backends::Kind::Signal), requests, this);
+    auto acceptRequest = [this](const QString &key,
+                                const std::function<void(const QString &)> &done) {
+        const bool xmpp = Backends::kindOfConversation(key) == Backends::Kind::Xmpp;
+        cliForChat(key).call(xmpp ? QStringLiteral("acceptContact") : QStringLiteral("removeContact"),
+                             QJsonObject{{QStringLiteral("recipient"), backendLocalId(key)}},
+                             [done](const QJsonValue &, const QString &err) { done(err); });
+    };
+    auto declineRequest = [this](const QString &key,
+                                 const std::function<void(const QString &)> &done) {
+        if (Backends::kindOfConversation(key) != Backends::Kind::Xmpp) {
+            done(QString());
+            return;
+        }
+        cliForChat(key).call(QStringLiteral("declineContact"),
+                             QJsonObject{{QStringLiteral("recipient"), backendLocalId(key)}},
+                             [done](const QJsonValue &, const QString &err) { done(err); });
+    };
+    auto blockRequest = [this](const QString &key,
+                               const std::function<void(const QString &)> &done) {
+        cliForChat(key).call(QStringLiteral("block"),
+                             QJsonObject{{QStringLiteral("recipient"), QJsonArray{backendLocalId(key)}}},
+                             [done](const QJsonValue &, const QString &err) { done(err); });
+    };
+    auto blockable = [](const QString &key) {
+        return Backends::kindOfConversation(key) == Backends::Kind::Signal;
+    };
+    MessageRequestsDialog dlg(requests, acceptRequest, declineRequest, blockRequest, blockable, this);
     connect(&dlg, &MessageRequestsDialog::accepted, this, [this](const QString &key) {
         m_hiddenContacts.remove(key);
         m_declined.remove(key);
@@ -12264,16 +12659,19 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
 
     const bool signal = kind == Backends::Kind::Signal;
     const bool irc = kind == Backends::Kind::Irc;
+    const bool xmpp = kind == Backends::Kind::Xmpp;
     AccountSession *profileSession = session(m_profileAccountKey);
     SignalCli *profileClient = profileSession && profileSession->cli ? profileSession->cli : &cliFor(kind);
     const QString account = profileSession ? profileSession->accountId : accountOf(kind);
     auto *page = new ProfilePage;
     page->setUsernameSectionVisible(signal);
-    page->setEditable(!irc);
+    page->setEditable(!irc && !xmpp);
     page->setDisplayNameHint(signal ? tr("Name shown to your Signal contacts:")
                                     : irc ? tr("Nickname on this IRC server:")
-                                          : tr("Name shown to your Matrix contacts:"));
+                                    : xmpp ? tr("Jabber ID on this XMPP server:")
+                                           : tr("Name shown to your Matrix contacts:"));
     if (irc) page->setOfflineText(tr("Connect to corvus-irc to view your IRC profile."));
+    if (xmpp) page->setOfflineText(tr("Connect to corvus-xmpp to view your XMPP profile."));
     // The account id is not a phone number in Matrix, so it is shown as it is.
     page->setAccountLabel(account.isEmpty() ? tr("no account")
                           : signal             ? SignalCli::maskNumbers(account)
@@ -12309,7 +12707,7 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
         });
         // Only a running backend can answer; the page says why when it cannot.
         if (!account.isEmpty() && profileClient->isRunning()) loadSignalUsername();
-    } else if (irc) {
+    } else if (irc || xmpp) {
         if (!account.isEmpty() && profileClient->isRunning()) {
             profileClient->call(QStringLiteral("getProfile"), {}, [this](const QJsonValue &res, const QString &err) {
                 if (!m_profilePage || !err.isEmpty()) return;
@@ -12439,8 +12837,8 @@ void MainWindow::showComposerPicker()
         m_input->setFocus();
     };
     const Backends::Kind pickerKind = Backends::kindOfConversation(m_current);
-    // IRC is plain text; stickers are a Signal feature.
-    m_picker->setGifsAvailable(pickerKind != Backends::Kind::Irc);
+    // IRC and XMPP are plain text; stickers are a Signal feature.
+    m_picker->setGifsAvailable(!isPlainTextBackend(pickerKind));
     m_picker->setStickersAvailable(pickerKind == Backends::Kind::Signal);
     m_picker->popup(m_emojiBtn->mapToGlobal(QPoint(0, -m_picker->height() - 4)));
 }

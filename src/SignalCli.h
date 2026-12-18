@@ -108,6 +108,8 @@ signals:
     // A backend's room list changed (an invitation arrived, or one was accepted
     // or declined on another device).
     void roomsChanged();
+    // A backend's contact list changed (for example an XMPP contact request arrived).
+    void contactsChanged();
     // The number of queued incoming messages changed (0: the backlog is through).
     void backlogChanged(int pending);
     void logLine(const QString &line);

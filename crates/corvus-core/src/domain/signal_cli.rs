@@ -594,6 +594,11 @@ pub fn classify(line: &str) -> String {
         // accepted or declined on another device). Corvus reads it again.
         return serde_json::json!({"kind": "roomsChanged"}).to_string();
     }
+    if method == "contactsChanged" {
+        // A backend's contact or request list changed (for example an XMPP
+        // subscription request arrived). Corvus reads it again.
+        return serde_json::json!({"kind": "contactsChanged"}).to_string();
+    }
     if method == "attachmentDownloaded" {
         let id = object
             .get("params")
@@ -699,6 +704,12 @@ mod dispatch_tests {
     fn a_rooms_changed_notice_is_recognised() {
         let notice = classify_value("{\"method\":\"roomsChanged\",\"params\":{}}");
         assert_eq!(notice["kind"], json!("roomsChanged"));
+    }
+
+    #[test]
+    fn a_contacts_changed_notice_is_recognised() {
+        let notice = classify_value("{\"method\":\"contactsChanged\",\"params\":{}}");
+        assert_eq!(notice["kind"], json!("contactsChanged"));
     }
 
     #[test]

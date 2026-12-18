@@ -51,11 +51,12 @@ QImage loadImage(const QString &path)
     return r.read();
 }
 
-QString genericFileName(const QString &contentType, const QString &originalName, const QDateTime &time)
+QString genericFileName(const QString &contentType, const QString &originalName,
+                        const QDateTime &time, const QString &prefix)
 {
     QString suffix = QFileInfo(originalName).suffix().toLower();
     if (suffix.isEmpty()) suffix = QMimeDatabase().mimeTypeForName(contentType).preferredSuffix();
-    QString name = QStringLiteral("signal-") +
+    QString name = prefix + QLatin1Char('-') +
                    time.toLocalTime().toString(QStringLiteral("yyyy-MM-dd-HH-mm-ss-zzz"));
     if (!suffix.isEmpty()) name += QLatin1Char('.') + suffix;
     return name;

@@ -2,7 +2,7 @@
 
 Corvus runs several messenger accounts side by side in one window: one account
 or many accounts per backend (Signal through `corvus-cli`, Matrix through
-`corvus-matrix`, IRC through `corvus-irc`), one chat list, one app lock, and one
+`corvus-matrix`, IRC through `corvus-irc`, XMPP through `corvus-xmpp`), one chat list, one app lock, and one
 encrypted history file per account.
 
 This document describes how the implementation works today.
@@ -15,7 +15,7 @@ An account is one backend account controlled through a stable opaque key:
 <backend>:<16 hex characters>
 ```
 
-Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`.
+Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`, `xmpp:...`.
 
 * The key is derived by the Rust core (`crates/corvus-core/src/domain/accounts.rs`)
   from backend id and account id (phone number or Matrix user id).
@@ -30,8 +30,9 @@ Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`.
 
 Accounts are discovered when a backend has no registry entry yet: the GUI asks
 the backend for its account list and imports every account of that backend.
-`Add account …` links another Signal, Matrix or IRC account through the existing
-backend commands (`corvus-cli link`, `corvus-matrix login`, `corvus-irc login`)
+`Add account …` links another Signal, Matrix, IRC or XMPP account through the existing
+backend commands (`corvus-cli link`, `corvus-matrix login`, `corvus-irc login`,
+`corvus-xmpp login`)
 and adds the new entry to the registry.
 
 ## 2. Processes and sessions
@@ -42,6 +43,7 @@ Each enabled account gets its own backend process:
 corvus-cli -a <signal account> jsonRpc
 corvus-matrix -a <matrix account> jsonRpc
 corvus-irc -a <irc account> jsonRpc
+corvus-xmpp -a <xmpp account> jsonRpc
 ```
 
 `MainWindow::AccountSession` owns one `SignalCli` client and one `HistoryStore`
@@ -104,7 +106,7 @@ Removing an account:
 1. asks for confirmation;
 2. stops that account's backend process;
 3. calls `corvus-cli removeAccount -a <account>`, `corvus-matrix logout -a <account>`
-   or `corvus-irc logout -a <account>`;
+   or `corvus-irc logout -a <account>` or `corvus-xmpp logout -a <account>`;
 4. removes only that account's chats, attachments, history file and registry
    entry;
 5. remembers Signal accounts removed locally in
