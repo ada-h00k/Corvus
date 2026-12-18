@@ -2372,7 +2372,7 @@ jobs:
 
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
-                        Changes:
+            Changes:
             - Corvus supports XMPP in addition to Signal, Matrix and IRC. XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.
             - Corvus bundles corvus-xmpp 1.1.1 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
             - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.1.
