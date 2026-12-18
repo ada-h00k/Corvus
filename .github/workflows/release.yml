@@ -45,11 +45,11 @@ env:
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.2.0"
-  CORVUS_MATRIX_COMMIT: "9b3c9d247a10091c3244266a2ebd04688f778040"
-  CORVUS_MATRIX_LINUX_SHA256: "b340d8a9c5669666d79fb4e86a6beb55e9a1b912f03f9f83fe9909dfa432f8bf"
-  CORVUS_MATRIX_MACOS_SHA256: "6323dc9d38dc8cc330f6e5ca26c03c335dedd74ae37812f3202cbd8e62b08ffa"
-  CORVUS_MATRIX_WINDOWS_SHA256: "1eafb9bd3d684aeadea04bb2edc3af888395aed4929cc3396a0e40932f345cd4"
+  CORVUS_MATRIX_VERSION: "1.2.1"
+  CORVUS_MATRIX_COMMIT: "92bb6fd791d08fa34c88685194a62f6e8b7c9c4b"
+  CORVUS_MATRIX_LINUX_SHA256: "14b2155b356dda05f347f19f11a9a816e8918709091f9a362e9fd01000f47f13"
+  CORVUS_MATRIX_MACOS_SHA256: "ed700fa77cc23c3c162e87747001c73ebe4a64e879207b98a53b46d6fa7d430b"
+  CORVUS_MATRIX_WINDOWS_SHA256: "419dd2cf06b5ef2fd46455ec44a6faf61fe7fc5bdc054c0bf1a6e7c1b265bbcb"
   # corvus-irc is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.

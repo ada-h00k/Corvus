@@ -4,7 +4,7 @@
   <id>io.github.ada_h00k.Corvus</id>
 
   <name>Corvus</name>
-  <summary>Desktop messenger for Signal, Matrix and IRC with an encrypted local chat history</summary>
+  <summary>Desktop messenger for Signal, Matrix, IRC and XMPP with an encrypted local chat history</summary>
 
   <metadata_license>FSFAP</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
@@ -18,11 +18,11 @@
       Corvus is a modular desktop multi-messenger for Linux, Windows and macOS.
     </p>
     <ul>
-      Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports Signal, Matrix and IRC. More protocols will follow.
+      Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports Signal, Matrix, IRC and XMPP. More protocols will follow.
     </ul>
     <p>
       This package includes corvus-cli, the Signal backend, corvus-matrix, the optional Matrix backend
-      and corvus-irc, the optional IRC backend.
+      and corvus-irc, the optional IRC backend. XMPP is supported through corvus-xmpp, available separately.
     </p>
   </description>
 
@@ -52,6 +52,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.2.0" date="2026-12-18">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.0</url>
+      <description>
+        <p>Release 2.2.0.</p>
+        <p>Corvus now supports XMPP in addition to Signal, Matrix and IRC. XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.</p>
+        <p>Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1 and corvus-irc 1.0.0. The corvus-xmpp 1.1.1 backend is available separately as a preview release.</p>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-12-17">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.1.0</url>
       <description>

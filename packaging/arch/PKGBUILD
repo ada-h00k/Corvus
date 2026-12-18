@@ -11,9 +11,9 @@
 # (pkgver below must match the version used for the tarball name/prefix.)
 
 pkgname=corvus
-pkgver=2.1.0
+pkgver=2.2.0
 pkgrel=1
-pkgdesc='Native Qt 6 GUI for Signal, Matrix and IRC with an encrypted local chat history'
+pkgdesc='Native Qt 6 GUI for Signal, Matrix, IRC and XMPP with an encrypted local chat history'
 arch=('x86_64')
 url='https://github.com/ada-h00k/Corvus'
 license=('AGPL-3.0-only')
@@ -38,6 +38,7 @@ optdepends=(
   'corvus-cli: required at runtime, download it from https://github.com/ada-h00k/corvus-cli/releases'
   'corvus-matrix: optional Matrix backend, download it from https://github.com/ada-h00k/corvus-matrix/releases'
   'corvus-irc: optional IRC backend, download it from https://github.com/ada-h00k/corvus-irc/releases'
+  'corvus-xmpp: optional XMPP backend, download it from https://github.com/ada-h00k/corvus-xmpp/releases'
   'qrencode: show the QR code when linking a device'
   'hunspell-en_us: spell checking (English); other languages: hunspell-de, hunspell-fr, hunspell-es, …'
   'pipewire: notification sounds via pw-play'

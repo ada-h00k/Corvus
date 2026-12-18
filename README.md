@@ -30,7 +30,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
 | Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable |
 | IRC | [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) | Stable |
-| XMPP | `corvus-xmpp` | Preview (OMEMO 2, no bundled release yet) |
+| XMPP | [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) | Preview (OMEMO 2, install separately) |
 | More protocols | | Planned |
 
 - **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only, Matrix-only, IRC-only or XMPP-only client.
@@ -92,7 +92,7 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 | macOS Homebrew cask `corvus-qt` (zip) | Install separately | Install separately | Install separately | Install separately |
 | Linux installer, Arch package | Install separately | Install separately | Install separately | Install separately |
 
-To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest), [IRC](https://github.com/ada-h00k/corvus-irc/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
+To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest), [IRC](https://github.com/ada-h00k/corvus-irc/releases/latest), [XMPP](https://github.com/ada-h00k/corvus-xmpp/releases/latest)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
 
 ### Linux (x86_64)
 
