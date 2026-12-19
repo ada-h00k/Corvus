@@ -60,7 +60,7 @@ All backends (`corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `co
 
 #### AppImage
 
-Download `corvus-linux-x86_64.AppImage`, then run:
+Download the latest [`corvus-linux-x86_64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage), then run:
 
 ```sh
 chmod +x corvus-linux-x86_64.AppImage
@@ -71,7 +71,7 @@ Qt and all backends are bundled. Add `--install` to create an application menu e
 
 ### Windows 11 or newer (x86_64)
 
-- **Setup:** run `corvus-windows-x64-setup.exe`.
+- **Setup:** download the latest [`corvus-windows-x64-setup.exe`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-windows-x64-setup.exe) and run it.
 
 The setup includes all backends. The setup isn't code-signed, so SmartScreen may show a warning.
 
@@ -88,7 +88,7 @@ The Cask installs the app from `corvus-macos-arm64.dmg` into **Applications**. T
 
 #### DMG
 
-Download `corvus-macos-arm64.dmg`, open it and drag **Corvus** to **Applications**. The app includes all backends and `qrencode`, like the Homebrew Cask.
+Download the latest [`corvus-macos-arm64.dmg`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-macos-arm64.dmg), open it and drag **Corvus** to **Applications**. The app includes all backends and `qrencode`, like the Homebrew Cask.
 
 #### Optional: separate app and backends
 
