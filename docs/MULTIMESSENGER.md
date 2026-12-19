@@ -2,8 +2,9 @@
 
 Corvus runs several messenger accounts side by side in one window: one account
 or many accounts per backend (Signal through `corvus-cli`, Matrix through
-`corvus-matrix`, IRC through `corvus-irc`, XMPP through `corvus-xmpp`), one chat list, one app lock, and one
-encrypted history file per account.
+`corvus-matrix`, IRC through `corvus-irc`, XMPP through `corvus-xmpp`, Telegram
+through `corvus-gram`), one chat list, one app lock, and one encrypted
+history file per account.
 
 This document describes how the implementation works today.
 
@@ -15,7 +16,8 @@ An account is one backend account controlled through a stable opaque key:
 <backend>:<16 hex characters>
 ```
 
-Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`, `xmpp:...`.
+Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`, `xmpp:...`,
+`telegram:...`.
 
 * The key is derived by the Rust core (`crates/corvus-core/src/domain/accounts.rs`)
   from backend id and account id (phone number or Matrix user id).
@@ -30,9 +32,9 @@ Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`, `xmpp:...`.
 
 Accounts are discovered when a backend has no registry entry yet: the GUI asks
 the backend for its account list and imports every account of that backend.
-`Add account …` links another Signal, Matrix, IRC or XMPP account through the existing
-backend commands (`corvus-cli link`, `corvus-matrix login`, `corvus-irc login`,
-`corvus-xmpp login`)
+`Add account …` links another Signal, Matrix, IRC, XMPP or Telegram account
+through the existing backend commands (`corvus-cli link`, `corvus-matrix login`,
+`corvus-irc login`, `corvus-xmpp login`, `corvus-gram login`)
 and adds the new entry to the registry.
 
 ## 2. Processes and sessions
@@ -44,6 +46,7 @@ corvus-cli -a <signal account> jsonRpc
 corvus-matrix -a <matrix account> jsonRpc
 corvus-irc -a <irc account> jsonRpc
 corvus-xmpp -a <xmpp account> jsonRpc
+corvus-gram -a <telegram account> jsonRpc
 ```
 
 `MainWindow::AccountSession` owns one `SignalCli` client and one `HistoryStore`
@@ -65,7 +68,8 @@ Conversation keys are qualified with the account key:
 ```
 
 `local chat key` is the backend value: a phone number or UUID for Signal,
-a Matrix user id, or `g:<group id>` / `!room:...` for groups.
+a Matrix user id, `tg:<user id>` or `g:tg:<chat id>` for Telegram, or
+`g:<group id>` / `!room:...` for groups.
 
 * On disk the history record format does not change. Records of one account
   file store local chat keys; `Accounts::qualifyRecord` and
@@ -105,8 +109,9 @@ Removing an account:
 
 1. asks for confirmation;
 2. stops that account's backend process;
-3. calls `corvus-cli removeAccount -a <account>`, `corvus-matrix logout -a <account>`
-   or `corvus-irc logout -a <account>` or `corvus-xmpp logout -a <account>`;
+3. calls `corvus-cli removeAccount -a <account>`, `corvus-matrix logout -a <account>`,
+   `corvus-irc logout -a <account>`, `corvus-xmpp logout -a <account>` or
+   `corvus-gram logout -a <account>`;
 4. removes only that account's chats, attachments, history file and registry
    entry;
 5. remembers Signal accounts removed locally in

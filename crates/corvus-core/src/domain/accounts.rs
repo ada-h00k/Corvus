@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 
-const BACKENDS: [&str; 4] = ["signal", "matrix", "irc", "xmpp"];
+const BACKENDS: [&str; 5] = ["signal", "matrix", "irc", "xmpp", "telegram"];
 
 /// SHA-256 of `data`, as 32 bytes (FIPS 180-4).
 pub fn sha256(data: &[u8]) -> [u8; 32] {
@@ -171,6 +171,8 @@ pub fn legacy_backend(key: &str) -> &'static str {
         "matrix"
     } else if key.starts_with("irc:") || key.starts_with("g:#") || key.starts_with("g:&") {
         "irc"
+    } else if key.starts_with("tg:") || key.starts_with("g:tg:") {
+        "telegram"
     } else if key.starts_with("xmpp:") || (key.starts_with("g:") && key[2..].contains('@')) {
         "xmpp"
     } else {
@@ -186,6 +188,7 @@ pub fn conversation_backend(key: &str) -> &'static str {
         "matrix" => "matrix",
         "irc" => "irc",
         "xmpp" => "xmpp",
+        "telegram" => "telegram",
         _ => legacy_backend(key),
     }
 }
@@ -425,7 +428,7 @@ mod tests {
         assert_ne!(signal, other);
         assert_ne!(signal, matrix);
         assert!(!signal.contains("491234567"));
-        assert_eq!(account_key("telegram", "x"), "");
+        assert_eq!(account_key("slack", "x"), "");
         assert_eq!(account_key("signal", ""), "");
     }
 
@@ -504,6 +507,8 @@ mod tests {
         assert_eq!(conversation_backend("g:&local"), "irc");
         assert_eq!(conversation_backend("xmpp:bob@example.org"), "xmpp");
         assert_eq!(conversation_backend("g:room@conference.example.org"), "xmpp");
+        assert_eq!(conversation_backend("tg:12345"), "telegram");
+        assert_eq!(conversation_backend("g:tg:-100123"), "telegram");
     }
 
     #[test]
@@ -524,5 +529,15 @@ mod tests {
         assert_eq!(conversation_backend(&chat_key(&key, "g:room@conference.example.org")), "xmpp");
         let registry = registry_add(&json!([]), "xmpp", "alice@example.org", true);
         assert_eq!(registry_key(&registry, "xmpp", "alice@example.org"), key);
+    }
+
+    #[test]
+    fn telegram_accounts_use_their_own_backend() {
+        let key = account_key("telegram", "tg:123456");
+        assert_eq!(backend_of_account(&key), "telegram");
+        assert_eq!(conversation_backend(&chat_key(&key, "tg:123456")), "telegram");
+        assert_eq!(conversation_backend(&chat_key(&key, "g:tg:-100123")), "telegram");
+        let registry = registry_add(&json!([]), "telegram", "tg:123456", true);
+        assert_eq!(registry_key(&registry, "telegram", "tg:123456"), key);
     }
 }

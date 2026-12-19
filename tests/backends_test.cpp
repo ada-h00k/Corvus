@@ -47,23 +47,27 @@ int main(int argc, char **argv)
     QSettings().clear();
 
     // The names the rest of the program and the settings file rely on.
-    CHECK(Backends::all().size() == 4);
+    CHECK(Backends::all().size() == 5);
     CHECK(Backends::id(Kind::Signal) == "signal");
     CHECK(Backends::id(Kind::Matrix) == "matrix");
     CHECK(Backends::id(Kind::Irc) == "irc");
     CHECK(Backends::id(Kind::Xmpp) == "xmpp");
+    CHECK(Backends::id(Kind::Telegram) == "telegram");
     CHECK(Backends::name(Kind::Signal) == "Signal");
     CHECK(Backends::name(Kind::Matrix) == "Matrix");
     CHECK(Backends::name(Kind::Irc) == "IRC");
     CHECK(Backends::name(Kind::Xmpp) == "XMPP");
+    CHECK(Backends::name(Kind::Telegram) == "Telegram");
     CHECK(Backends::program(Kind::Signal) == "corvus-cli");
     CHECK(Backends::program(Kind::Matrix) == "corvus-matrix");
     CHECK(Backends::program(Kind::Irc) == "corvus-irc");
     CHECK(Backends::program(Kind::Xmpp) == "corvus-xmpp");
+    CHECK(Backends::program(Kind::Telegram) == "corvus-gram");
     Kind parsed = Kind::Signal;
     CHECK(Backends::fromId(QStringLiteral("irc"), &parsed) && parsed == Kind::Irc);
     CHECK(Backends::fromId(QStringLiteral("matrix"), &parsed) && parsed == Kind::Matrix);
     CHECK(Backends::fromId(QStringLiteral("xmpp"), &parsed) && parsed == Kind::Xmpp);
+    CHECK(Backends::fromId(QStringLiteral("telegram"), &parsed) && parsed == Kind::Telegram);
     CHECK(!Backends::fromId(QStringLiteral("slack"), &parsed));
 
     // Both are on until the user turns one off: a missing program decides anyway.
@@ -119,6 +123,8 @@ int main(int argc, char **argv)
     CHECK(kind == Kind::Irc);
     CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-xmpp 0.1.0"), &kind));
     CHECK(kind == Kind::Xmpp);
+    CHECK(Backends::kindOfVersionLine(QStringLiteral("corvus-gram 0.1.0"), &kind));
+    CHECK(kind == Kind::Telegram);
     // Anything else is not a backend, so Corvus can refuse it.
     CHECK(!Backends::kindOfVersionLine(QStringLiteral("signal-cli 0.14.9"), &kind));
     CHECK(!Backends::kindOfVersionLine(QString(), &kind));
@@ -140,6 +146,8 @@ int main(int argc, char **argv)
     CHECK(Backends::kindOfConversation(QStringLiteral("xmpp:bob@example.org")) == Kind::Xmpp);
     CHECK(Backends::kindOfConversation(QStringLiteral("g:room@conference.example.org")) == Kind::Xmpp);
     CHECK(Backends::kindOfConversation(QStringLiteral("xmpp:alice@example.org|g:room@conference.example.org")) == Kind::Xmpp);
+    CHECK(Backends::kindOfConversation(QStringLiteral("tg:123456")) == Kind::Telegram);
+    CHECK(Backends::kindOfConversation(QStringLiteral("g:tg:-100123")) == Kind::Telegram);
 
     if (g_failed == 0)
         std::printf("backends_test: ok\n");

@@ -83,6 +83,7 @@ AccountsDialog::AccountsDialog(QWidget *parent)
     QAction *addMatrix = addMenu->addAction(tr("Matrix"));
     QAction *addIrc = addMenu->addAction(tr("IRC"));
     QAction *addXmpp = addMenu->addAction(tr("XMPP"));
+    QAction *addTelegram = addMenu->addAction(tr("Telegram"));
     connect(addSignal, &QAction::triggered, this,
             [this] { emit addRequested(QStringLiteral("signal")); });
     connect(addMatrix, &QAction::triggered, this,
@@ -91,6 +92,8 @@ AccountsDialog::AccountsDialog(QWidget *parent)
             [this] { emit addRequested(QStringLiteral("irc")); });
     connect(addXmpp, &QAction::triggered, this,
             [this] { emit addRequested(QStringLiteral("xmpp")); });
+    connect(addTelegram, &QAction::triggered, this,
+            [this] { emit addRequested(QStringLiteral("telegram")); });
     m_add->setMenu(addMenu);
     m_remove = new QPushButton(tr("Remove account …"), this);
     m_remove->setObjectName(QStringLiteral("accountsRemove"));

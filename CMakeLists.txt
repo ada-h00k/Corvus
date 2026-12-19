@@ -206,6 +206,8 @@ set(APP_SOURCES
     src/IrcAccountDialog.cpp
     src/XmppAccountDialog.h
     src/XmppAccountDialog.cpp
+    src/TelegramAccountDialog.h
+    src/TelegramAccountDialog.cpp
     src/HistoryStore.h
     src/HistoryStore.cpp
     src/HistoryKeychain.h

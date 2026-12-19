@@ -2,7 +2,7 @@
 
 Instructions for AI coding agents (and a useful checklist for human contributors) working on Corvus.
 
-Corvus is a desktop multi-messenger (Signal, Matrix, IRC and XMPP) with an encrypted local history. The Qt Widgets front end is C++; the logic behind it is Rust. Each messenger is a separate backend program (`corvus-cli` for Signal, `corvus-matrix` for Matrix, `corvus-irc` for IRC, `corvus-xmpp` for XMPP) that Corvus starts and talks to over JSON-RPC. Read [README.md](README.md) first, then [docs/MIGRATION.md](docs/MIGRATION.md) (the Rust/C++ split) and [docs/MULTIMESSENGER.md](docs/MULTIMESSENGER.md) (the multi-backend design).
+Corvus is a desktop multi-messenger (Signal, Matrix, IRC, XMPP and Telegram) with an encrypted local history. The Qt Widgets front end is C++; the logic behind it is Rust. Each messenger is a separate backend program (`corvus-cli` for Signal, `corvus-matrix` for Matrix, `corvus-irc` for IRC, `corvus-xmpp` for XMPP, `corvus-gram` for Telegram) that Corvus starts and talks to over JSON-RPC. Read [README.md](README.md) first, then [docs/MIGRATION.md](docs/MIGRATION.md) (the Rust/C++ split) and [docs/MULTIMESSENGER.md](docs/MULTIMESSENGER.md) (the multi-backend design).
 
 ## Hard rules
 

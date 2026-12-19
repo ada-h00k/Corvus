@@ -29,6 +29,7 @@
 #include "XmppAccountDialog.h"
 #include "XmppGroupDialog.h"
 #include "XmppJoinDialog.h"
+#include "TelegramAccountDialog.h"
 #include "MatrixVerifyDialog.h"
 #include "MediaGallery.h"
 #include "MessageInput.h"
@@ -163,6 +164,7 @@ static QPixmap messengerLogoPixmap(Backends::Kind kind, int px, qreal dpr, const
     if (kind == Backends::Kind::Matrix) path = QStringLiteral(":/icons/messenger-matrix.svg");
     else if (kind == Backends::Kind::Irc) path = QStringLiteral(":/icons/messenger-irc.svg");
     else if (kind == Backends::Kind::Xmpp) path = QStringLiteral(":/icons/messenger-xmpp.svg");
+    else if (kind == Backends::Kind::Telegram) path = QStringLiteral(":/icons/messenger-telegram.svg");
     QSvgRenderer renderer(path);
     QPixmap pm(size, size);
     pm.fill(Qt::transparent);
@@ -812,11 +814,12 @@ Backends::Kind backendKind(const QString &id)
     return kind;
 }
 
-// IRC and XMPP are text-only in Corvus: edits, receipts and the other
-// Signal/Matrix features are not offered for them.
+// IRC, XMPP and Telegram are plain-text backends in Corvus: edits, receipts and
+// the other Signal/Matrix features are not offered for them. Telegram still has
+// attachments, groups and profiles; secret chats are not supported.
 bool isPlainTextBackend(Backends::Kind kind)
 {
-    return kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp;
+    return kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp || kind == Backends::Kind::Telegram;
 }
 
 // IRC cannot send files. XMPP supports attachments (XEP-0363, XEP-0447 and
@@ -1436,7 +1439,8 @@ MainWindow::MainWindow()
         // leaving the room. A Matrix direct chat is a room too, so it gets the
         // same dialog and not only a group chat.
         if ((conversation.isGroup || Backends::kindOfConversation(key) == Backends::Kind::Matrix) &&
-            Backends::kindOfConversation(key) != Backends::Kind::Xmpp)
+            Backends::kindOfConversation(key) != Backends::Kind::Xmpp &&
+            Backends::kindOfConversation(key) != Backends::Kind::Telegram)
             menu.addAction(tr("Group settings …"), this, [this, key] { openGroupSettings(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Matrix)
             menu.addAction(tr("Invite …"), this, [this, key] { inviteToGroup(key); });
@@ -1444,6 +1448,8 @@ MainWindow::MainWindow()
             menu.addAction(tr("Leave channel"), this, [this, key] { leaveIrcChannel(key); });
         if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Xmpp)
             menu.addAction(tr("Leave room"), this, [this, key] { leaveXmppRoom(key); });
+        if (conversation.isGroup && Backends::kindOfConversation(key) == Backends::Kind::Telegram)
+            menu.addAction(tr("Leave group"), this, [this, key] { leaveTelegramRoom(key); });
         menu.addSeparator();
         if (!conversation.isGroup && !selfChat) {
             menu.addAction(conversation.localNickname.isEmpty() ? tr("Set nickname…") : tr("Change nickname…"),
@@ -2345,6 +2351,7 @@ SignalCli &MainWindow::cliFor(Backends::Kind kind)
     if (kind == Backends::Kind::Matrix) return m_matrixCli;
     if (kind == Backends::Kind::Irc) return m_ircCli;
     if (kind == Backends::Kind::Xmpp) return m_xmppCli;
+    if (kind == Backends::Kind::Telegram) return m_telegramCli;
     return m_cli;
 }
 
@@ -2389,6 +2396,7 @@ QString MainWindow::accountOf(Backends::Kind kind) const
         if (kind == Backends::Kind::Matrix) return m_matrixAccount;
         if (kind == Backends::Kind::Irc) return m_ircAccount;
         if (kind == Backends::Kind::Xmpp) return m_xmppAccount;
+        if (kind == Backends::Kind::Telegram) return m_telegramAccount;
         return m_account;
     }
     return accountIdOfKey(key);
@@ -2400,6 +2408,7 @@ int &MainWindow::connectGenOf(Backends::Kind kind)
     if (kind == Backends::Kind::Matrix) return m_matrixConnectGen;
     if (kind == Backends::Kind::Irc) return m_ircConnectGen;
     if (kind == Backends::Kind::Xmpp) return m_xmppConnectGen;
+    if (kind == Backends::Kind::Telegram) return m_telegramConnectGen;
     return m_connectGen;
 }
 
@@ -2468,6 +2477,7 @@ MainWindow::~MainWindow()
     m_matrixCli.stop();
     m_ircCli.stop();
     m_xmppCli.stop();
+    m_telegramCli.stop();
     m_store.close();
 }
 
@@ -2613,6 +2623,10 @@ void MainWindow::connectSession(AccountSession *s)
     }
     flushStaged();
     s->cli->stop();
+    if (kind == Backends::Kind::Telegram) {
+        m_telegramHistoryLoaded.clear();
+        m_telegramFullyImported.clear();
+    }
     s->cli->setExecutable(path);
     s->cli->setSecret(m_historySecret);
     if (!m_prevCliSecret.isEmpty()) s->cli->setPreviousSecret(m_prevCliSecret);
@@ -2650,7 +2664,7 @@ void MainWindow::connectSession(AccountSession *s)
             return;
         }
         static const QRegularExpression backendVersion(
-            QStringLiteral(R"(^(?:corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
+            QStringLiteral(R"(^(?:corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp|corvus-gram)\s+(\S+)(?:\s+\(([0-9a-fA-F]{7,40})\))?(?:\s+compatible with signal-cli\s+(\S+))?)"));
         const QRegularExpressionMatch cm = backendVersion.match(version);
         if (!cm.hasMatch()) {
             s->status = QStringLiteral("error");
@@ -2697,6 +2711,7 @@ void MainWindow::connectSession(AccountSession *s)
             }
             loadContactsAndGroups(s);
             if (s->backend == QLatin1String("signal")) startHistoryImportReplay(s);
+            else if (kind == Backends::Kind::Telegram) startTelegramHistoryImport(s);
             if (s->key == activeAccountKey()) {
                 setConnected(true);
                 m_view->setSelfKey(selfKeyForChat(Accounts::chatKey(s->key, s->accountId)));
@@ -2777,6 +2792,7 @@ void MainWindow::connectBackend(Backends::Kind kind)
             if (kind == Backends::Kind::Matrix) m_matrixAccount = account;
             else if (kind == Backends::Kind::Irc) m_ircAccount = account;
             else if (kind == Backends::Kind::Xmpp) m_xmppAccount = account;
+            else if (kind == Backends::Kind::Telegram) m_telegramAccount = account;
             else m_account = account;
             QSettings s;
             s.setValue(Backends::accountKey(kind), account);
@@ -2843,7 +2859,7 @@ void MainWindow::showUnsupportedBackend(const QString &reportedVersion)
     box.setIcon(QMessageBox::Warning);
     box.setWindowTitle(tr("Unsupported backend"));
     box.setText(tr("The selected program is not a Corvus backend.\n\nCorvus needs corvus-cli for Signal, "
-                    "corvus-matrix for Matrix, corvus-irc for IRC or corvus-xmpp for XMPP."));
+                    "corvus-matrix for Matrix, corvus-irc for IRC, corvus-xmpp for XMPP or corvus-gram for Telegram."));
     box.setInformativeText(tr("It reports: %1").arg(reportedVersion.trimmed().left(200)));
     QPushButton *dl = box.addButton(tr("Get corvus-cli"), QMessageBox::HelpRole);
     QPushButton *pick = box.addButton(tr("Choose backend program …"), QMessageBox::ActionRole);
@@ -2954,8 +2970,14 @@ bool MainWindow::resetForFreshStart()
     m_voiceFiles.clear();
     m_importSeen.clear();
     m_importActive = false;
+    m_importTelegram = false;
     m_importTotal = 0;
     m_importDone = 0;
+    m_importChatsTotal = 0;
+    m_importChatsDone = 0;
+    m_importMessagesDone = 0;
+    m_telegramHistoryLoaded.clear();
+    m_telegramFullyImported.clear();
     closeImportScreen();
     if (m_audioPlayer) {
         m_audioPlayer->stop();
@@ -3050,14 +3072,14 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
 {
     if (!session || !session->cli) return;
     const auto kind = backendKind(session->backend);
-    if (kind == Backends::Kind::Xmpp) {
+    if (kind == Backends::Kind::Xmpp || kind == Backends::Kind::Telegram) {
         const QString accountKey = session->key;
         auto q = [accountKey](const QString &localKey) {
             return localKey.isEmpty() ? QString() : Accounts::chatKey(accountKey, localKey);
         };
         SignalCli *client = session->cli;
         const QString selfKey = q(session->accountId);
-        client->call(QStringLiteral("listContacts"), {}, [this, q, accountKey, selfKey](const QJsonValue &res, const QString &err) {
+        client->call(QStringLiteral("listContacts"), {}, [this, q, accountKey, selfKey, kind](const QJsonValue &res, const QString &err) {
             if (!err.isEmpty()) return;
             QSet<QString> freshContacts;
             QSet<QString> freshHidden;
@@ -3082,6 +3104,15 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
                 m_hiddenContacts.remove(key);
                 m_contacts.insert(key, title);
                 freshContacts.insert(key);
+                if (kind == Backends::Kind::Telegram) {
+                    // Telegram also lists address book contacts without any chat
+                    // history. Keep a chat row for them so they show up in Corvus.
+                    if (c.value(QStringLiteral("isContact")).toBool() ||
+                        c.value(QStringLiteral("isChat")).toBool())
+                        conv(key, title);
+                    const QJsonObject lastMessage = c.value(QStringLiteral("lastMessage")).toObject();
+                    if (!lastMessage.isEmpty()) onHistoryEnvelope(lastMessage, accountKey);
+                }
             }
             for (const QString &key : m_contacts.keys())
                 if (Accounts::chatAccountKey(key) == accountKey && !freshContacts.contains(key))
@@ -3223,6 +3254,10 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
 bool MainWindow::isEmptyGhost(const Conversation &c) const
 {
     if (c.isGroup || c.key.startsWith(QLatin1String("g:")) || !c.msgs.isEmpty() || c.blocked) return false;
+    // Telegram address book contacts stay visible even before the first message,
+    // so people without a chat history are not missing from the list.
+    if (Backends::kindOfConversation(c.key) == Backends::Kind::Telegram && m_contacts.contains(c.key))
+        return false;
     if (isNoteToSelf(c.key) || c.key == m_current || !c.localNickname.isEmpty() || c.expirationSeconds > 0) return false;
     if (m_drafts.contains(c.key)) return false;
     for (auto p = m_pendingSends.cbegin(); p != m_pendingSends.cend(); ++p)
@@ -3309,7 +3344,8 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             if (kind == Backends::Kind::Matrix) {
                 matrixJoined.insert(qualifiedGroup);
                 matrixRooms.append({qualifiedGroup, id});
-            } else if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
+            } else if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp ||
+                       kind == Backends::Kind::Telegram) {
                 ircJoined.insert(qualifiedGroup);
             }
             const QJsonValue listedValue = g.value(QStringLiteral("isListed"));
@@ -3320,9 +3356,11 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             m_convs.setField(c.key, QStringLiteral("title"), title);
             const GroupInfo::Info groupInfo = GroupInfo::parseOne(g);
             m_groupInfos.insert(c.key, groupInfo);
-            if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
+            if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp ||
+                kind == Backends::Kind::Telegram) {
                 // IRC member entries carry the server's spelling of the nick; XMPP
-                // room members carry their room nick or real JID.
+                // room members carry their room nick or real JID; Telegram members
+                // carry their user id as uuid and their display name.
                 for (const QJsonValue &mv : g.value(QStringLiteral("members")).toArray()) {
                     const QJsonObject mo = mv.toObject();
                     const QString name = mo.value(QStringLiteral("name")).toString().trimmed();
@@ -3419,9 +3457,10 @@ void MainWindow::refreshGroups(std::function<void()> done, AccountSession *sess)
             for (const QString &k : QSet<QString>(target)) if (own(k)) target.remove(k);
             target.unite(fresh);
         };
-        if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
-            // IRC and XMPP list joined rooms only, so a locally left room stays hidden
-            // until the backend reports it as joined again.
+        if (kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp ||
+            kind == Backends::Kind::Telegram) {
+            // IRC, XMPP and Telegram list joined rooms only, so a locally left room
+            // stays hidden until the backend reports it as joined again.
             for (const QString &k : QSet<QString>(m_leftGroups))
                 if (own(k) && ircJoined.contains(k)) m_leftGroups.remove(k);
         } else {
@@ -4166,6 +4205,188 @@ void MainWindow::leaveXmppRoomNow(const QString &key)
     });
 }
 
+// Chat → New conversation → Telegram → account: a username, phone number or t.me link.
+void MainWindow::newTelegramConversation(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Telegram) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("Telegram"),
+                             tr("Telegram is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    const QString input = QInputDialog::getText(this, tr("New Telegram conversation"),
+                                                tr("Telegram username (@name), phone number or t.me link:"),
+                                                QLineEdit::Normal, QString(), &ok)
+                              .trimmed();
+    if (!ok || input.isEmpty()) return;
+    const QString owner = s->key;
+    s->cli->call(QStringLiteral("resolvePeer"), {{QStringLiteral("recipient"), input}},
+                 [this, owner, input](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("New Telegram conversation"),
+                                 tr("Could not open the chat: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        const QJsonObject object = res.toObject();
+        const QString room = object.value(QStringLiteral("roomId")).toString();
+        if (!room.isEmpty()) {
+            openTelegramRoom(owner, room);
+            return;
+        }
+        const QString uuid = object.value(QStringLiteral("uuid")).toString();
+        if (uuid.isEmpty()) {
+            QMessageBox::warning(this, tr("New Telegram conversation"),
+                                 tr("Telegram did not return a chat for %1.").arg(input.toHtmlEscaped()));
+            return;
+        }
+        const QString key = Accounts::chatKey(owner, uuid);
+        QString name = object.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty()) name = input;
+        const Conversation existing = conv(key, name);
+        if (existing.archived) setArchived(key, false);
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    });
+}
+
+// Chat → New group → Telegram → account: a name, optional topic and optional initial members.
+void MainWindow::newTelegramGroup(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Telegram) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("Telegram"),
+                             tr("Telegram is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    XmppGroupDialog dialog(this, true);
+    if (dialog.exec() != QDialog::Accepted) return;
+    QJsonObject params;
+    params[QStringLiteral("name")] = dialog.groupName();
+    if (!dialog.topic().isEmpty()) params[QStringLiteral("topic")] = dialog.topic();
+    if (!dialog.members().isEmpty()) params[QStringLiteral("members")] = dialog.members();
+    const QString createdBy = s->key;
+    s->cli->call(QStringLiteral("createRoom"), params, [this, createdBy](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("New Telegram group"),
+                                 tr("Could not create the group: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        const QString room = res.toObject().value(QStringLiteral("roomId")).toString();
+        if (!room.isEmpty()) openTelegramRoom(createdBy, room);
+    });
+}
+
+// Chat → Join group → Telegram → account: an invite link, t.me link or @username.
+void MainWindow::joinTelegramRoom(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Telegram) : accountKey);
+    if (!s || !s->enabled || !s->cli || !s->cli->isRunning()) {
+        QMessageBox::warning(this, tr("Telegram"),
+                             tr("Telegram is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    bool ok = false;
+    const QString input = QInputDialog::getText(this, tr("Join Telegram group"),
+                                                tr("Invite link (t.me/+…), t.me link or @username:"),
+                                                QLineEdit::Normal, QString(), &ok)
+                              .trimmed();
+    if (!ok || input.isEmpty()) return;
+    const QString owner = s->key;
+    s->cli->call(QStringLiteral("joinRoom"), {{QStringLiteral("link"), input}},
+                 [this, owner, input](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Join Telegram group"),
+                                 tr("Could not join the group: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        const QJsonObject object = res.toObject();
+        const QString room = object.value(QStringLiteral("roomId")).toString();
+        if (!room.isEmpty()) {
+            openTelegramRoom(owner, room);
+            return;
+        }
+        const QString uuid = object.value(QStringLiteral("uuid")).toString();
+        if (uuid.isEmpty()) {
+            QMessageBox::warning(this, tr("Join Telegram group"),
+                                 tr("Telegram did not return a group for %1.").arg(input.toHtmlEscaped()));
+            return;
+        }
+        const QString key = Accounts::chatKey(owner, uuid);
+        QString name = object.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty()) name = input;
+        const Conversation existing = conv(key, name);
+        if (existing.archived) setArchived(key, false);
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    });
+}
+
+void MainWindow::openTelegramRoom(const QString &accountKey, const QString &room)
+{
+    const QString owner = accountKey.isEmpty() ? primaryAccountKey(Backends::Kind::Telegram) : accountKey;
+    QString id = room.trimmed();
+    if (id.startsWith(QLatin1String("g:"))) id = id.mid(2);
+    if (owner.isEmpty() || id.isEmpty()) return;
+    const QString key = Accounts::chatKey(owner, QStringLiteral("g:") + id);
+    m_leftGroups.remove(key);
+    refreshGroups([this, key] {
+        if (!m_convs.contains(key)) return;
+        m_showArchived = false;
+        switchConversation(key);
+        refreshList();
+        showConversation();
+    }, session(owner));
+}
+
+// Right click on a Telegram group → Leave group. The chat keeps its history and is
+// hidden until the group is joined again.
+void MainWindow::leaveTelegramRoom(const QString &key)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Telegram ||
+        !Accounts::chatLocalKey(key).startsWith(QLatin1String("g:")))
+        return;
+    SignalCli &client = cliForChat(key);
+    if (!client.isRunning()) {
+        QMessageBox::warning(this, tr("Telegram"),
+                             tr("Telegram is not connected. Check the account in the Accounts menu."));
+        return;
+    }
+    const QString title = m_convs.contains(key) ? m_convs.value(key).title : Accounts::chatLocalKey(key).mid(2);
+    if (QMessageBox::question(this, tr("Leave group"), tr("Leave %1?").arg(title)) != QMessageBox::Yes)
+        return;
+    const QString accountKey = Accounts::chatAccountKey(key);
+    client.call(QStringLiteral("leaveRoom"), {{QStringLiteral("roomId"), backendGroupId(key)}},
+                [this, key, accountKey](const QJsonValue &, const QString &err) {
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("Leave group"),
+                                 tr("Could not leave the group: %1").arg(err.toHtmlEscaped()));
+            return;
+        }
+        m_leftGroups.insert(key);
+        if (m_current == key) {
+            m_current.clear();
+            m_input->clear();
+            m_replyQuote = Quote();
+            m_pendingFiles.clear();
+            m_pendingGifAnalyticsUrl.clear();
+            updateReplyBar();
+            updateAttachBar();
+            updateRecordingUi();
+            updateTypingIndicator();
+            updateSafetyBar();
+            updateMatrixInviteBar();
+        }
+        refreshGroups({}, session(accountKey));
+        refreshList();
+        showConversation();
+    });
+}
+
 // Right click on an IRC channel → Group settings …: IRC channels only have a topic.
 void MainWindow::setIrcTopic(const QString &key, const QString &topic)
 {
@@ -4695,7 +4916,9 @@ void MainWindow::openGroupSettings(const QString &key)
         openIrcChannelSettings(key);
         return;
     }
-    if (Backends::kindOfConversation(key) == Backends::Kind::Xmpp) return;
+    if (Backends::kindOfConversation(key) == Backends::Kind::Xmpp ||
+        Backends::kindOfConversation(key) == Backends::Kind::Telegram)
+        return;
     if (!cliForChat(key).isRunning()) return;
     const QString groupAccount = Accounts::chatAccountKey(key);
     auto *dialog = new GroupDialog(cliForChat(key), accountIdOfKey(groupAccount), backendGroupId(key),
@@ -5770,14 +5993,22 @@ void MainWindow::showImportScreen()
     m_importScreen->setModal(true);
     m_importScreen->setWindowTitle(tr("Chat history"));
     auto *lay = new QVBoxLayout(m_importScreen);
-    m_importText = new QLabel(m_importTotal > 0
-                                  ? tr("Importing the transferred chat history … (%1 of %2 messages)")
-                                        .arg(m_importDone).arg(m_importTotal)
-                                  : tr("Importing the transferred chat history …"));
+    const qint64 total = m_importTelegram ? m_importChatsTotal : m_importTotal;
+    if (m_importTelegram) {
+        m_importText = new QLabel(tr("Importing the Telegram chat history … (%1 of %2 chats, %3 messages)")
+                                      .arg(m_importChatsDone)
+                                      .arg(m_importChatsTotal)
+                                      .arg(m_importMessagesDone));
+    } else {
+        m_importText = new QLabel(m_importTotal > 0
+                                      ? tr("Importing the transferred chat history … (%1 of %2 messages)")
+                                            .arg(m_importDone).arg(m_importTotal)
+                                      : tr("Importing the transferred chat history …"));
+    }
     m_importText->setWordWrap(true);
     lay->addWidget(m_importText);
     m_importBar = new QProgressBar(m_importScreen);
-    m_importBar->setRange(0, m_importTotal > 0 ? int(std::min<qint64>(m_importTotal, std::numeric_limits<int>::max())) : 0);
+    m_importBar->setRange(0, total > 0 ? int(std::min<qint64>(total, std::numeric_limits<int>::max())) : 0);
     m_importBar->setTextVisible(false);
     lay->addWidget(m_importBar);
     m_importScreen->show();
@@ -5796,6 +6027,7 @@ void MainWindow::closeImportScreen()
 void MainWindow::finishHistoryImport(const QString &accountKey)
 {
     m_importActive = false;
+    m_importTelegram = false;
     m_importSeen.clear();
     closeImportScreen();
     SignalCli *client = nullptr;
@@ -5851,6 +6083,101 @@ void MainWindow::fetchHistoryBatch(qint64 cursor, const QString &accountKey)
         else
             finishHistoryImport(accountKey);
     });
+}
+
+void MainWindow::startTelegramHistoryImport(AccountSession *accountSession)
+{
+    if (!accountSession || !accountSession->cli || !accountSession->cli->isRunning()) return;
+    const QString accountKey = accountSession->key;
+    accountSession->cli->call(QStringLiteral("historyImportStatus"), {},
+                              [this, accountKey](const QJsonValue &result, const QString &error) {
+        if (!error.isEmpty()) {
+            qWarning() << "[corvus] cannot read the Telegram history import state:" << error;
+            return;
+        }
+        const QJsonObject object = result.toObject();
+        if (object.value(QStringLiteral("completed")).toBool()) {
+            m_telegramFullyImported.insert(accountKey);
+            return;
+        }
+        if (!object.value(QStringLiteral("available")).toBool()) return;
+        m_importActive = true;
+        m_importTelegram = true;
+        m_importTotal = 0;
+        m_importDone = 0;
+        m_importChatsTotal = static_cast<qint64>(object.value(QStringLiteral("totalChats")).toDouble());
+        m_importChatsDone = static_cast<qint64>(object.value(QStringLiteral("doneChats")).toDouble());
+        m_importMessagesDone = 0;
+        m_importSeen.clear();
+        showImportScreen();
+        fetchTelegramHistoryBatch(accountKey);
+    });
+}
+
+void MainWindow::fetchTelegramHistoryBatch(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey);
+    SignalCli *client = s ? s->cli : nullptr;
+    if (!client || !client->isRunning()) {
+        m_importActive = false;
+        m_importTelegram = false;
+        m_importSeen.clear();
+        closeImportScreen();
+        return;
+    }
+    const QJsonObject params{{QStringLiteral("limit"), 500}};
+    client->call(QStringLiteral("fetchHistoryImport"), params,
+                 [this, accountKey](const QJsonValue &result, const QString &error) {
+        if (!error.isEmpty()) {
+            qWarning() << "[corvus] cannot import the Telegram chat history:" << error;
+            m_importActive = false;
+            m_importTelegram = false;
+            m_importSeen.clear();
+            closeImportScreen();
+            refreshList();
+            if (!m_current.isEmpty()) showConversation(true);
+            return;
+        }
+        const QJsonObject page = result.toObject();
+        const QJsonArray messages = page.value(QStringLiteral("messages")).toArray();
+        for (const QJsonValue &v : messages) {
+            if (v.isObject()) onHistoryEnvelope(v.toObject(), accountKey);
+        }
+        m_importMessagesDone += messages.size();
+        m_importChatsTotal = static_cast<qint64>(page.value(QStringLiteral("totalChats")).toDouble());
+        m_importChatsDone = static_cast<qint64>(page.value(QStringLiteral("doneChats")).toDouble());
+        if (m_importBar)
+            m_importBar->setRange(0, m_importChatsTotal > 0
+                                          ? int(std::min<qint64>(m_importChatsTotal, std::numeric_limits<int>::max()))
+                                          : 0);
+        if (m_importBar && m_importChatsTotal > 0)
+            m_importBar->setValue(int(std::min<qint64>(m_importChatsDone, m_importChatsTotal)));
+        if (m_importText)
+            m_importText->setText(tr("Importing the Telegram chat history … (%1 of %2 chats, %3 messages)")
+                                      .arg(m_importChatsDone)
+                                      .arg(m_importChatsTotal)
+                                      .arg(m_importMessagesDone));
+        if (page.value(QStringLiteral("done")).toBool())
+            finishTelegramHistoryImport(accountKey);
+        else
+            fetchTelegramHistoryBatch(accountKey);
+    });
+}
+
+void MainWindow::finishTelegramHistoryImport(const QString &accountKey)
+{
+    AccountSession *s = session(accountKey);
+    if (s && s->cli) s->cli->call(QStringLiteral("completeHistoryImport"), {}, {});
+    m_importActive = false;
+    m_importTelegram = false;
+    m_importSeen.clear();
+    closeImportScreen();
+    m_telegramFullyImported.insert(accountKey);
+    m_importChatsTotal = 0;
+    m_importChatsDone = 0;
+    m_importMessagesDone = 0;
+    refreshList();
+    if (!m_current.isEmpty()) showConversation(true);
 }
 
 void MainWindow::onHistoryEnvelope(const QJsonObject &env, const QString &accountKey)
@@ -5954,7 +6281,22 @@ void MainWindow::addHistoryMessage(const QString &key, Message m, const QString 
     if (m_importActive) {
         // Constant-time duplicate check: the backward findMessage scan per message made the
         // replay O(n²), noticeably slower than the official client on large histories.
-        auto &seen = m_importSeen[key];
+        auto seenIt = m_importSeen.find(key);
+        if (seenIt == m_importSeen.end()) {
+            // A Telegram account may already have local messages before the full import.
+            // Seed the set so existing messages are not inserted a second time.
+            QHash<qint64, QStringList> existing;
+            for (const Message &old : c.msgs) {
+                const QString a = effectiveAuthor(c, old);
+                auto at = existing.find(old.ts());
+                if (at != existing.end())
+                    at->append(a);
+                else
+                    existing.insert(old.ts(), QStringList{a});
+            }
+            seenIt = m_importSeen.insert(key, existing);
+        }
+        auto &seen = *seenIt;
         auto at = seen.find(m.ts());
         if (at != seen.end()) {
             if (at->contains(author)) return; // duplicate
@@ -5965,9 +6307,14 @@ void MainWindow::addHistoryMessage(const QString &key, Message m, const QString 
     } else if (findMessage(c, m.ts(), QStringList{author}) >= 0) {
         return; // duplicate
     }
-    // The replay orders by the original timestamps, not by "now".
-    const qint64 previousOrder = c.msgs.isEmpty() ? 0 : c.msgs.last().sortTs();
-    m.orderTs = std::max(m.ts(), previousOrder + 1);
+    // The replay orders by the original timestamps, not by "now". Telegram delivers the
+    // imported history oldest first, also into chats that already have newer messages.
+    if (m_importTelegram) {
+        m.orderTs = m.ts();
+    } else {
+        const qint64 previousOrder = c.msgs.isEmpty() ? 0 : c.msgs.last().sortTs();
+        m.orderTs = std::max(m.ts(), previousOrder + 1);
+    }
     const int at = m_convs.insertMessage(key, m, m.orderTs);
     m = m_convs.value(key).msgs.at(at); // the message as stored
     persist(Records::message(key, m));
@@ -6974,7 +7321,8 @@ void MainWindow::fetchMissingAvatars()
 {
     // Only while connected (otherwise the request would just fail and never be retried).
     // Group members' pictures are needed for the chat view even if the chat list shows no avatars.
-    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() || m_xmppCli.isRunning();
+    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() ||
+                      m_xmppCli.isRunning() || m_telegramCli.isRunning();
     for (AccountSession *s : sessions()) if (s && s->cli && s->cli->isRunning()) anyRunning = true;
     if (!anyRunning) return;
     const bool listWanted = avatarsWanted();
@@ -7176,8 +7524,42 @@ void MainWindow::openConversation(const QString &key)
         flushPendingReadReceipts(key);
         startIncomingExpirationTimers(key);
         checkIdentities(key);
+        loadTelegramHistory(key);
     });
     focusComposer();
+}
+
+// Telegram keeps the message history on the server. Fetch the newest messages once
+// per connection and add them silently to the local history, like a synchronized start.
+void MainWindow::loadTelegramHistory(const QString &key)
+{
+    if (Backends::kindOfConversation(key) != Backends::Kind::Telegram) return;
+    if (m_telegramHistoryLoaded.contains(key)) return;
+    AccountSession *s = sessionForConversation(key);
+    if (!s || !s->cli || !s->cli->isRunning()) return;
+    const QString accountKey = Accounts::chatAccountKey(key);
+    if (m_telegramFullyImported.contains(accountKey)) return;
+    m_telegramHistoryLoaded.insert(key);
+    QJsonObject params;
+    if (Accounts::isGroupKey(key)) params[QStringLiteral("groupId")] = backendGroupId(key);
+    else params[QStringLiteral("recipient")] = backendLocalId(key);
+    params[QStringLiteral("limit")] = 50;
+    s->cli->call(QStringLiteral("getHistory"), params,
+                 [this, key, accountKey](const QJsonValue &res, const QString &err) {
+        if (!err.isEmpty()) {
+            m_telegramHistoryLoaded.remove(key);
+            qWarning() << "[corvus] cannot load Telegram chat history:" << err;
+            return;
+        }
+        const QJsonArray messages = res.toObject().value(QStringLiteral("messages")).toArray();
+        for (const QJsonValue &v : messages) {
+            if (v.isObject()) onHistoryEnvelope(v.toObject(), accountKey);
+        }
+        if (!messages.isEmpty()) {
+            refreshList();
+            if (m_current == key) showConversation(true);
+        }
+    });
 }
 
 void MainWindow::focusComposer()
@@ -7244,7 +7626,8 @@ void MainWindow::updateMemberList()
     QString selfName;
     if (!selfKey.isEmpty()) {
         selfName = m_profileNames.value(selfKey).trimmed();
-        if (selfName.isEmpty() && isPlainTextBackend(Backends::kindOfConversation(m_current))) {
+        if (selfName.isEmpty() && isPlainTextBackend(Backends::kindOfConversation(m_current))
+            && Backends::kindOfConversation(m_current) != Backends::Kind::Telegram) {
             const QString account = Accounts::chatAccountKey(m_current);
             selfName = accountIdOfKey(account).section(QLatin1Char('@'), 0, 0).trimmed();
         }
@@ -7990,7 +8373,8 @@ void MainWindow::addPendingFiles(const QStringList &files)
             QMessageBox::warning(this, tr("Attach files"),
                                  kind == Backends::Kind::Xmpp
                                      ? tr("“%1” is larger than 50 MB, the limit for XMPP attachments.").arg(fi.fileName())
-                                     : tr("“%1” is larger than 100 MB, the limit for Signal attachments.").arg(fi.fileName()));
+                                     : tr("“%1” is larger than 100 MB, the limit for %2 attachments.")
+                                           .arg(fi.fileName(), Backends::name(kind)));
             continue;
         }
         if (!m_pendingFiles.contains(fi.absoluteFilePath())) m_pendingFiles << fi.absoluteFilePath();
@@ -10318,7 +10702,8 @@ void MainWindow::pumpThumbQueue()
     // the pipe busy; hundreds at once (the photos of a backlog) would delay the messages
     // behind them and pile up their decoded images in memory.
     constexpr int kMaxThumbParallel = 6;
-    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() || m_xmppCli.isRunning(); // the jobs wait for the next connection
+    bool anyRunning = m_cli.isRunning() || m_matrixCli.isRunning() || m_ircCli.isRunning() ||
+                      m_xmppCli.isRunning() || m_telegramCli.isRunning(); // the jobs wait for the next connection
     for (AccountSession *s : sessions()) if (s && s->cli && s->cli->isRunning()) anyRunning = true;
     if (!anyRunning) return;
     while (m_thumbInFlight < kMaxThumbParallel && !m_thumbQueue.isEmpty()) {
@@ -11123,6 +11508,7 @@ void MainWindow::turnOffBackend(Backends::Kind which)
     if (which == Backends::Kind::Matrix) m_matrixAccount.clear();
     if (which == Backends::Kind::Irc) m_ircAccount.clear();
     if (which == Backends::Kind::Xmpp) m_xmppAccount.clear();
+    if (which == Backends::Kind::Telegram) m_telegramAccount.clear();
     if (Backends::kindOfConversation(m_current) == which) {
         m_current.clear();
         m_input->clear();
@@ -11214,11 +11600,12 @@ void MainWindow::removeAccountKey(const QString &accountKey)
     const bool matrix = kind == Backends::Kind::Matrix;
     const bool irc = kind == Backends::Kind::Irc;
     const bool xmpp = kind == Backends::Kind::Xmpp;
+    const bool telegram = kind == Backends::Kind::Telegram;
     const QString question =
         matrix ? tr("Remove %1 from Corvus?\n\nThe session and the local data of this account are deleted, "
                     "and its chats are removed from this computer. The messages stay in the %2 account.")
                      .arg(SignalCli::maskNumbers(account), Backends::name(kind))
-        : (irc || xmpp) ? tr("Remove %1 from Corvus?\n\nThe local session and its chats are removed from this "
+        : (irc || xmpp || telegram) ? tr("Remove %1 from Corvus?\n\nThe local session and its chats are removed from this "
                     "computer. The %2 account itself stays on the server. You can add it again later.")
                      .arg(SignalCli::maskNumbers(account), Backends::name(kind))
                : tr("Remove %1 from Corvus?\n\nThe chats of this account are removed from this computer. "
@@ -11232,7 +11619,7 @@ void MainWindow::removeAccountKey(const QString &accountKey)
     if (s->cli) s->cli->stop();
     auto *p = new QProcess(this);
     p->setProgram(program);
-    const QString method = (matrix || irc || xmpp) ? QStringLiteral("logout") : QStringLiteral("removeAccount");
+    const QString method = (matrix || irc || xmpp || telegram) ? QStringLiteral("logout") : QStringLiteral("removeAccount");
     p->setArguments({method, QStringLiteral("-a"), account});
     p->setProcessEnvironment(SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret));
     connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
@@ -11266,11 +11653,13 @@ void MainWindow::updateChatMenuActions()
                      !Backends::resolve(Backends::Kind::Irc).isEmpty();
     const bool xmpp = Backends::enabled(Backends::Kind::Xmpp) &&
                       !Backends::resolve(Backends::Kind::Xmpp).isEmpty();
+    const bool telegram = Backends::enabled(Backends::Kind::Telegram) &&
+                          !Backends::resolve(Backends::Kind::Telegram).isEmpty();
     // Invitations are a Signal group feature: the entry goes with that backend.
     if (m_invitesAction) m_invitesAction->setVisible(signal);
-    if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
-    if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix || xmpp);
-    if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix || irc || xmpp);
+    if (m_newConversationMenu) m_newConversationMenu->menuAction()->setVisible(signal || matrix || irc || xmpp || telegram);
+    if (m_newGroupMenu) m_newGroupMenu->menuAction()->setVisible(signal || matrix || xmpp || telegram);
+    if (m_joinGroupMenu) m_joinGroupMenu->menuAction()->setVisible(signal || matrix || irc || xmpp || telegram);
     rebuildChatAccountMenus();
 }
 
@@ -11323,6 +11712,8 @@ void MainWindow::rebuildChatAccountMenus()
                         connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixConversation(accountKey); });
                     else if (kind == Backends::Kind::Xmpp)
                         connect(action, &QAction::triggered, this, [this, accountKey] { newXmppConversation(accountKey); });
+                    else if (kind == Backends::Kind::Telegram)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newTelegramConversation(accountKey); });
                     else
                         connect(action, &QAction::triggered, this, [this, accountKey] { newIrcConversation(accountKey); });
                 } else if (target.menu == m_newGroupMenu) {
@@ -11332,6 +11723,8 @@ void MainWindow::rebuildChatAccountMenus()
                         connect(action, &QAction::triggered, this, [this, accountKey] { newMatrixGroup(accountKey); });
                     else if (kind == Backends::Kind::Xmpp)
                         connect(action, &QAction::triggered, this, [this, accountKey] { newXmppGroup(accountKey); });
+                    else if (kind == Backends::Kind::Telegram)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { newTelegramGroup(accountKey); });
                 } else {
                     if (kind == Backends::Kind::Signal)
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinGroupByLink(accountKey); });
@@ -11339,6 +11732,8 @@ void MainWindow::rebuildChatAccountMenus()
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinMatrixGroup(accountKey); });
                     else if (kind == Backends::Kind::Xmpp)
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinXmppRoom(accountKey); });
+                    else if (kind == Backends::Kind::Telegram)
+                        connect(action, &QAction::triggered, this, [this, accountKey] { joinTelegramRoom(accountKey); });
                     else
                         connect(action, &QAction::triggered, this, [this, accountKey] { joinIrcChannel(accountKey); });
                 }
@@ -11392,6 +11787,16 @@ void MainWindow::addAccountForBackend(Backends::Kind kind)
         XmppAccountDialog dlg(this);
         if (dlg.exec() != QDialog::Accepted) return;
         runXmppLogin(dlg.jid(), dlg.server(), dlg.password());
+        return;
+    }
+    if (kind == Backends::Kind::Telegram) {
+        if (Backends::resolve(kind).isEmpty()) {
+            QMessageBox::information(this, tr("Telegram not installed"),
+                                     tr("corvus-gram was not found on this computer.\n\nChoose the program first."));
+            chooseBackend(kind);
+            return;
+        }
+        runTelegramLogin();
         return;
     }
     if (Backends::resolve(kind).isEmpty()) {
@@ -11465,13 +11870,16 @@ void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &accoun
         updateAttachBar();
     }
     deleteSession(key);
+    m_telegramHistoryLoaded.remove(key);
+    m_telegramFullyImported.remove(key);
     const QString hist = Accounts::historyPathFor(key);
     QFile::remove(hist);
     QFile::remove(hist + QStringLiteral(".tmp"));
     QFile::remove(hist + QStringLiteral(".migrate"));
     Accounts::remove(key);
     QSettings s;
-    if (kind == Backends::Kind::Signal || kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp) {
+    if (kind == Backends::Kind::Signal || kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp ||
+        kind == Backends::Kind::Telegram) {
         QStringList gone = s.value(Backends::removedAccountsKey(kind)).toStringList();
         if (!gone.contains(account)) gone << account;
         s.setValue(Backends::removedAccountsKey(kind), gone);
@@ -11481,6 +11889,9 @@ void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &accoun
         } else if (kind == Backends::Kind::Irc) {
             s.remove(QStringLiteral("backend/irc/account"));
             if (m_ircAccount == account) m_ircAccount.clear();
+        } else if (kind == Backends::Kind::Telegram) {
+            s.remove(QStringLiteral("backend/telegram/account"));
+            if (m_telegramAccount == account) m_telegramAccount.clear();
         } else {
             s.remove(QStringLiteral("backend/xmpp/account"));
             if (m_xmppAccount == account) m_xmppAccount.clear();
@@ -11716,6 +12127,36 @@ void MainWindow::runXmppLogin(const QString &jid, const QString &server, const Q
     p->start();
 }
 
+// Runs the interactive Telegram login dialog (QR code or phone number/code/2FA)
+// and adds the account once the backend reported it as authorized.
+void MainWindow::runTelegramLogin()
+{
+    const QString program = Backends::resolve(Backends::Kind::Telegram);
+    TelegramAccountDialog dlg(program, SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret), this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    finishTelegramLogin(dlg.accountId());
+}
+
+void MainWindow::finishTelegramLogin(const QString &accountId)
+{
+    if (accountId.isEmpty()) return;
+    const auto kind = Backends::Kind::Telegram;
+    QSettings().setValue(Backends::accountKey(kind), accountId);
+    const QString key = Accounts::add(QStringLiteral("telegram"), accountId, true);
+    if (key.isEmpty()) return;
+    AccountSession *added = ensureSession(Accounts::Entry{key, QStringLiteral("telegram"), accountId, true});
+    if (added) {
+        ensureSessionHistory(added);
+        m_backend = kind;
+        Backends::setActive(kind);
+        m_activeAccountKey = key;
+        m_telegramAccount = accountId;
+        connectSession(added);
+    }
+    refreshAccountsMenu();
+    updateChatMenuActions();
+}
+
 // corvus-cli publishes one release per commit (tag "commit-<sha>"), so it is compared by commit:
 // the installed build reports its commit in --version, and GitHub's compare API says whether the
 // latest build is ahead of it.
@@ -11832,7 +12273,7 @@ void MainWindow::showAbout()
                           "Graphical front end for several messengers. Each backend is "
                           "a separate program: "
                           "<a href=\"https://github.com/ada-h00k/corvus-cli\">corvus-cli</a> for Signal, "
-                          "corvus-matrix for Matrix, corvus-irc for IRC and corvus-xmpp for XMPP.<br><br>"
+                          "corvus-matrix for Matrix, corvus-irc for IRC, corvus-xmpp for XMPP and corvus-gram for Telegram.<br><br>"
                           "Backends: %2<br>Paths:<br>%3<br><br>"
                           "Chat history (encrypted, one file per account):<br>%4")
                            .arg(QStringLiteral(APP_VERSION), backends.join(QStringLiteral(", ")).toHtmlEscaped(),
@@ -12077,6 +12518,7 @@ void MainWindow::performDuressWipe()
     m_matrixCli.stop();
     m_ircCli.stop();
     m_xmppCli.stop();
+    m_telegramCli.stop();
     for (AccountSession *s : sessions()) {
         if (s->cli) s->cli->stop();
         if (s->store) s->store->close();
@@ -12084,6 +12526,7 @@ void MainWindow::performDuressWipe()
     m_matrixAccount.clear();
     m_ircAccount.clear();
     m_xmppAccount.clear();
+    m_telegramAccount.clear();
     setConnected(false);
     if (m_recorder && m_recorder->isRecording()) stopVoiceRecording(false);
 
@@ -12688,6 +13131,7 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
     const bool signal = kind == Backends::Kind::Signal;
     const bool irc = kind == Backends::Kind::Irc;
     const bool xmpp = kind == Backends::Kind::Xmpp;
+    const bool telegram = kind == Backends::Kind::Telegram;
     AccountSession *profileSession = session(m_profileAccountKey);
     SignalCli *profileClient = profileSession && profileSession->cli ? profileSession->cli : &cliFor(kind);
     const QString account = profileSession ? profileSession->accountId : accountOf(kind);
@@ -12698,9 +13142,11 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
     page->setDisplayNameHint(signal ? tr("Name shown to your Signal contacts:")
                                     : irc ? tr("Nickname on this IRC server:")
                                     : xmpp ? tr("Jabber ID on this XMPP server:")
-                                           : tr("Name shown to your Matrix contacts:"));
+                                    : telegram ? tr("Name shown to your Telegram contacts:")
+                                               : tr("Name shown to your Matrix contacts:"));
     if (irc) page->setOfflineText(tr("Connect to corvus-irc to view your IRC profile."));
     if (xmpp) page->setOfflineText(tr("Connect to corvus-xmpp to edit your XMPP profile."));
+    if (telegram) page->setOfflineText(tr("Connect to corvus-gram to edit your Telegram profile."));
     // The account id is not a phone number in Matrix, so it is shown as it is.
     page->setAccountLabel(account.isEmpty() ? tr("no account")
                           : signal             ? SignalCli::maskNumbers(account)
@@ -12759,7 +13205,8 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
                 const QString staged = SignalCli::stageFiles({path}, m_tmp.path() + QStringLiteral("/avatar-") +
                                                                       QUuid::createUuid().toString(QUuid::WithoutBraces)).first();
                 sendBackendProfileUpdate(kind, {{QStringLiteral("avatar"), staged}},
-                                         tr("Matrix avatar updated."), [this, kind] { loadBackendProfile(kind); });
+                                         tr("%1 avatar updated.").arg(Backends::name(kind)),
+                                         [this, kind] { loadBackendProfile(kind); });
             });
         } else {
             connect(page, &ProfilePage::avatarChosen, this, [this, kind](const QString &path) {
@@ -12779,7 +13226,7 @@ void MainWindow::openProfile(Backends::Kind kind, const QString &accountKey)
         }
         connect(page, &ProfilePage::avatarRemoveRequested, this, [this, kind, xmpp] {
             sendBackendProfileUpdate(kind, {{QStringLiteral("removeAvatar"), true}},
-                                     xmpp ? tr("XMPP avatar removed.") : tr("Matrix avatar removed."),
+                                     tr("%1 avatar removed.").arg(Backends::name(kind)),
                                      [this] {
                                          if (m_profilePage) m_profilePage->setAvatar(QPixmap());
                                      });

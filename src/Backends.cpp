@@ -62,7 +62,7 @@ QString findOnPath(const QString &program)
 
 QList<Kind> all()
 {
-    return {Kind::Signal, Kind::Matrix, Kind::Irc, Kind::Xmpp};
+    return {Kind::Signal, Kind::Matrix, Kind::Irc, Kind::Xmpp, Kind::Telegram};
 }
 
 bool fromId(const QString &id, Kind *kind)
@@ -76,6 +76,8 @@ bool fromId(const QString &id, Kind *kind)
         found = Kind::Irc;
     else if (id == QLatin1String("xmpp"))
         found = Kind::Xmpp;
+    else if (id == QLatin1String("telegram"))
+        found = Kind::Telegram;
     else
         return false;
     if (kind)
@@ -90,6 +92,7 @@ QString id(Kind kind)
     case Kind::Matrix: return QStringLiteral("matrix");
     case Kind::Irc: return QStringLiteral("irc");
     case Kind::Xmpp: return QStringLiteral("xmpp");
+    case Kind::Telegram: return QStringLiteral("telegram");
     }
     return QStringLiteral("signal");
 }
@@ -101,6 +104,7 @@ QString name(Kind kind)
     case Kind::Matrix: return QStringLiteral("Matrix");
     case Kind::Irc: return QStringLiteral("IRC");
     case Kind::Xmpp: return QStringLiteral("XMPP");
+    case Kind::Telegram: return QStringLiteral("Telegram");
     }
     return QStringLiteral("Signal");
 }
@@ -112,6 +116,7 @@ QString program(Kind kind)
     case Kind::Matrix: return QStringLiteral("corvus-matrix");
     case Kind::Irc: return QStringLiteral("corvus-irc");
     case Kind::Xmpp: return QStringLiteral("corvus-xmpp");
+    case Kind::Telegram: return QStringLiteral("corvus-gram");
     }
     return QStringLiteral("corvus-cli");
 }
@@ -197,6 +202,9 @@ Kind kindOfConversation(const QString &key)
     // chat is keyed as "irc:" and a nick.
     if (key.startsWith(QLatin1Char('@')) && key.contains(QLatin1Char(':'))) return Kind::Matrix;
     if (key.startsWith(QLatin1String("irc:"))) return Kind::Irc;
+    // A Telegram direct chat is `tg:` and a user id; a group is `g:tg:` and a
+    // dialog id. Check before the XMPP room rule.
+    if (key.startsWith(QLatin1String("tg:")) || key.startsWith(QLatin1String("g:tg:"))) return Kind::Telegram;
     // An XMPP room is `g:` and a room JID; a direct chat is `xmpp:` and a bare JID.
     if (key.startsWith(QLatin1String("g:")) && key.mid(2).contains(QLatin1Char('@'))) return Kind::Xmpp;
     if (key.startsWith(QLatin1String("xmpp:"))) return Kind::Xmpp;
@@ -205,7 +213,7 @@ Kind kindOfConversation(const QString &key)
 
 bool kindOfVersionLine(const QString &line, Kind *kind)
 {
-    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp)\s+\S)"));
+    static const QRegularExpression re(QStringLiteral(R"(^\s*(corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp|corvus-gram)\s+\S)"));
     const QRegularExpressionMatch m = re.match(line);
     if (!m.hasMatch())
         return false;
@@ -217,6 +225,8 @@ bool kindOfVersionLine(const QString &line, Kind *kind)
             *kind = Kind::Irc;
         else if (captured == QLatin1String("corvus-xmpp"))
             *kind = Kind::Xmpp;
+        else if (captured == QLatin1String("corvus-gram"))
+            *kind = Kind::Telegram;
         else
             *kind = Kind::Signal;
     }

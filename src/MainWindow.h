@@ -214,6 +214,7 @@ private:
     void runIrcLogin(const QString &server, int port, bool tls, const QString &nick,
                      const QString &saslPassword, const QString &serverPassword, const QStringList &channels);
     void runXmppLogin(const QString &jid, const QString &server, const QString &password);
+    void runTelegramLogin();
     void sendMessageWithPlaintext(bool allowPlaintext);
     void showCliProblem(const QString &title, const SignalCli::Result &r);
     void showUnsupportedBackend(const QString &reportedVersion);
@@ -230,6 +231,11 @@ private:
     void closeImportScreen();
     void finishHistoryImport(const QString &accountKey = QString());
     void fetchHistoryBatch(qint64 cursor, const QString &accountKey = QString());
+    // Telegram keeps its history on the server. The first connection of an account imports
+    // every chat once, behind the same progress screen as the Signal history transfer.
+    void startTelegramHistoryImport(AccountSession *session = nullptr);
+    void fetchTelegramHistoryBatch(const QString &accountKey);
+    void finishTelegramHistoryImport(const QString &accountKey);
     void onHistoryEnvelope(const QJsonObject &env, const QString &accountKey = QString());
     void addHistoryMessage(const QString &key, Message m, const QString &title, bool group);
     void setConnected(bool connected);
@@ -324,6 +330,14 @@ private:
     void openXmppRoom(const QString &accountKey, const QString &room);
     void leaveXmppRoom(const QString &key);                             // right click on an XMPP room → Leave room
     void leaveXmppRoomNow(const QString &key);
+    // Telegram: cloud chats, groups and attachments (secret chats are not supported).
+    void newTelegramConversation(const QString &accountKey = QString());
+    void newTelegramGroup(const QString &accountKey = QString());
+    void joinTelegramRoom(const QString &accountKey = QString());
+    void openTelegramRoom(const QString &accountKey, const QString &room);
+    void leaveTelegramRoom(const QString &key);
+    void loadTelegramHistory(const QString &key);
+    void finishTelegramLogin(const QString &accountId);
     void openIrcConversationKey(const QString &key, const QString &title, bool group);
     void sendIrcConversationMessage(const QString &key, const QString &title, bool group, const QString &text);
     bool handleIrcCommand(const QString &text);
@@ -569,9 +583,11 @@ private:
     SignalCli m_matrixCli;
     SignalCli m_ircCli;
     SignalCli m_xmppCli;
+    SignalCli m_telegramCli;
     QString m_matrixAccount; // the account of the Matrix backend
     QString m_ircAccount;    // the account of the IRC backend
     QString m_xmppAccount;   // the account of the XMPP backend
+    QString m_telegramAccount; // the account of the Telegram backend
     HistoryStore m_store;
     QHash<QString, AccountSession *> m_sessions;
     QStringList m_sessionOrder;
@@ -670,6 +686,9 @@ private:
     int m_matrixConnectGen = 0; // the same for the Matrix backend
     int m_ircConnectGen = 0;    // the same for the IRC backend
     int m_xmppConnectGen = 0;   // the same for the XMPP backend
+    int m_telegramConnectGen = 0; // the same for the Telegram backend
+    QSet<QString> m_telegramHistoryLoaded; // Telegram chats whose server history was fetched
+    QSet<QString> m_telegramFullyImported; // Telegram accounts whose full history is imported
     bool m_ircLiteralSend = false; // a /msg or /query send must not be parsed as a command again
     Appearance m_appearance;
     NotificationSettings m_notify;
@@ -718,8 +737,12 @@ private:
     QLabel *m_importText = nullptr;
     QProgressBar *m_importBar = nullptr;
     bool m_importActive = false;
+    bool m_importTelegram = false;
     qint64 m_importTotal = 0;
     qint64 m_importDone = 0;
+    qint64 m_importChatsTotal = 0;
+    qint64 m_importChatsDone = 0;
+    qint64 m_importMessagesDone = 0;
     // During the replay the O(n) findMessage scan per message would make the import O(n²);
     // this set answers the "already in the local history?" check in constant time.
     QHash<QString, QHash<qint64, QStringList>> m_importSeen;

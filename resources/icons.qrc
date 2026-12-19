@@ -8,5 +8,6 @@
         <file alias="messenger-matrix.svg">messenger-matrix.svg</file>
         <file alias="messenger-irc.svg">messenger-irc.svg</file>
         <file alias="messenger-xmpp.svg">messenger-xmpp.svg</file>
+        <file alias="messenger-telegram.svg">messenger-telegram.svg</file>
     </qresource>
 </RCC>
