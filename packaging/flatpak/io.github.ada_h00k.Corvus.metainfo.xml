@@ -4,7 +4,7 @@
   <id>io.github.ada_h00k.Corvus</id>
 
   <name>Corvus</name>
-  <summary>Desktop messenger for Signal, Matrix, IRC, XMPP and Telegram</summary>
+  <summary>One chat app for Signal, Matrix, IRC, XMPP and Telegram</summary>
 
   <metadata_license>FSFAP</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
@@ -15,22 +15,60 @@
 
   <description>
     <p>
-      Corvus is a modular desktop multi-messenger for Linux, Windows and macOS.
+      Corvus is a modular desktop multi-messenger. It brings your accounts together in one window, with one chat list, one search and one encrypted local history.
     </p>
+    <p>Supported messengers:</p>
     <ul>
-      Corvus brings your accounts together in one window, with one chat list, one search and one encrypted local history. It currently supports Signal, Matrix, IRC, XMPP and Telegram. More protocols will follow.
+      <li>Signal</li>
+      <li>Matrix</li>
+      <li>IRC</li>
+      <li>XMPP</li>
+      <li>Telegram</li>
+    </ul>
+    <p>More protocols are planned.</p>
+    <p>Features:</p>
+    <ul>
+      <li>One window, one chat list and one search across all your accounts</li>
+      <li>Direct and group chats with replies, attachments and more, depending on the messenger</li>
+      <li>End-to-end encryption wherever the protocol supports it</li>
+      <li>Encrypted local history, protected by the system keychain or a passphrase</li>
+      <li>Optional app lock and duress password</li>
+      <li>Desktop notifications, tray icon and spell checking</li>
+      <li>Customizable chat colors and appearance</li>
     </ul>
     <p>
-      This package includes corvus-cli, the Signal backend, corvus-matrix, the optional Matrix backend,
-      corvus-irc, the optional IRC backend, corvus-xmpp, the optional XMPP backend, and corvus-gram,
-      the optional Telegram backend.
+      Corvus contains no messenger protocol itself. Each messenger is a separate backend program that Corvus starts and talks to over JSON-RPC. Backends are optional and can be switched on and off under Settings → Advanced.
+    </p>
+    <p>
+      This package includes all backends: corvus-cli for Signal, corvus-matrix for Matrix, corvus-irc for IRC, corvus-xmpp for XMPP and corvus-gram for Telegram. The history key is stored through the Secret portal. If your desktop does not support it, use a passphrase instead.
+    </p>
+    <p>
+      Available features differ per messenger.
     </p>
   </description>
+
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+    <category>Chat</category>
+  </categories>
+
+  <keywords>
+    <keyword>messenger</keyword>
+    <keyword>chat</keyword>
+    <keyword>Signal</keyword>
+    <keyword>Matrix</keyword>
+    <keyword>IRC</keyword>
+    <keyword>XMPP</keyword>
+    <keyword>Telegram</keyword>
+    <keyword>multi-messenger</keyword>
+  </keywords>
 
   <launchable type="desktop-id">io.github.ada_h00k.Corvus.desktop</launchable>
 
   <url type="homepage">https://github.com/ada-h00k/Corvus</url>
   <url type="bugtracker">https://github.com/ada-h00k/Corvus/issues</url>
+  <url type="vcs-browser">https://github.com/ada-h00k/Corvus</url>
 
   <screenshots>
     <screenshot type="default">
@@ -46,6 +84,15 @@
   <provides>
     <binary>corvus</binary>
   </provides>
+
+  <requires>
+    <internet>always</internet>
+  </requires>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
 
   <content_rating type="oars-1.1">
     <content_attribute id="social-chat">intense</content_attribute>
@@ -141,4 +188,4 @@
       </description>
     </release>
   </releases>
-  </component>
+</component>
