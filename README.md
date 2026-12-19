@@ -99,6 +99,7 @@ brew tap ada-h00k/corvus
 brew install --cask corvus-qt
 brew install --cask corvus-cli
 brew install --cask corvus-matrix
+brew install --cask corvus-irc
 brew install --cask corvus-xmpp
 brew install --cask corvus-gram
 brew install qrencode
