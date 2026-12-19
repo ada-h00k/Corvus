@@ -104,8 +104,6 @@ Download packages from the [latest release](https://github.com/ada-h00k/Corvus/r
 
 To add a backend yourself, download it from its releases page ([Signal](https://github.com/ada-h00k/corvus-cli/releases/latest), [Matrix](https://github.com/ada-h00k/corvus-matrix/releases/latest), [IRC](https://github.com/ada-h00k/corvus-irc/releases/latest), [XMPP](https://github.com/ada-h00k/corvus-xmpp/releases/latest), [Telegram](https://github.com/ada-h00k/corvus-gram)). Put the executable on your `PATH` or select it under **Settings → Advanced → Choose …**.
 
-The Telegram backend is built from the [`corvus-gram`](https://github.com/ada-h00k/corvus-gram) sources (see its README for build and login details). It is not bundled in the packages yet; put `corvus-gram` on your `PATH` or select it under **Settings → Advanced → Choose …**.
-
 ### Linux (x86_64)
 
 #### Flatpak (recommended)
@@ -245,7 +243,7 @@ cmake --build build --parallel
 ./build/corvus
 ```
 
-The backends are built from their own repositories; [`corvus-gram`](https://github.com/ada-h00k/corvus-gram) has its own README with the Telegram build and login details. For the architecture, see the [multi-messenger design](docs/MULTIMESSENGER.md) and [migration notes](docs/MIGRATION.md).
+The backends are built from their own repositories; For the architecture, see the [multi-messenger design](docs/MULTIMESSENGER.md) and [migration notes](docs/MIGRATION.md).
 
 ## License
 
