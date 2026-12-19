@@ -7,9 +7,10 @@
 ; (https://github.com/ada-h00k/corvus-cli, in <app>\corvus-cli\), the Signal backend,
 ; corvus-matrix (https://github.com/ada-h00k/corvus-matrix, in <app>\corvus-matrix\),
 ; the Matrix backend, corvus-irc (https://github.com/ada-h00k/corvus-irc, in
-; <app>\corvus-irc\), the IRC backend, and corvus-xmpp (https://github.com/ada-h00k/corvus-xmpp,
-; in <app>\corvus-xmpp\), the XMPP backend: no Java and no download at install time.
-; Corvus finds all four by itself.
+; <app>\corvus-irc\), the IRC backend, corvus-xmpp (https://github.com/ada-h00k/corvus-xmpp,
+; in <app>\corvus-xmpp\), the XMPP backend, and corvus-gram (https://github.com/ada-h00k/corvus-gram,
+; in <app>\corvus-gram\), the Telegram backend: no Java and no download at install time.
+; Corvus finds all five by itself.
 
 #ifndef AppVersion
   #define AppVersion "0.2.0"

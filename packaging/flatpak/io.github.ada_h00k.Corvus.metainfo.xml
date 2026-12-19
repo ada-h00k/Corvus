@@ -22,7 +22,8 @@
     </ul>
     <p>
       This package includes corvus-cli, the Signal backend, corvus-matrix, the optional Matrix backend,
-      corvus-irc, the optional IRC backend, and corvus-xmpp, the optional XMPP backend.
+      corvus-irc, the optional IRC backend, corvus-xmpp, the optional XMPP backend, and corvus-gram,
+      the optional Telegram backend.
     </p>
   </description>
 
@@ -52,6 +53,15 @@
   </content_rating>
 
   <releases>
+    <release version="2.3.0" date="2026-12-19">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.3.0</url>
+      <description>
+        <p>Release 2.3.0.</p>
+        <p>Corvus now supports Telegram through the new corvus-gram 1.0.1 backend. Telegram supports direct chats, groups and channels, QR code and phone number sign-in, attachments and profile editing. Cloud chats are not end-to-end encrypted; Secret Chats are not supported.</p>
+        <p>Corvus bundles corvus-gram 1.0.1 in the Flatpak, AppImage, macOS DMG and Windows setup. The duress password now wipes the data of all backends, and Corvus opens the accounts overview on first start when no account exists.</p>
+        <p>Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0, corvus-xmpp 1.1.3 and corvus-gram 1.0.1.</p>
+      </description>
+    </release>
     <release version="2.2.3" date="2026-12-18">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.2.3</url>
       <description>

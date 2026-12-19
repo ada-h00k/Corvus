@@ -293,6 +293,29 @@ modules:
           tag-pattern: ^v(\d+\.\d+\.\d+)$
       - corvus-xmpp-cargo-sources.json
 
+  # The optional Telegram backend. It is pinned to a published release tag and
+  # its commit, never to the main branch; release.yml pins the same release.
+  - name: corvus-gram
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      env:
+        CARGO_HOME: /run/build/corvus-gram/cargo
+        CARGO_NET_OFFLINE: 'true'
+        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+    build-commands:
+      - cargo build --release --offline --locked
+      - install -Dm755 target/release/corvus-gram /app/bin/corvus-gram
+    sources:
+      - type: git
+        url: https://github.com/ada-h00k/corvus-gram.git
+        tag: v1.0.1
+        commit: 4fa8501795ee7c64c3dd8e6abf79b5fa48ceed2a
+        x-checker-data:
+          type: git
+          tag-pattern: ^v(\d+\.\d+\.\d+)$
+      - corvus-gram-cargo-sources.json
+
   - name: corvus
     buildsystem: cmake-ninja
     builddir: true
@@ -312,7 +335,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.2.3
+        tag: v2.3.0
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

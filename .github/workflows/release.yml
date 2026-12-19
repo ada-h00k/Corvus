@@ -34,11 +34,11 @@ env:
   CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
-  # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc and
-  # corvus-xmpp Linux release archives and checks their SHA-256 values; Flatpak
-  # builds all four tags from source; Windows downloads the pinned corvus-cli,
-  # corvus-matrix, corvus-irc and corvus-xmpp Windows archives and checks their
-  # SHA-256 values.
+  # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc,
+  # corvus-xmpp and corvus-gram Linux release archives and checks their SHA-256
+  # values; Flatpak builds all five tags from source; Windows downloads the
+  # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
+  # Windows archives and checks their SHA-256 values.
   CORVUS_CLI_VERSION: "2.0.1"
   CORVUS_CLI_COMMIT: "8b1faf95bba642c59e96f831c48ced40e86cf650"
   CORVUS_CLI_MACOS_SHA256: "dcf925603c4726fabab732a597c6230da09c7cad7822b514f5d11880271706dd"
@@ -67,6 +67,14 @@ env:
   CORVUS_XMPP_LINUX_SHA256: "efe848a33a0973de703f15e358a43cdbd8d715d2e6fdb14826a7de234699d959"
   CORVUS_XMPP_MACOS_SHA256: "d92ae66c7f93ee0f65b4f633415d553f0eec4d509335e5cc752246db7a476c74"
   CORVUS_XMPP_WINDOWS_SHA256: "e7df4cb51fd2f936b77f94df64864509197e9c54738b8cd102f9ab6bc7e71ec9"
+  # corvus-gram is used from a pinned release, never from the main branch. The
+  # AppImage downloads and checks the release archive; the Flatpak builds the same
+  # release tag and commit from source.
+  CORVUS_GRAM_VERSION: "1.0.1"
+  CORVUS_GRAM_COMMIT: "4fa8501795ee7c64c3dd8e6abf79b5fa48ceed2a"
+  CORVUS_GRAM_LINUX_SHA256: "101f12304a2b5f14bc450c8ce65e229d5607a7fadcf3fb8e7cc2419b85e6a3eb"
+  CORVUS_GRAM_MACOS_SHA256: "7f9b03ee98217fc584e1d8f34c41b0c6a3371d4d253b7756b7b6c54b43aeaf67"
+  CORVUS_GRAM_WINDOWS_SHA256: "a6c401d9e899855d1c495fcaa9f98be03714f279f01879273a2962fab875bcb7"
 
 jobs:
   build:
@@ -392,6 +400,18 @@ jobs:
           install -m 755 "$RUNNER_TEMP/corvus-xmpp/corvus-xmpp" \
             "$APPDIR/usr/bin/corvus-xmpp"
 
+          # corvus-gram is the optional Telegram backend. Use the pinned release
+          # archive and verify the digest pinned here, not a build of main.
+          curl --fail --location --retry 3 \
+            "https://github.com/ada-h00k/corvus-gram/releases/download/v${CORVUS_GRAM_VERSION}/corvus-gram-${CORVUS_GRAM_VERSION}-linux-x86_64.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz"
+          printf '%s  %s\n' "$CORVUS_GRAM_LINUX_SHA256" \
+            "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/corvus-gram"
+          tar -xzf "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-gram"
+          install -m 755 "$RUNNER_TEMP/corvus-gram/corvus-gram" \
+            "$APPDIR/usr/bin/corvus-gram"
+
           # Ship a useful baseline of Hunspell dictionaries. User dictionaries
           # and any additional host dictionaries continue to work as usual.
           for dictionary_dir in /usr/share/hunspell /usr/share/myspell /usr/share/myspell/dicts; do
@@ -468,6 +488,7 @@ jobs:
             --executable "$APPDIR/usr/bin/corvus-matrix" \
             --executable "$APPDIR/usr/bin/corvus-irc" \
             --executable "$APPDIR/usr/bin/corvus-xmpp" \
+            --executable "$APPDIR/usr/bin/corvus-gram" \
             --executable "$APPDIR/usr/bin/qrencode" \
             --desktop-file "$APPDIR/usr/share/applications/corvus.desktop" \
             --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg" \
@@ -505,6 +526,7 @@ jobs:
           test -x "$EXTRACTED/usr/bin/corvus-matrix"
           test -x "$EXTRACTED/usr/bin/corvus-irc"
           test -x "$EXTRACTED/usr/bin/corvus-xmpp"
+          test -x "$EXTRACTED/usr/bin/corvus-gram"
           test -x "$EXTRACTED/usr/bin/qrencode"
           test -s "$EXTRACTED/usr/plugins/platformthemes/libqxdgdesktopportal.so"
           test -s "$EXTRACTED/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
@@ -517,7 +539,7 @@ jobs:
           fi
 
           export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/x86_64-linux-gnu"
-          for executable in corvus corvus-cli corvus-matrix corvus-irc corvus-xmpp qrencode; do
+          for executable in corvus corvus-cli corvus-matrix corvus-irc corvus-xmpp corvus-gram qrencode; do
             missing="$(ldd "$EXTRACTED/usr/bin/$executable" 2>&1 | grep 'not found' || true)"
             if [[ -n "$missing" ]]; then
               printf '%s\n' "$executable: $missing" >&2
@@ -529,6 +551,7 @@ jobs:
           "$EXTRACTED/usr/bin/corvus-matrix" --version
           "$EXTRACTED/usr/bin/corvus-irc" --version
           "$EXTRACTED/usr/bin/corvus-xmpp" --version
+          "$EXTRACTED/usr/bin/corvus-gram" --version
           "$EXTRACTED/usr/bin/qrencode" -V
           APPDIR="$EXTRACTED" \
             QT_QPA_PLATFORM=offscreen \
@@ -710,7 +733,7 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------
-  # Flatpak (KDE runtime, sandboxed, ships corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and qrencode)
+  # Flatpak (KDE runtime, sandboxed, ships corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode)
   # ------------------------------------------------------
   flatpak:
     name: Build Flatpak (x86_64)
@@ -1031,6 +1054,49 @@ jobs:
           print(f"Building corvus-xmpp from source at pinned release {tag} ({commit[:12]})")
           PY
 
+      # corvus-gram is taken from its pinned release, never from the main branch.
+      # Put the same release tag and commit into the Flatpak manifest that the
+      # AppImage archive uses.
+      - name: Pin corvus-gram release
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = "v" + os.environ["CORVUS_GRAM_VERSION"]
+          commit = os.environ["CORVUS_GRAM_COMMIT"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+              raise SystemExit(f"Invalid pinned corvus-gram release tag: {tag!r}")
+          if not re.fullmatch(r"[0-9a-f]{40}", commit):
+              raise SystemExit(f"Invalid pinned corvus-gram commit: {commit!r}")
+
+          manifest = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml")
+          content = manifest.read_text()
+          content, tag_count = re.subn(
+              r"(  - name: corvus-gram\n.*?        (?:branch|tag): )\S+",
+              r"\g<1>" + tag,
+              content,
+              count=1,
+              flags=re.DOTALL,
+          )
+          content, commit_count = re.subn(
+              r"(  - name: corvus-gram\n.*?        commit: )[0-9a-f]{40}",
+              r"\g<1>" + commit,
+              content,
+              count=1,
+              flags=re.DOTALL,
+          )
+          if (tag_count, commit_count) != (1, 1):
+              raise SystemExit("Could not locate the corvus-gram source in the Flatpak manifest")
+          manifest.write_text(content)
+
+          print(f"Building corvus-gram from source at pinned release {tag} ({commit[:12]})")
+          PY
+
       - name: Install Flatpak tooling
         shell: bash
         run: |
@@ -1054,8 +1120,8 @@ jobs:
             https://dl.flathub.org/repo/flathub.flatpakrepo
 
       # The Flatpak build has no network access: all crates of the Rust history store and of
-      # corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp are vendored from
-      # Cargo.lock into *cargo-sources.json (kept out of git, always in sync).
+      # corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram are
+      # vendored from Cargo.lock into *cargo-sources.json (kept out of git, always in sync).
       - name: Generate Cargo sources
         shell: bash
         run: |
@@ -1194,11 +1260,38 @@ jobs:
 
           test -s packaging/flatpak/corvus-xmpp-cargo-sources.json
 
+          # corvus-gram is built from source too: vendor its crates from the
+          # Cargo.lock at the commit pinned in the manifest.
+          python3 - <<'PY' > "$RUNNER_TEMP/corvus-gram-commit.txt"
+          import re
+          from pathlib import Path
+
+          content = Path("packaging/flatpak/io.github.ada_h00k.Corvus.yml").read_text()
+          match = re.search(
+              r"  - name: corvus-gram\n.*?        commit: ([0-9a-f]{40})",
+              content,
+              re.DOTALL,
+          )
+          if match is None:
+              raise SystemExit("Could not locate the corvus-gram commit in the Flatpak manifest")
+          print(match.group(1))
+          PY
+          CORVUS_GRAM_COMMIT=$(cat "$RUNNER_TEMP/corvus-gram-commit.txt")
+
+          curl -fsSL -o packaging/flatpak/corvus-gram-Cargo.lock \
+            "https://raw.githubusercontent.com/ada-h00k/corvus-gram/${CORVUS_GRAM_COMMIT}/Cargo.lock"
+
+          "$RUNNER_TEMP/cargo-gen/bin/python" "$RUNNER_TEMP/flatpak-cargo-generator.py" \
+            packaging/flatpak/corvus-gram-Cargo.lock \
+            -o packaging/flatpak/corvus-gram-cargo-sources.json
+
+          test -s packaging/flatpak/corvus-gram-cargo-sources.json
+
       - name: Cache Flatpak sources
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .flatpak-builder/downloads
-          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'packaging/flatpak/corvus-matrix-Cargo.lock', 'packaging/flatpak/corvus-irc-Cargo.lock', 'packaging/flatpak/corvus-xmpp-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
+          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'packaging/flatpak/corvus-matrix-Cargo.lock', 'packaging/flatpak/corvus-irc-Cargo.lock', 'packaging/flatpak/corvus-xmpp-Cargo.lock', 'packaging/flatpak/corvus-gram-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
           restore-keys: |
             flatpak-sources-
 
@@ -1297,7 +1390,7 @@ jobs:
       # FlatPark does not build apps and does not accept .flatpak bundles: it downloads
       # one official release file at install time and unpacks it into /app/extra. This
       # archive is the /app tree of the build above (corvus, corvus-cli, corvus-matrix,
-      # corvus-irc, corvus-xmpp, qrencode, the libraries from libsecret/qtkeychain, desktop
+      # corvus-irc, corvus-xmpp, corvus-gram, qrencode, the libraries from libsecret/qtkeychain, desktop
       # file, icon, metainfo, license), so it contains everything that is not in the KDE
       # runtime. The file name is the same for every release.
       # --------------------------------------------------
@@ -1333,6 +1426,7 @@ jobs:
             bin/corvus-matrix \
             bin/corvus-irc \
             bin/corvus-xmpp \
+            bin/corvus-gram \
             bin/qrencode \
             "share/applications/$FLATPAK_APP_ID.desktop" \
             "share/metainfo/$FLATPAK_APP_ID.metainfo.xml" \
@@ -1372,7 +1466,7 @@ jobs:
               set -eu
               export LD_LIBRARY_PATH="$1/lib"
               export PATH="$1/bin:$PATH"
-              for exe in corvus corvus-cli corvus-matrix corvus-irc corvus-xmpp qrencode; do
+              for exe in corvus corvus-cli corvus-matrix corvus-irc corvus-xmpp corvus-gram qrencode; do
                 missing="$(ldd "$1/bin/$exe" | grep "not found" || true)"
                 if [ -n "$missing" ]; then
                   echo "$exe: $missing"
@@ -1383,6 +1477,7 @@ jobs:
               corvus-matrix --version
               corvus-irc --version
               corvus-xmpp --version
+              corvus-gram --version
               qrencode -V
             ' sh "$extra"
 
@@ -1401,6 +1496,7 @@ jobs:
           flatpak run --command=corvus-matrix "$FLATPAK_APP_ID" --version
           flatpak run --command=corvus-irc "$FLATPAK_APP_ID" --version
           flatpak run --command=corvus-xmpp "$FLATPAK_APP_ID" --version
+          flatpak run --command=corvus-gram "$FLATPAK_APP_ID" --version
           flatpak run --command=qrencode "$FLATPAK_APP_ID" -V
 
           # every shared library of the executable must be found inside the sandbox
@@ -1412,11 +1508,11 @@ jobs:
             fi
           '
 
-          # corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp have to be found by
-          # Corvus through PATH, and all their shared libraries must be available inside
-          # the sandbox
+          # corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram have
+          # to be found by Corvus through PATH, and all their shared libraries must be
+          # available inside the sandbox
           flatpak run --command=sh "$FLATPAK_APP_ID" -c '
-            for exe in corvus-cli corvus-matrix corvus-irc corvus-xmpp; do
+            for exe in corvus-cli corvus-matrix corvus-irc corvus-xmpp corvus-gram; do
               command -v "$exe"
               missing="$(ldd "$(command -v "$exe")" | grep "not found" || true)"
               if [ -n "$missing" ]; then
@@ -1597,6 +1693,7 @@ jobs:
           test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-matrix"
           test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-irc"
           test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-xmpp"
+          test ! -e "$QT_APP_PATH/Contents/MacOS/corvus-gram"
           test ! -e "$QT_APP_PATH/Contents/MacOS/qrencode"
 
           find "$QT_APP_PATH/Contents/MacOS" \
@@ -1609,12 +1706,12 @@ jobs:
           test -s dist/corvus-qt-macos-arm64.zip
           unzip -l dist/corvus-qt-macos-arm64.zip
           if unzip -l dist/corvus-qt-macos-arm64.zip \
-            | grep -Eq 'Contents/MacOS/(corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp|qrencode)$'; then
+            | grep -Eq 'Contents/MacOS/(corvus-cli|corvus-matrix|corvus-irc|corvus-xmpp|corvus-gram|qrencode)$'; then
             echo "::error::corvus-qt-macos-arm64.zip must not bundle backends or qrencode"
             exit 1
           fi
 
-      - name: Bundle corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp
+      - name: Bundle corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
         shell: bash
         run: |
           set -euxo pipefail
@@ -1669,6 +1766,18 @@ jobs:
           install -m 755 "$RUNNER_TEMP/corvus-xmpp-extract/corvus-xmpp" \
             "$APP_PATH/Contents/MacOS/corvus-xmpp"
 
+          GRAM_ARCHIVE="$RUNNER_TEMP/corvus-gram-macos-arm64.tar.gz"
+          curl --fail --location --retry 3 \
+            "https://github.com/ada-h00k/corvus-gram/releases/download/v${CORVUS_GRAM_VERSION}/corvus-gram-${CORVUS_GRAM_VERSION}-macos-arm64.tar.gz" \
+            -o "$GRAM_ARCHIVE"
+          gram_hash="$(shasum -a 256 "$GRAM_ARCHIVE" | awk '{print $1}')"
+          test "$gram_hash" = "$CORVUS_GRAM_MACOS_SHA256"
+          rm -rf "$RUNNER_TEMP/corvus-gram-extract"
+          mkdir -p "$RUNNER_TEMP/corvus-gram-extract"
+          tar -xzf "$GRAM_ARCHIVE" -C "$RUNNER_TEMP/corvus-gram-extract" corvus-gram
+          install -m 755 "$RUNNER_TEMP/corvus-gram-extract/corvus-gram" \
+            "$APP_PATH/Contents/MacOS/corvus-gram"
+
           # qrencode renders the Signal linking and safety-number QR codes.
           install -m 755 "$(command -v qrencode)" "$APP_PATH/Contents/MacOS/qrencode"
           # Keep the Qt frameworks already deployed in Contents/Frameworks (-of, not -od).
@@ -1693,6 +1802,9 @@ jobs:
           curl --fail --location --retry 3 \
             "https://raw.githubusercontent.com/ada-h00k/corvus-xmpp/${CORVUS_XMPP_COMMIT}/LICENSE" \
             -o "$APP_PATH/Contents/Resources/licenses/corvus-xmpp-LICENSE.txt"
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/ada-h00k/corvus-gram/${CORVUS_GRAM_COMMIT}/LICENSE" \
+            -o "$APP_PATH/Contents/Resources/licenses/corvus-gram-LICENSE.txt"
           find "$(brew --prefix qrencode)" -maxdepth 3 -iname 'COPYING*' \
             -exec cp {} "$APP_PATH/Contents/Resources/licenses/libqrencode-COPYING.txt" \; || true
 
@@ -1700,6 +1812,7 @@ jobs:
           codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-matrix"
           codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-irc"
           codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-xmpp"
+          codesign --force --sign - "$APP_PATH/Contents/MacOS/corvus-gram"
           codesign --force --sign - "$APP_PATH/Contents/MacOS/qrencode"
           find "$APP_PATH/Contents/Frameworks" -maxdepth 1 -type f -name '*.dylib' \
             -exec codesign --force --sign - {} \;
@@ -1709,6 +1822,7 @@ jobs:
           "$APP_PATH/Contents/MacOS/corvus-matrix" --version
           "$APP_PATH/Contents/MacOS/corvus-irc" --version
           "$APP_PATH/Contents/MacOS/corvus-xmpp" --version
+          "$APP_PATH/Contents/MacOS/corvus-gram" --version
           "$APP_PATH/Contents/MacOS/qrencode" -V
 
       - name: Create and verify macOS DMG
@@ -1739,7 +1853,7 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------
-  # Windows (Qt, x86_64): English setup with corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp bundled
+  # Windows (Qt, x86_64): English setup with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram bundled
   # ------------------------------------------------------
   windows-app:
     name: Build Windows x86_64 (Qt + setup)
@@ -2087,6 +2201,52 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'corvus-xmpp.exe does not run' }
           Write-Host $out
 
+      # corvus-gram: the optional Telegram backend. Download the pinned Windows
+      # archive, verify its SHA-256, put the executable in <app>\corvus-gram\,
+      # where Corvus looks for it (Backends::resolve), ship its license and
+      # smoke-test it.
+      - name: Bundle corvus-gram
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+
+          $archive = "corvus-gram-$env:CORVUS_GRAM_VERSION-windows-x86_64.zip"
+          $url = "https://github.com/ada-h00k/corvus-gram/releases/download/v$env:CORVUS_GRAM_VERSION/$archive"
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          $ok = $false
+          foreach ($attempt in 1..4) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+              $ok = $true
+              break
+            } catch {
+              Write-Host "Download attempt $attempt for $archive failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (10 * $attempt)
+            }
+          }
+          if (-not $ok) { throw "$archive could not be downloaded" }
+
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CORVUS_GRAM_WINDOWS_SHA256) {
+            throw "corvus-gram archive SHA-256 mismatch: expected $env:CORVUS_GRAM_WINDOWS_SHA256, got $hash"
+          }
+
+          $dest = 'stage\corvus-gram'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $exe = Join-Path $dest 'corvus-gram.exe'
+          if (-not (Test-Path $exe)) { throw 'corvus-gram.exe is missing from the archive' }
+
+          # corvus-gram is AGPL-3.0 (source: github.com/ada-h00k/corvus-gram): ship its license
+          Invoke-WebRequest -UseBasicParsing `
+            -Uri "https://raw.githubusercontent.com/ada-h00k/corvus-gram/$env:CORVUS_GRAM_COMMIT/LICENSE" `
+            -OutFile 'stage\licenses\corvus-gram-LICENSE.txt'
+
+          $out = & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'corvus-gram.exe does not run' }
+          Write-Host $out
+
       - name: Build setup
         shell: pwsh
         run: |
@@ -2115,8 +2275,8 @@ jobs:
           Get-ChildItem dist | Format-Table Name, Length
 
       # Install the real setup silently and check that qrencode.exe, corvus-cli.exe,
-      # corvus-matrix.exe, corvus-irc.exe and corvus-xmpp.exe really end up in the install
-      # folder and run from there.
+      # corvus-matrix.exe, corvus-irc.exe, corvus-xmpp.exe and corvus-gram.exe really
+      # end up in the install folder and run from there.
       - name: Test setup installs qrencode and backends
         shell: pwsh
         run: |
@@ -2133,7 +2293,7 @@ jobs:
             throw "Setup exited with code $($p.ExitCode)"
           }
 
-          foreach ($f in 'corvus.exe', 'qrencode.exe', 'corvus-cli\corvus-cli.exe', 'corvus-cli\libcrypto-3-x64.dll', 'corvus-matrix\corvus-matrix.exe', 'corvus-irc\corvus-irc.exe', 'corvus-xmpp\corvus-xmpp.exe') {
+          foreach ($f in 'corvus.exe', 'qrencode.exe', 'corvus-cli\corvus-cli.exe', 'corvus-cli\libcrypto-3-x64.dll', 'corvus-matrix\corvus-matrix.exe', 'corvus-irc\corvus-irc.exe', 'corvus-xmpp\corvus-xmpp.exe', 'corvus-gram\corvus-gram.exe') {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "$f was not installed by the setup" }
           }
 
@@ -2151,6 +2311,9 @@ jobs:
 
           & (Join-Path $dir 'corvus-xmpp\corvus-xmpp.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'Installed corvus-xmpp.exe does not run' }
+
+          & (Join-Path $dir 'corvus-gram\corvus-gram.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed corvus-gram.exe does not run' }
 
           $unins = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
           if ($unins) { Start-Process -FilePath $unins.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
@@ -2288,8 +2451,8 @@ jobs:
           Title=Corvus
           Url=$base/repo/
           Homepage=$REPO_URL
-          Comment=Desktop multi-messenger for Signal, Matrix, IRC and XMPP
-          Description=Corvus, a Qt 6 desktop messenger for Signal, Matrix, IRC and XMPP (includes corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp)
+          Comment=Desktop multi-messenger for Signal, Matrix, IRC, XMPP and Telegram
+          Description=Corvus, a Qt 6 desktop messenger for Signal, Matrix, IRC, XMPP and Telegram (includes corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram)
           GPGKey=$gpgkey
           EOF
 
@@ -2373,10 +2536,9 @@ jobs:
             ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
 
             Changes:
-            - corvus-xmpp 1.1.3 fixes XMPP contact requests. Accepting a request now works on servers that answer roster requests from the account JID, and local server components such as pubsub services are handled automatically. The message requests dialog no longer crashes when it is closed while a request is still running.
-            - Corvus supports XMPP in addition to Signal, Matrix and IRC. XMPP supports direct chats, MUC rooms, OMEMO 2 encryption and HTTP file uploads.
-            - Corvus bundles corvus-xmpp 1.1.3 in the Flatpak, AppImage, macOS DMG and Windows setup, so XMPP works without separate downloads.
-            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0 and corvus-xmpp 1.1.3.
+            - Corvus now supports Telegram through the new corvus-gram 1.0.1 backend. Telegram supports direct chats, groups and channels, QR code and phone number sign-in, attachments and profile editing. Cloud chats are not end-to-end encrypted; Secret Chats are not supported.
+            - Corvus bundles corvus-gram 1.0.1 in the Flatpak, AppImage, macOS DMG and Windows setup, so Telegram works without separate downloads.
+            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.2.1, corvus-irc 1.0.0, corvus-xmpp 1.1.3 and corvus-gram 1.0.1.
 
 
             Version: `${{ github.ref_name }}`
@@ -2385,16 +2547,16 @@ jobs:
             Files:
             - `corvus-linux-x86_64` — plain executable
             - `corvus-linux-x86_64-installer.tar.gz` — executable, per-user installer, and menu resources
-            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, qrencode, Hunspell dictionaries, desktop integration and system-theme support
+            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode, Hunspell dictionaries, desktop integration and system-theme support
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
-            - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
-            - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, qrencode and libraries) used by the FlatPark package; not meant for manual installation
-            - `corvus-macos-arm64.dmg` — macOS disk image for Apple silicon, including Corvus, corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and qrencode
+            - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
+            - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode and libraries) used by the FlatPark package; not meant for manual installation
+            - `corvus-macos-arm64.dmg` — macOS disk image for Apple silicon, including Corvus, corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon with deployed Qt dependencies (no bundled backends or qrencode)
-            - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli, corvus-matrix, corvus-irc and corvus-xmpp
+            - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli`, `corvus-matrix`, `corvus-irc` and `corvus-xmpp` must be installed separately on Linux (plain executable, installer, Arch) and with the macOS zip/Homebrew package. The Flatpak, the AppImage, the macOS DMG and the Windows setup include corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and qrencode and need nothing else.
+            `corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram` must be installed separately on Linux (plain executable, installer, Arch) and with the macOS zip/Homebrew package. The Flatpak, the AppImage, the macOS DMG and the Windows setup include corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode and need nothing else.
           # Published only after the assets are uploaded (see "Publish release"):
           # an immutable release rejects asset uploads once it is published.
           draft: true
