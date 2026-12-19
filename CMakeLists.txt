@@ -665,6 +665,14 @@ if(CORVUS_TESTS)
         TIMEOUT 60
     )
 
+    add_executable(duress_wipe_test tests/duress_wipe_test.cpp)
+    target_link_libraries(duress_wipe_test PRIVATE app_core)
+    add_test(NAME duress_wipe COMMAND duress_wipe_test)
+    set_tests_properties(duress_wipe PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60
+    )
+
     add_executable(chatview_test tests/chatview_test.cpp)
     target_link_libraries(chatview_test PRIVATE app_core Qt6::Test)
     add_test(NAME chatview COMMAND chatview_test)

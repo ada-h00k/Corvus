@@ -44,6 +44,7 @@
 #include "Records.h"
 #include "SoundPlayer.h"
 #include "VoiceRecorder.h"
+#include "corvus_core.h"
 
 #include <QAction>
 #include <QApplication>
@@ -2779,6 +2780,15 @@ void MainWindow::connectBackend(Backends::Kind kind)
                 if (kind == m_backend) setConnected(false);
                 refreshAccountsMenu();
                 if (kind != m_backend) return;
+                // On a fresh first start no protocol has been chosen yet. Do not single out
+                // one backend; open the accounts overview where the user can add any.
+                if (sessions().isEmpty()) {
+                    QMessageBox::information(this, tr("No account"),
+                                             tr("No account is set up yet.\n\n"
+                                                "Use the accounts overview to add one."));
+                    if (gen == connectGenOf(kind)) openAccountsDialog();
+                    return;
+                }
                 const bool add = QMessageBox::question(
                                      this, tr("No %1 account").arg(Backends::name(kind)),
                                      tr("%1 reports that no account is set up yet.\n\nAdd one now?")
@@ -12551,6 +12561,11 @@ void MainWindow::performDuressWipe()
         if (matrixInfo.isDir() && !matrixInfo.isSymLink()) QDir(matrixDir).removeRecursively();
         else QFile::remove(matrixDir);
     }
+
+    // IRC, XMPP and Telegram keep their accounts, sessions, attachments and API
+    // credentials in their own data directories. Remove those as well.
+    corvus::core::WipeCore wipeCore;
+    wipeCore.wipe_backend_data();
 
     // Leave no account or lock state behind: the next start looks like a fresh installation.
     QSettings settings;

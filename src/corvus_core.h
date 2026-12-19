@@ -15,3 +15,4 @@
 #include "corvus-core/src/ffi/safety_number.cxxqt.h"
 #include "corvus-core/src/ffi/signal_cli.cxxqt.h"
 #include "corvus-core/src/ffi/stream.cxxqt.h"
+#include "corvus-core/src/ffi/wipe.cxxqt.h"

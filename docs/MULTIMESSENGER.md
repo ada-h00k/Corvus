@@ -91,7 +91,9 @@ a Matrix user id, `tg:<user id>` or `g:tg:<chat id>` for Telegram, or
   toggle, profile, connect and remove actions, plus `Add account …`.
 * **Accounts overview** (`Accounts → Accounts overview …`): a Pidgin-like
   table (`AccountsDialog`) with columns Active, Protocol, Account and Status.
-  Accounts can be enabled/disabled, added and removed there.
+  Accounts can be enabled/disabled, added and removed there. On a first start
+  with no account yet, Corvus shows a general no-account message and opens the
+  overview so the user can pick any protocol.
 * **Chat list filter**: a dropdown (`accountFilter`) with `All accounts` plus
   one entry per configured account. The list, Note to Self rows, archived
   folder and open requests respect the selected account.
@@ -125,8 +127,8 @@ Other accounts keep running.
 * App lock, duress password, keychain handling and history encryption are
   unchanged.
 * All account history files use the same unlock secret and encryption format.
-* The duress wipe removes every `history-*.corvus` file and stops all account
-  processes.
+* The duress wipe removes every `history-*.corvus` file, stops all account
+  processes and deletes the private data directories of every backend.
 * Phone numbers are masked in diagnostics and accounts overview rows.
 
 ## 7. Tests

@@ -1,4 +1,5 @@
 // Start-up behaviour against a mock signal-cli that fails, is empty, slow, or exits non-zero.
+#include "AccountsDialog.h"
 #include "MainWindow.h"
 #include "MessageInput.h"
 #include "PassphraseDialog.h"
@@ -174,11 +175,14 @@ int main(int argc, char **argv)
         CHECK(!composerEnabled(*r.w));
     }
 
-    std::printf("empty account list -> offer to link\n");
+    std::printf("empty account list on first start -> general no-account message and overview\n");
     {
         Run r("empty");
         CHECK(waitFor([] { return g_boxSeen; }));
-        CHECK(g_box.contains("no account is set up"));
+        CHECK(g_box.contains("No account is set up yet"));
+        CHECK(!g_box.contains("corvus-cli"));
+        auto *overview = r.w->findChild<AccountsDialog *>(QStringLiteral("accountsDialog"));
+        CHECK(waitFor([&] { return overview && overview->isVisible(); }));
         CHECK(!composerEnabled(*r.w)); // nothing connects: the composer stays locked
     }
 

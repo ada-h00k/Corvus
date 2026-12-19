@@ -9,5 +9,6 @@ fn main() {
         .file("src/ffi/records.rs")
         .file("src/ffi/signal_cli.rs")
         .file("src/ffi/stream.rs")
+        .file("src/ffi/wipe.rs")
         .build();
 }
