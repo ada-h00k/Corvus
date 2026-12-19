@@ -31,8 +31,8 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 | Signal | [`corvus-cli`](https://github.com/ada-h00k/corvus-cli) | Stable |
 | Matrix | [`corvus-matrix`](https://github.com/ada-h00k/corvus-matrix) | Stable |
 | IRC | [`corvus-irc`](https://github.com/ada-h00k/corvus-irc) | Stable |
-| XMPP | [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) | Preview (OMEMO 2) |
-| Telegram | [`corvus-gram`](https://github.com/ada-h00k/corvus-gram) | Preview (cloud chats) |
+| XMPP | [`corvus-xmpp`](https://github.com/ada-h00k/corvus-xmpp) | Stable |
+| Telegram | [`corvus-gram`](https://github.com/ada-h00k/corvus-gram) | Stable |
 | More protocols | | Planned |
 
 - **Use only what you need.** A backend that isn't installed doesn't show up anywhere. Corvus works fine as a Signal-only, Matrix-only, IRC-only, XMPP-only or Telegram-only client.
