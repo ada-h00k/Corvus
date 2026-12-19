@@ -4,7 +4,7 @@
   <id>io.github.ada_h00k.Corvus</id>
 
   <name>Corvus</name>
-  <summary>Desktop messenger for Signal, Matrix, IRC, XMPP and Telegram with an encrypted local chat history</summary>
+  <summary>Desktop messenger for Signal, Matrix, IRC, XMPP and Telegram</summary>
 
   <metadata_license>FSFAP</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
