@@ -35,8 +35,16 @@ public:
     void setAvatarResolver(std::function<QPixmap(const QString &, const QString &)> fn);
     void setSelfKey(const QString &key) { m_self = key; }
     void setGroupMode(bool group);
-    // Plain text chats (IRC) have no reactions, pins or message edits.
-    void setPlainTextChat(bool plain) { m_plainText = plain; }
+    // Plain text chats (IRC, XMPP) have no reactions, pins or message edits.
+    void setPlainTextChat(bool plain) { setContextActions(!plain, !plain, !plain); }
+    // Backends differ in what they support: Telegram has no pins here yet and
+    // older corvus-gram versions have no reactions or edits.
+    void setContextActions(bool react, bool pin, bool edit)
+    {
+        m_canReact = react;
+        m_canPin = pin;
+        m_canEdit = edit;
+    }
     void setReadReceiptsEnabled(bool enabled);
     void setDeliveryStatusVisible(bool visible);
     void setAppearance(const Appearance &a);
@@ -251,7 +259,9 @@ private:
     std::function<QPixmap(const QString &, const QString &)> m_avatarOf;
     QString m_self;
     bool m_group = false;
-    bool m_plainText = false;
+    bool m_canReact = true;
+    bool m_canPin = true;
+    bool m_canEdit = true;
     bool m_showReadReceipts = true;
     bool m_showDeliveryStatus = true;
     Appearance m_ap;

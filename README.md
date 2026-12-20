@@ -122,7 +122,7 @@ Corvus starts each backend as a separate program. On a first start it uses the b
 
 ## Data and encryption
 
-Corvus stores its chat history in an encrypted `history.corvus` file. Choose between keychain and passphrase protection under **Settings → History protection**.
+Corvus stores its chat history in an encrypted `history.corvus` file. Choose between keychain and passphrase protection under **Settings → History protection**. On Linux, Corvus checks the available system keychain backends (KWallet and libsecret) automatically, so a key saved under a different desktop backend still unlocks the history.
 
 | Platform | Location |
 |---|---|

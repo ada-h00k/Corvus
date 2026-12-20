@@ -2829,7 +2829,7 @@ void ChatView::contextMenuEvent(QContextMenuEvent *e)
     menu.addAction(tr("Reply"), this, [this, idx] { emit replyRequested(idx); });
     menu.addAction(tr("Forward…"), this, [this, idx] { emit forwardRequested(idx); });
     const QPoint gp = e->globalPos();
-    if (!m_plainText) {
+    if (m_canReact) {
         QMenu *react = menu.addMenu(tr("React"));
         const QString own = m.reactions.value(m_self);
         for (const QString &emoji : EmojiPicker::quickReactions()) {
@@ -2837,6 +2837,8 @@ void ChatView::contextMenuEvent(QContextMenuEvent *e)
             connect(a, &QAction::triggered, this, [this, idx, emoji] { emit reactionChosen(idx, emoji); });
         }
         react->addAction(tr("More …"), this, [this, idx, gp] { emit moreReactionsRequested(idx, gp); });
+    }
+    if (m_canPin) {
         // Pin / unpin like in the official clients: a pin replaces the oldest of the three pins.
         bool alreadyPinned = false;
         for (const PinInfo &pin : m_pins) {
@@ -2854,9 +2856,9 @@ void ChatView::contextMenuEvent(QContextMenuEvent *e)
             pinMenu->addAction(tr("30 days"), this, [this, idx] { emit pinRequested(idx, 30 * 24 * 60 * 60); });
             pinMenu->addAction(tr("Forever"), this, [this, idx] { emit pinRequested(idx, qint64(-1)); });
         }
-        if (m.canEdit(QDateTime::currentMSecsSinceEpoch()))
-            menu.addAction(tr("Edit"), this, [this, idx] { emit editRequested(idx); });
     }
+    if (m_canEdit && m.canEdit(QDateTime::currentMSecsSinceEpoch()))
+        menu.addAction(tr("Edit"), this, [this, idx] { emit editRequested(idx); });
     menu.addAction(tr("Delete message …"), this, [this, idx] { emit deleteRequested(idx); });
     if (!m.text.isEmpty())
         menu.addAction(tr("Copy message text"), this, [m] { QApplication::clipboard()->setText(m.text); });

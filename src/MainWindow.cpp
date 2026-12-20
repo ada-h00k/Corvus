@@ -5279,22 +5279,23 @@ bool MainWindow::unlockHistory()
     };
 
     if (exists && settings.value(QStringLiteral("historyProtectionMode")).toString().isEmpty()) {
-        QString secret;
-        QString error;
-        if (HistoryKeychain::isAvailable() && HistoryKeychain::load(secret, error)) {
-            HistoryStore probe;
-            QJsonArray records;
-            QApplication::setOverrideCursor(Qt::WaitCursor);
-            const int rc = probe.open(firstPath, secret, &records);
-            probe.close();
-            QApplication::restoreOverrideCursor();
-            if (rc == SC_OK) {
+        if (HistoryKeychain::isAvailable()) {
+            const HistoryKeychain::LoadResult loaded = HistoryKeychain::load([&](const QString &secret) {
+                HistoryStore probe;
+                QJsonArray records;
+                QApplication::setOverrideCursor(Qt::WaitCursor);
+                const int rc = probe.open(firstPath, secret, &records);
+                probe.close();
+                QApplication::restoreOverrideCursor();
+                return rc == SC_OK;
+            });
+            if (loaded.found) {
                 m_historyProtectionMode = QStringLiteral("keychain");
                 settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
                 settings.sync();
-                if (!migrateLegacyHistory(secret)) return false;
+                if (!migrateLegacyHistory(loaded.secret)) return false;
                 // The legacy file may have been consumed; reload all files with the same secret.
-                m_historySecret = secret;
+                m_historySecret = loaded.secret;
                 for (AccountSession *s : sessions()) {
                     if (ensureSessionHistory(s) != SC_OK) return false;
                 }
@@ -5304,54 +5305,77 @@ bool MainWindow::unlockHistory()
         m_historyProtectionMode = QStringLiteral("passphrase");
     }
 
+    QString unlockError;
     if (m_historyProtectionMode == QLatin1String("keychain")) {
-        QString secret;
-        QString error;
         if (!HistoryKeychain::isAvailable()) {
             QMessageBox::warning(this, tr("Chat history"),
                                  tr("A system keychain is required to protect this history."));
             return false;
         }
         if (exists) {
-            if (!HistoryKeychain::load(secret, error)) {
+            int probeRc = SC_OK;
+            int fatalRc = SC_OK;
+            const HistoryKeychain::LoadResult loaded = HistoryKeychain::load([&](const QString &secret) {
+                HistoryStore probe;
+                QJsonArray records;
+                QApplication::setOverrideCursor(Qt::WaitCursor);
+                probeRc = probe.open(firstPath, secret, &records);
+                probe.close();
+                QApplication::restoreOverrideCursor();
+                if (probeRc != SC_OK && probeRc != SC_ERR_WRONG_PASSPHRASE && fatalRc == SC_OK)
+                    fatalRc = probeRc;
+                return probeRc == SC_OK;
+            });
+            if (loaded.found) return openAll(loaded.secret);
+            if (!loaded.gotSecret) {
                 QMessageBox::critical(this, tr("Chat history"),
-                                      tr("Could not read the history key from the system keychain:\n%1").arg(error));
+                                      tr("Could not read the history key from the system keychain:\n%1").arg(loaded.error));
                 return false;
             }
-            HistoryStore probe;
-            QJsonArray records;
-            QApplication::setOverrideCursor(Qt::WaitCursor);
-            const int rc = probe.open(firstPath, secret, &records);
-            probe.close();
-            QApplication::restoreOverrideCursor();
-            if (rc != SC_OK) {
-                if (rc != SC_ERR_WRONG_PASSPHRASE) {
-                    QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(rc));
+            if (fatalRc != SC_OK) {
+                QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(fatalRc));
+                return false;
+            }
+            unlockError = tr("The keychain key did not unlock this history. Try its previous passphrase if protection was just changed.");
+            m_historyProtectionMode = QStringLiteral("passphrase");
+        } else {
+            QString secret;
+            QString error;
+            bool createdNewSecret = false;
+            // The backend data (accounts, sessions, contacts) shares this secret even
+            // before the first account creates a history file. Reuse an existing
+            // keychain entry so a restart does not generate a new secret.
+            const HistoryKeychain::LoadResult existing = HistoryKeychain::load();
+            if (existing.found || existing.gotSecret) {
+                secret = existing.secret;
+            } else {
+                if (!existing.entryMissing) {
+                    QMessageBox::critical(this, tr("Chat history"),
+                                          tr("Could not read the history key from the system keychain:\n%1")
+                                              .arg(existing.error));
                     return false;
                 }
-                error = tr("The keychain key did not unlock this history. Try its previous passphrase if protection was just changed.");
-                m_historyProtectionMode = QStringLiteral("passphrase");
-            } else {
-                return openAll(secret);
-            }
-        } else {
-            secret = HistoryKeychain::generateSecret();
-            if (!HistoryKeychain::save(secret, error)) {
-                QMessageBox::critical(this, tr("Chat history"),
-                                      tr("Could not save the history key in the system keychain:\n%1").arg(error));
-                return false;
+                secret = HistoryKeychain::generateSecret();
+                if (!HistoryKeychain::save(secret, error)) {
+                    QMessageBox::critical(this, tr("Chat history"),
+                                          tr("Could not save the history key in the system keychain:\n%1").arg(error));
+                    return false;
+                }
+                createdNewSecret = true;
             }
             QApplication::setOverrideCursor(Qt::WaitCursor);
             const int rc = ensureSessionHistory(sessions().isEmpty() ? nullptr : sessions().first());
             QApplication::restoreOverrideCursor();
             if (rc != SC_OK) {
-                HistoryKeychain::clear(error);
                 if (rc == SC_ERR_ARG) {
+                    // No account yet, so there is no history file to create. Keep the
+                    // keychain entry for the backend data and for the next start.
                     m_historySecret = secret;
                     settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
                     settings.sync();
                     return true;
                 }
+                if (createdNewSecret) HistoryKeychain::clear(error);
                 QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(rc));
                 return false;
             }
@@ -5366,7 +5390,7 @@ bool MainWindow::unlockHistory()
         }
     }
 
-    QString error;
+    QString error = unlockError;
     for (;;) {
         PassphraseDialog dlg(exists ? PassphraseDialog::Unlock : PassphraseDialog::Create, this);
         if (!error.isEmpty()) dlg.setError(error);
@@ -5721,12 +5745,23 @@ void MainWindow::changeHistoryProtection()
         }
     }
 
-    QString oldSecret;
     if (m_historyProtectionMode == QLatin1String("keychain")) {
-        if (!HistoryKeychain::load(oldSecret, error)) {
-            QMessageBox::critical(this, tr("Chat history"), error);
+        HistoryKeychain::LoadResult loaded = HistoryKeychain::load([this](const QString &secret) {
+            return m_historySecret.isEmpty() || secret == m_historySecret;
+        });
+        if (!loaded.found && !m_historySecret.isEmpty()) {
+            // The open history is the source of truth for its current key.
+            loaded.found = true;
+            loaded.secret = m_historySecret;
+        }
+        if (!loaded.found) {
+            const QString message = loaded.error.isEmpty()
+                ? QStringLiteral("The keychain key did not unlock this history.")
+                : loaded.error;
+            QMessageBox::critical(this, tr("Chat history"), message);
             return;
         }
+        const QString oldSecret = loaded.secret;
         PassphraseDialog newDialog(PassphraseDialog::Create, this);
         if (newDialog.exec() != QDialog::Accepted) return;
         QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -5833,9 +5868,13 @@ void MainWindow::deleteMessage(int idx)
         }
     }
 
+    const Backends::Kind kind = Backends::kindOfConversation(conversation.key);
     const qint64 age = QDateTime::currentMSecsSinceEpoch() - message.ts();
-    const bool canDeleteForEveryone = message.outgoing && !message.deleted && age >= 0 && age <= 24LL * 60 * 60 * 1000 &&
-                                      !isPlainTextBackend(Backends::kindOfConversation(conversation.key));
+    // Telegram timestamps carry the low digits of the chat message id, so a
+    // fresh message can be up to one second ahead of the local clock.
+    const qint64 minAge = kind == Backends::Kind::Telegram ? -1000 : 0;
+    const bool canDeleteForEveryone = message.outgoing && !message.deleted && age >= minAge &&
+                                      age <= 24LL * 60 * 60 * 1000 && supportsRemoteDelete();
     QMessageBox box(QMessageBox::Question, tr("Delete message"),
                     canDeleteForEveryone ? tr("Delete this message from this device or for everyone?")
                                          : tr("Delete this message from this device?"),
@@ -7592,7 +7631,7 @@ void MainWindow::showConversation(bool keepScroll)
 {
     if (!m_convs.contains(m_current)) {
         m_title->setText(tr("No conversation selected"));
-        m_view->setPlainTextChat(false);
+        m_view->setContextActions(false, false, false);
         m_view->clearView();
         updateTypingIndicator();
         updateSafetyBar();
@@ -7603,7 +7642,9 @@ void MainWindow::showConversation(bool keepScroll)
     }
     const Conversation &c = m_convs.value(m_current);
     m_title->setText(c.title);
-    m_view->setPlainTextChat(isPlainTextBackend(Backends::kindOfConversation(m_current)));
+    const Backends::Kind chatKind = Backends::kindOfConversation(m_current);
+    m_view->setPlainTextChat(isPlainTextBackend(chatKind));
+    m_view->setContextActions(supportsReactions(), !isPlainTextBackend(chatKind), supportsEdits());
     m_view->setReadReceiptsEnabled(m_notify.readReceipts);
     m_view->setDeliveryStatusVisible(m_notify.showDeliveryStatus);
     updateTypingIndicator();
@@ -9659,7 +9700,7 @@ void MainWindow::sendMessage()
 void MainWindow::sendMessageWithPlaintext(bool allowPlaintext)
 {
     if (!m_editKey.isEmpty()) {
-        if (isPlainTextBackend(Backends::kindOfConversation(m_current))) return;
+        if (!supportsEdits()) return;
         const QString raw = m_input->text();
         const bool allowMentions = m_convs.contains(m_editKey) && m_convs.value(m_editKey).isGroup;
         const PreparedComposerMessage prepared = prepareComposerMessage(raw, m_input->textStyles(),
@@ -9981,7 +10022,7 @@ void MainWindow::sendMessageWithPlaintext(bool allowPlaintext)
 
 void MainWindow::startEdit(int idx)
 {
-    if (isPlainTextBackend(Backends::kindOfConversation(m_current))) return;
+    if (!supportsEdits()) return;
     if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
     const Conversation &c = m_convs.value(m_current);
     const Message &m = c.msgs[idx];
@@ -10090,9 +10131,10 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
         return;
     }
 
-    // signal-cli: `send --edit-timestamp <ts>`; the target is the latest revision the peers know.
+    // signal-cli uses `send --edit-timestamp`; the target is the latest revision the
+    // peers know (Telegram keeps the original timestamp, see targetTimestampForMessage).
     QJsonObject p{{QStringLiteral("message"), text},
-                  {QStringLiteral("editTimestamp"), QJsonValue(static_cast<qint64>(m.latestTs()))}};
+                  {QStringLiteral("editTimestamp"), QJsonValue(targetTimestampForMessage(c.key, m))}};
     if (!textStyles.isEmpty()) p[QStringLiteral("textStyle")] = textStyles;
     if (!mentionParams.isEmpty()) p[QStringLiteral("mention")] = mentionParams;
     if (m.quote.valid && !m.quote.authorKey.isEmpty()) { // an edit keeps the reply it belongs to
@@ -10120,6 +10162,7 @@ void MainWindow::sendEdit(const QString &text, const QJsonArray &textStyles, con
 
 void MainWindow::sendReaction(int idx, const QString &emoji)
 {
+    if (!supportsReactions()) return;
     if (!m_convs.contains(m_current) || idx < 0 || idx >= m_convs.value(m_current).msgs.size()) return;
     const Conversation c = m_convs.value(m_current);
     const Message m = c.msgs[idx];
@@ -10130,7 +10173,7 @@ void MainWindow::sendReaction(int idx, const QString &emoji)
 
     QJsonObject p{{QStringLiteral("emoji"), emoji},
                   {QStringLiteral("targetAuthor"), backendLocalId(author)},
-                  {QStringLiteral("targetTimestamp"), QJsonValue(static_cast<qint64>(m.latestTs()))},
+                  {QStringLiteral("targetTimestamp"), QJsonValue(targetTimestampForMessage(c.key, m))},
                   {QStringLiteral("remove"), remove}};
     addRecipient(p, c);
 
@@ -10142,6 +10185,58 @@ void MainWindow::sendReaction(int idx, const QString &emoji)
         }
         applyReaction(key, ts, {author}, selfKeyForChat(key), remove ? QString() : emoji);
     });
+}
+
+// --------------------------------------------------------------- Feature gates
+
+// Telegram edits, reactions and deleting for everyone exist since corvus-gram 1.1.0.
+bool MainWindow::supportsTelegramMessageActions() const
+{
+    if (AccountSession *s = sessionForConversation(m_current))
+        if (!s->backendVersion.isEmpty())
+            return QVersionNumber::fromString(s->backendVersion) >= QVersionNumber(1, 1, 0);
+    return QVersionNumber::fromString(m_backendVersion) >= QVersionNumber(1, 1, 0);
+}
+
+// Matrix reactions exist since corvus-matrix 1.3.0.
+bool MainWindow::supportsMatrixMessageActions() const
+{
+    if (AccountSession *s = sessionForConversation(m_current))
+        if (!s->backendVersion.isEmpty())
+            return QVersionNumber::fromString(s->backendVersion) >= QVersionNumber(1, 3, 0);
+    return QVersionNumber::fromString(m_backendVersion) >= QVersionNumber(1, 3, 0);
+}
+
+// Signal offers reactions and edits; Matrix offers reactions and edits since
+// corvus-matrix 1.3.0. Telegram does since corvus-gram 1.1.0. IRC and XMPP stay
+// plain text.
+bool MainWindow::supportsReactions() const
+{
+    const Backends::Kind kind = Backends::kindOfConversation(m_current);
+    if (kind == Backends::Kind::Signal) return true;
+    if (kind == Backends::Kind::Telegram) return supportsTelegramMessageActions();
+    if (kind == Backends::Kind::Matrix) return supportsMatrixMessageActions();
+    return false;
+}
+
+bool MainWindow::supportsEdits() const
+{
+    const Backends::Kind kind = Backends::kindOfConversation(m_current);
+    if (!isPlainTextBackend(kind)) return true;
+    return kind == Backends::Kind::Telegram && supportsTelegramMessageActions();
+}
+
+// Signal and Matrix delete for everyone; Telegram does since corvus-gram 1.1.0.
+bool MainWindow::supportsRemoteDelete() const
+{
+    const Backends::Kind kind = Backends::kindOfConversation(m_current);
+    if (!isPlainTextBackend(kind)) return true;
+    return kind == Backends::Kind::Telegram && supportsTelegramMessageActions();
+}
+
+qint64 MainWindow::targetTimestampForMessage(const QString &key, const Message &m) const
+{
+    return Backends::kindOfConversation(key) == Backends::Kind::Telegram ? m.ts() : m.latestTs();
 }
 
 // --------------------------------------------------------------- Polls

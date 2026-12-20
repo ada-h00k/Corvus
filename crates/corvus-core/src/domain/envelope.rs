@@ -818,6 +818,74 @@ mod tests {
     }
 
     #[test]
+    fn reads_telegram_edit_and_reaction_envelopes() {
+        // Shapes produced by corvus-gram 1.1.0.
+        let own_edit = json!({
+            "source": "tg:1", "sourceUuid": "tg:1", "sourceName": "", "timestamp": 200i64,
+            "encrypted": false,
+            "syncMessage": {"sentMessage": {
+                "destination": "tg:2",
+                "editMessage": {
+                    "targetSentTimestamp": 100i64,
+                    "dataMessage": {
+                        "timestamp": 200i64, "message": "fixed", "expiresInSeconds": 0,
+                        "groupInfo": {"groupId": "tg:-100", "groupName": "Friends"}
+                    }
+                }
+            }}
+        });
+        let parsed = parse_value(own_edit);
+        assert_eq!(kind(&parsed), KIND_EDIT);
+        assert_eq!(parsed["outgoing"], json!(true));
+        assert_eq!(parsed["destination"], json!("tg:2"));
+        assert_eq!(parsed["groupId"], json!("tg:-100"));
+        assert_eq!(parsed["targetTs"], json!(100));
+        assert_eq!(parsed["msg"]["text"], json!("fixed"));
+        assert_eq!(parsed["msg"]["timeMs"], json!(200));
+
+        let group_reaction = json!({
+            "source": "tg:2", "sourceName": "Alice", "timestamp": 900i64, "encrypted": false,
+            "dataMessage": {
+                "timestamp": 900i64, "expiresInSeconds": 0,
+                "reaction": {
+                    "emoji": "👍", "isRemove": false,
+                    "targetAuthor": "tg:1", "targetAuthorNumber": "tg:1", "targetAuthorUuid": "tg:1",
+                    "targetSentTimestamp": 500i64
+                },
+                "groupInfo": {"groupId": "tg:-100", "groupName": "Friends"}
+            }
+        });
+        let parsed = parse_value(group_reaction);
+        assert_eq!(kind(&parsed), KIND_REACTION);
+        assert_eq!(parsed["groupId"], json!("tg:-100"));
+        assert_eq!(parsed["targetNumber"], json!("tg:1"));
+        assert_eq!(parsed["targetUuid"], json!("tg:1"));
+        assert_eq!(parsed["emoji"], json!("👍"));
+        assert_eq!(parsed["remove"], json!(false));
+        assert_eq!(parsed["targetTs"], json!(500));
+
+        let own_reaction = json!({
+            "source": "tg:1", "sourceUuid": "tg:1", "sourceName": "", "timestamp": 901i64,
+            "encrypted": false,
+            "syncMessage": {"sentMessage": {
+                "destination": "tg:-100", "timestamp": 901i64, "expiresInSeconds": 0,
+                "reaction": {
+                    "emoji": "", "isRemove": true,
+                    "targetAuthor": "tg:1", "targetAuthorNumber": "tg:1", "targetAuthorUuid": "tg:1",
+                    "targetSentTimestamp": 500i64
+                },
+                "groupInfo": {"groupId": "tg:-100", "groupName": "Friends"}
+            }}
+        });
+        let parsed = parse_value(own_reaction);
+        assert_eq!(kind(&parsed), KIND_REACTION);
+        assert_eq!(parsed["outgoing"], json!(true));
+        assert_eq!(parsed["destination"], json!("tg:-100"));
+        assert_eq!(parsed["groupId"], json!("tg:-100"));
+        assert_eq!(parsed["remove"], json!(true));
+    }
+
+    #[test]
     fn reads_pins_and_unpins() {
         let parsed = parse_value(json!({"dataMessage": {"pinMessage": {
             "targetAuthorNumber": "+49222", "targetSentTimestamp": 5i64, "pinDurationSeconds": 86_400

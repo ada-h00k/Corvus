@@ -284,6 +284,15 @@ private:
     bool addMessage(const QString &key, Message m, const QString &title = QString(), bool group = false);
     bool applyReaction(const QString &key, qint64 ts, const QStringList &authors, const QString &reactor,
                        const QString &emoji);
+    // --- Feature gates per backend (and backend version where needed)
+    bool supportsTelegramMessageActions() const; // corvus-gram 1.1.0+ edits, reacts and deletes for everyone
+    bool supportsMatrixMessageActions() const; // corvus-matrix 1.3.0+ reactions
+    bool supportsReactions() const;
+    bool supportsEdits() const;
+    bool supportsRemoteDelete() const;
+    // Telegram addresses the original message timestamp even after edits;
+    // Signal addresses the latest revision.
+    qint64 targetTimestampForMessage(const QString &key, const Message &m) const;
     // --- Polls (like the official clients): vote by click, the author can end the poll early
     bool supportsPolls() const; // corvus-cli version that knows the sendPoll* JSON-RPC methods
     bool supportsContacts() const; // corvus-cli 1.5.0+ can send contact cards

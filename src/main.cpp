@@ -1,5 +1,6 @@
 #include "AppIcon.h"
 #include "AppFonts.h"
+#include "HistoryKeychain.h"
 #include "MainWindow.h"
 
 #include <QApplication>
@@ -36,6 +37,11 @@ static void bringToFront(MainWindow &w)
 
 int main(int argc, char *argv[])
 {
+#if defined(Q_OS_LINUX)
+    if (argc >= 2 && std::strcmp(argv[1], "--keychain-helper") == 0)
+        return HistoryKeychain::runHelper(argc, argv);
+#endif
+
     QApplication app(argc, argv);
     AppFonts::registerBundledEmojiFont();
     QApplication::setOrganizationName(QStringLiteral("corvus"));

@@ -160,7 +160,7 @@ if "--version" in args:
     # "corvus-cli <version> compatible with signal-cli <version>" line (without a
     # commit in parentheses) overrides the default, which already is a corvus-cli.
     if matrix_backend:
-        print(os.environ.get("MOCK_VERSION", "corvus-matrix 1.1.0 (0123456)"))
+        print(os.environ.get("MOCK_VERSION", "corvus-matrix 1.3.0 (0123456)"))
     else:
         print(os.environ.get("MOCK_VERSION", "corvus-cli 1.6.0 (0123456) compatible with signal-cli 0.14.9"))
     sys.exit(0)
@@ -182,7 +182,7 @@ if "describe" in args and "jsonRpc" not in args:
         "id": "matrix" if matrix_backend else "signal",
         "name": "Matrix" if matrix_backend else "Signal",
         "program": "corvus-matrix" if matrix_backend else "corvus-cli",
-        "programVersion": "1.1.0" if matrix_backend else "1.6.0",
+        "programVersion": "1.3.0" if matrix_backend else "1.6.0",
         "accounts": ACCOUNT_LIST,
         "capabilities": ["text", "attachments", "groups", "reactions", "edits", "deletes",
                          "receipts", "typing", "polls", "pins", "avatars", "mentions",
