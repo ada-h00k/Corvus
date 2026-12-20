@@ -10129,7 +10129,7 @@ void MainWindow::sendReaction(int idx, const QString &emoji)
     const bool remove = m.reactions.value(me) == emoji; // same emoji again = take it back
 
     QJsonObject p{{QStringLiteral("emoji"), emoji},
-                  {QStringLiteral("targetAuthor"), author},
+                  {QStringLiteral("targetAuthor"), backendLocalId(author)},
                   {QStringLiteral("targetTimestamp"), QJsonValue(static_cast<qint64>(m.latestTs()))},
                   {QStringLiteral("remove"), remove}};
     addRecipient(p, c);
