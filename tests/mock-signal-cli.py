@@ -145,7 +145,8 @@ STICKER_WEBP_STATIC = base64.b64decode(
 
 
 nap = float(os.environ.get("MOCK_SLEEP", "0"))      # simulate a slow JVM start
-matrix_backend = os.environ.get("MOCK_MATRIX") == "1"
+xmpp_backend = os.environ.get("MOCK_XMPP") == "1" or os.path.basename(sys.argv[0]) == "corvus-xmpp"
+matrix_backend = os.environ.get("MOCK_MATRIX") == "1" or os.path.basename(sys.argv[0]) == "corvus-matrix"
 mode = os.environ.get("MOCK_ACCOUNTS", "ok")        # ok | empty | fail | okexit1 | +491...,+492...
 if mode in ("ok", "empty", "fail", "okexit1"):
     ACCOUNT_LIST = [] if mode == "empty" else ["+491234567"]
@@ -153,13 +154,17 @@ else:
     ACCOUNT_LIST = [a.strip() for a in mode.split(",") if a.strip()]
 if matrix_backend and mode not in ("ok", "empty", "fail", "okexit1"):
     ACCOUNT_LIST = ["@me:example.org"]
+if xmpp_backend and mode in ("ok", "empty", "fail", "okexit1"):
+    ACCOUNT_LIST = ["alice@example.org"]
 
 if "--version" in args:
     time.sleep(nap)
     # MOCK_VERSION overrides the reported backend, e.g. for the screenshots: a
     # "corvus-cli <version> compatible with signal-cli <version>" line (without a
     # commit in parentheses) overrides the default, which already is a corvus-cli.
-    if matrix_backend:
+    if xmpp_backend:
+        print(os.environ.get("MOCK_VERSION", "corvus-xmpp 1.1.3 (0123456)"))
+    elif matrix_backend:
         print(os.environ.get("MOCK_VERSION", "corvus-matrix 1.3.0 (0123456)"))
     else:
         print(os.environ.get("MOCK_VERSION", "corvus-cli 1.6.0 (0123456) compatible with signal-cli 0.14.9"))
@@ -179,10 +184,10 @@ if "listAccounts" in args:
 if "describe" in args and "jsonRpc" not in args:
     print(json.dumps({
         "protocol": "corvus-backend", "version": 1,
-        "id": "matrix" if matrix_backend else "signal",
-        "name": "Matrix" if matrix_backend else "Signal",
-        "program": "corvus-matrix" if matrix_backend else "corvus-cli",
-        "programVersion": "1.3.0" if matrix_backend else "1.6.0",
+        "id": "xmpp" if xmpp_backend else ("matrix" if matrix_backend else "signal"),
+        "name": "XMPP" if xmpp_backend else ("Matrix" if matrix_backend else "Signal"),
+        "program": "corvus-xmpp" if xmpp_backend else ("corvus-matrix" if matrix_backend else "corvus-cli"),
+        "programVersion": "1.1.3" if xmpp_backend else ("1.3.0" if matrix_backend else "1.6.0"),
         "accounts": ACCOUNT_LIST,
         "capabilities": ["text", "attachments", "groups", "reactions", "edits", "deletes",
                          "receipts", "typing", "polls", "pins", "avatars", "mentions",
@@ -431,7 +436,19 @@ for line in sys.stdin:
             f.write(json.dumps(entry) + "\n")
     m, p, rid = req.get("method"), req.get("params", {}), req.get("id")
     if m == "listContacts":
-        if is_matrix:
+        if xmpp_backend:
+            res = [
+                {"number": "", "uuid": "xmpp:bob@example.org", "name": "bob@example.org",
+                 "profileName": "bob@example.org", "isBlocked": False, "isHidden": False,
+                 "isArchived": False, "isContact": True},
+                {"number": "", "uuid": "xmpp:carol@example.org", "name": "carol@example.org",
+                 "profileName": "carol@example.org", "isBlocked": False, "isHidden": False,
+                 "isArchived": False, "isContact": True},
+                {"number": "", "uuid": "xmpp:dave@example.org", "name": "dave@example.org",
+                 "profileName": "dave@example.org", "isBlocked": False, "isHidden": True,
+                 "isArchived": False, "isContact": True},
+            ]
+        elif is_matrix:
             # Matrix rooms get their names from roomInfo; there are no address-book contacts.
             res = []
         elif self_account in p.get("recipients", []):
@@ -459,7 +476,9 @@ for line in sys.stdin:
         res = {}
     elif m == "listGroups":
         wanted = p.get("groupId")
-        if is_matrix:
+        if xmpp_backend:
+            res = []
+        elif is_matrix:
             # Like corvus-matrix 1.1: the list has no members; roomInfo has them.
             res = [{"id": MATRIX_ROOM, "name": "Matrix Team", "isMember": True, "isBlocked": False,
                     "isArchived": False, "isAdmin": False, "messageExpirationTime": 0, "members": []}]

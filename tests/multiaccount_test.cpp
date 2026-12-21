@@ -541,6 +541,37 @@ int main(int argc, char **argv)
         }
     }
 
+    std::printf("XMPP roster contacts appear in the chat list\n");
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid());
+        setupTemp(tmp, "+491234567");
+        const QString xmppCli = tmp.path() + QStringLiteral("/corvus-xmpp");
+        CHECK(QFile::link(QStringLiteral(MOCK_CLI), xmppCli));
+        QSettings().setValue(QStringLiteral("backend/xmpp/path"), xmppCli);
+        QSettings().sync();
+        Accounts::add(QStringLiteral("xmpp"), QStringLiteral("alice@example.org"), true);
+        auto w = std::make_unique<MainWindow>();
+        w->show();
+        CHECK(waitFor([&] { return composerEnabled(*w) && Accounts::load().size() == 2; }));
+        auto *list = w->findChild<QListWidget *>(QStringLiteral("conversationList"));
+        CHECK(list != nullptr);
+        if (list) {
+            const QString accountKey = Accounts::accountKey(QStringLiteral("xmpp"), QStringLiteral("alice@example.org"));
+            const QString bobKey = Accounts::chatKey(accountKey, QStringLiteral("xmpp:bob@example.org"));
+            const QString hiddenKey = Accounts::chatKey(accountKey, QStringLiteral("xmpp:dave@example.org"));
+            CHECK(waitFor([&] {
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->data(Qt::UserRole).toString() == bobKey) return true;
+                return false;
+            }));
+            bool hiddenRow = false;
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->data(Qt::UserRole).toString() == hiddenKey) hiddenRow = true;
+            CHECK(!hiddenRow);
+        }
+    }
+
     std::printf(g_failed ? "FAILED (%d checks)\n" : "ALL OK\n", g_failed);
     return g_failed ? 1 : 0;
 }

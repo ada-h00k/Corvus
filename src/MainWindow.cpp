@@ -3114,6 +3114,12 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
                 m_hiddenContacts.remove(key);
                 m_contacts.insert(key, title);
                 freshContacts.insert(key);
+                if (kind == Backends::Kind::Xmpp) {
+                    // XMPP servers keep a real contact list (roster). Keep a chat row
+                    // for every roster contact so it shows up before the first message.
+                    if (c.value(QStringLiteral("isContact")).toBool())
+                        conv(key, title);
+                }
                 if (kind == Backends::Kind::Telegram) {
                     // Telegram also lists address book contacts without any chat
                     // history. Keep a chat row for them so they show up in Corvus.
@@ -3264,9 +3270,12 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
 bool MainWindow::isEmptyGhost(const Conversation &c) const
 {
     if (c.isGroup || c.key.startsWith(QLatin1String("g:")) || !c.msgs.isEmpty() || c.blocked) return false;
-    // Telegram address book contacts stay visible even before the first message,
-    // so people without a chat history are not missing from the list.
-    if (Backends::kindOfConversation(c.key) == Backends::Kind::Telegram && m_contacts.contains(c.key))
+    // Telegram address book contacts and XMPP roster contacts stay visible even
+    // before the first message, so people without a chat history are not missing
+    // from the list.
+    const Backends::Kind kind = Backends::kindOfConversation(c.key);
+    if ((kind == Backends::Kind::Telegram || kind == Backends::Kind::Xmpp) &&
+        m_contacts.contains(c.key))
         return false;
     if (isNoteToSelf(c.key) || c.key == m_current || !c.localNickname.isEmpty() || c.expirationSeconds > 0) return false;
     if (m_drafts.contains(c.key)) return false;
