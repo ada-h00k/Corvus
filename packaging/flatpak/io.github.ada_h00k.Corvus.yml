@@ -221,8 +221,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v2.0.1
-        commit: 8b1faf95bba642c59e96f831c48ced40e86cf650
+        tag: v2.0.2
+        commit: c01be1cebccfc73105d265130e1bbd0cab6e81e2
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -244,8 +244,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-matrix.git
-        tag: v1.3.0
-        commit: 63047c8b32b265ede98ed68002f55326768dcff1
+        tag: v1.4.0
+        commit: 60ca7c8f40d3d2e0c938509bf3bad5d56bb3ec7c
       - corvus-matrix-cargo-sources.json
 
   # The optional IRC backend. It is pinned to a published release tag and its
@@ -263,8 +263,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-irc.git
-        tag: v1.0.0
-        commit: fdfae16237cbe8902377428c28b859e72ac318ef
+        tag: v1.1.0
+        commit: 054b2cf6c3f129e804ebfdfdf134fe4f10d072fb
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -286,8 +286,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-xmpp.git
-        tag: v1.1.3
-        commit: 0fc5b88bce1b809ebf7786b33d4b1e9d20b60b3b
+        tag: v1.1.4
+        commit: c2e6f5116e2e61f4079bbf30257eb57ee0894314
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -309,8 +309,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-gram.git
-        tag: v1.1.0
-        commit: 6a409f41a43458321efe2df6009435a298c3b198
+        tag: v1.2.1
+        commit: 0bf3c50b1e4563ba484a68f5dad30c7515d79f1a
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -335,7 +335,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.4.0
+        tag: v2.5.0-beta.1
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

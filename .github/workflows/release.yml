@@ -32,7 +32,7 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "false"
+  CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc,
@@ -40,42 +40,42 @@ env:
   # values; Flatpak builds all five tags from source; Windows downloads the
   # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
   # Windows archives and checks their SHA-256 values.
-  CORVUS_CLI_VERSION: "2.0.1"
-  CORVUS_CLI_COMMIT: "8b1faf95bba642c59e96f831c48ced40e86cf650"
-  CORVUS_CLI_MACOS_SHA256: "dcf925603c4726fabab732a597c6230da09c7cad7822b514f5d11880271706dd"
-  CORVUS_CLI_WINDOWS_ZIP_SHA256: "9b2b3b0ff009df3aebd53a587764cda4ea77b43833ba6e603d157437f0f0a16c"
+  CORVUS_CLI_VERSION: "2.0.2"
+  CORVUS_CLI_COMMIT: "c01be1cebccfc73105d265130e1bbd0cab6e81e2"
+  CORVUS_CLI_MACOS_SHA256: "1911adc7e8fd7d120034e2d7a1fca118b3014c9638a74c569b9f6289f5432063"
+  CORVUS_CLI_WINDOWS_ZIP_SHA256: "2f17b5dccaf5ad431912b48c77c522f3aa122229e5df648b9415471f12e24874"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.3.0"
-  CORVUS_MATRIX_COMMIT: "63047c8b32b265ede98ed68002f55326768dcff1"
-  CORVUS_MATRIX_LINUX_SHA256: "549fe8a31667a09168e29be59c95403cc1a0775741934b2f009fa376321e6773"
-  CORVUS_MATRIX_MACOS_SHA256: "08aa2a7f0849b8b7250c4f5d4aa8481d80ce0289605f06c86c5e7fb47eabfd00"
-  CORVUS_MATRIX_WINDOWS_SHA256: "69adbb81878b65c6d74d9a51575ec3c0a60893c3a771ee3a6b198a74c686fb11"
+  CORVUS_MATRIX_VERSION: "1.4.0"
+  CORVUS_MATRIX_COMMIT: "60ca7c8f40d3d2e0c938509bf3bad5d56bb3ec7c"
+  CORVUS_MATRIX_LINUX_SHA256: "2c55f393c99ba98fa2fb4bda689fa4ec992c082ae2224b82fbe23f1ea5e6c505"
+  CORVUS_MATRIX_MACOS_SHA256: "28b0d329bce0ef990d55b9fb6bd48b760de883bc1c7b8a26377c4bfb944b79f5"
+  CORVUS_MATRIX_WINDOWS_SHA256: "ff492b0928d0596d4db83ceb5050a3244169fcaf0f4d268f5482137bc1b76c61"
   # corvus-irc is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_IRC_VERSION: "1.0.0"
-  CORVUS_IRC_COMMIT: "fdfae16237cbe8902377428c28b859e72ac318ef"
-  CORVUS_IRC_LINUX_SHA256: "0363fc33651018f5b88a4a125520bcee2906f66438179270a6d542c687c120d3"
-  CORVUS_IRC_MACOS_SHA256: "9a680d479589951e0641343cc661254ee37e77dd061eec6430018bd36875e77b"
-  CORVUS_IRC_WINDOWS_SHA256: "d87ed35515c859c6a23714530eb722670cd5b52faaa61d0ebe457b7deec5254c"
+  CORVUS_IRC_VERSION: "1.1.0"
+  CORVUS_IRC_COMMIT: "054b2cf6c3f129e804ebfdfdf134fe4f10d072fb"
+  CORVUS_IRC_LINUX_SHA256: "5cda877cc588fd1146cc63944406dabd7376e04d09ade0d07b82646f3d64c309"
+  CORVUS_IRC_MACOS_SHA256: "93d7888ec249cadac6eda1358bb4718e295a3ee497a0dc6e506e8b29aad4df7a"
+  CORVUS_IRC_WINDOWS_SHA256: "b092e11ee6dc67a8c33f8ea70602df852d4e39e9ccbbd3542ce48fa4efa8f63f"
   # corvus-xmpp is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_XMPP_VERSION: "1.1.3"
-  CORVUS_XMPP_COMMIT: "0fc5b88bce1b809ebf7786b33d4b1e9d20b60b3b"
-  CORVUS_XMPP_LINUX_SHA256: "efe848a33a0973de703f15e358a43cdbd8d715d2e6fdb14826a7de234699d959"
-  CORVUS_XMPP_MACOS_SHA256: "d92ae66c7f93ee0f65b4f633415d553f0eec4d509335e5cc752246db7a476c74"
-  CORVUS_XMPP_WINDOWS_SHA256: "e7df4cb51fd2f936b77f94df64864509197e9c54738b8cd102f9ab6bc7e71ec9"
+  CORVUS_XMPP_VERSION: "1.1.4"
+  CORVUS_XMPP_COMMIT: "c2e6f5116e2e61f4079bbf30257eb57ee0894314"
+  CORVUS_XMPP_LINUX_SHA256: "0b7cf0b8bcfe36912463e95a4d6fa0ae5eb18f91925cc04dc0736b1e72261f76"
+  CORVUS_XMPP_MACOS_SHA256: "73373c9f507cb2495d7cc4017da1eaf4984eec2215ad4d00dd2c949bb2e070d8"
+  CORVUS_XMPP_WINDOWS_SHA256: "4b45142cee6e414e58d8e5d94c11c94729aea75a3ef349f82f59080b9ef1b17e"
   # corvus-gram is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_GRAM_VERSION: "1.1.0"
-  CORVUS_GRAM_COMMIT: "6a409f41a43458321efe2df6009435a298c3b198"
-  CORVUS_GRAM_LINUX_SHA256: "e3bff8f9eb39aaa94248dda7cd85b4d6037d0b1720fcc87ccb4022256c7ecd62"
-  CORVUS_GRAM_MACOS_SHA256: "f1d2f15ec9192fc4149a282bb75f4484fef7925af966d2f197ae0f7c0bc02572"
-  CORVUS_GRAM_WINDOWS_SHA256: "78115a148d0563c77dc1024d522e0d98b638d5cd32d3aaf29526900136fc554e"
+  CORVUS_GRAM_VERSION: "1.2.1"
+  CORVUS_GRAM_COMMIT: "0bf3c50b1e4563ba484a68f5dad30c7515d79f1a"
+  CORVUS_GRAM_LINUX_SHA256: "a09e13958c57f109b4d3012ca40c02b110c9410fa1b64fad38e2f3c9d86f7ea7"
+  CORVUS_GRAM_MACOS_SHA256: "e7105c3481fa84f9416892bdd5fa7adc366d5a9a1fce83cc58ba9ecd95a06cce"
+  CORVUS_GRAM_WINDOWS_SHA256: "b2518e144bc944e2d103ea85eb89249b73079b6d104ee9bee70630482ee35125"
 
 jobs:
   build:
@@ -2569,13 +2569,14 @@ jobs:
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
 
-            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: the Matrix backend is new and still in progress.' || '' }}
+            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: it contains security hardening for the app lock, the encrypted history and the duress wipe.' || '' }}
 
             Changes:
-            - Corvus bundles corvus-matrix 1.3.0 with Matrix reactions and corvus-gram 1.1.0 with Telegram reactions, message edits and delete for everyone.
-            - The chat menu shows only the message actions that the current backend supports.
-            - On Linux, Corvus checks KWallet and libsecret automatically, so a history key saved under a different desktop backend still unlocks the history. The AppImage bundles QtKeychain 0.18.0 and libsecret.
-            - Corvus includes corvus-cli 2.0.1, corvus-matrix 1.3.0, corvus-irc 1.0.0, corvus-xmpp 1.1.3 and corvus-gram 1.1.0.
+            - The duress password removes the data of every backend (Signal, Matrix, IRC, XMPP and Telegram), overwrites files before deleting them and clears the history key and the GIPHY key from the keychain.
+            - New app-lock passwords use PBKDF2-SHA256 with 600000 iterations, repeated wrong entries slow down, and existing hashes stay readable. New app-lock passwords need 8 characters and new history passphrases need 12.
+            - The history store rejects unsafe KDF parameters, writes files atomically with private permissions and creates new directories with owner-only access.
+            - The keychain helper runs only as a child of Corvus and zeroes the secret after writing it. Update links open only HTTPS pages, and GIPHY analytics are fetched only from giphy.com.
+            - Corvus includes corvus-cli 2.0.2, corvus-matrix 1.4.0, corvus-irc 1.1.0, corvus-xmpp 1.1.4 and corvus-gram 1.2.1.
 
 
             Version: `${{ github.ref_name }}`

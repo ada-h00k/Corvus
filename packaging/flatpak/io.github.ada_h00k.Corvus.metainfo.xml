@@ -100,6 +100,15 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.0-beta.1" date="2026-12-21">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.0-beta.1</url>
+      <description>
+        <p>Beta release 2.5.0.</p>
+        <p>The duress password removes all backend data, overwrites files before deleting them and clears the history key and the GIPHY key from the keychain.</p>
+        <p>The app lock uses PBKDF2-SHA256 with 600000 iterations for new passwords and slows down repeated wrong entries; existing hashes remain valid. The history store rejects unsafe KDF parameters and writes files atomically. New app-lock passwords need 8 characters and new history passphrases need 12.</p>
+        <p>Corvus includes corvus-cli 2.0.2, corvus-matrix 1.4.0, corvus-irc 1.1.0, corvus-xmpp 1.1.4 and corvus-gram 1.2.1.</p>
+      </description>
+    </release>
     <release version="2.4.0" date="2026-12-20">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.4.0</url>
       <description>
