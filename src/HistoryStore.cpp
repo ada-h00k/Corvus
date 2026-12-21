@@ -144,31 +144,53 @@ void HistoryStore::writerEvent(void *user, int kind, int token, int code)
 
 void HistoryStore::onWriterEvent(int kind, int token, int code)
 {
-    // On the writer thread: the handlers and their context objects belong to the GUI
-    // thread, so they are copied here and invoked there.
-    if (kind == WriterRewriteDone) {
-        Pending pending;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (!m_done.contains(token)) return;
-            pending = m_done.take(token);
-        }
-        releaseFreeMemory(); // the rewrite is over: the full copy of the history is gone
-        notify(pending.context, pending.done, code);
-        return;
-    }
-    QPointer<QObject> context;
-    std::function<void(int)> handler;
+    // On the writer thread: only queue the event and hand delivery to the GUI
+    // thread. Touching a QPointer here would race with the context object being
+    // destroyed on the GUI thread.
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        context = m_errorContext;
-        handler = m_errorHandler;
+        m_events.push_back(WriterEvent{kind, token, code});
     }
-    notify(context, handler, code);
+    QMetaObject::invokeMethod(&m_dispatcher, [this] { drainWriterEvents(); }, Qt::QueuedConnection);
+}
+
+void HistoryStore::drainWriterEvents()
+{
+    // GUI thread: the handlers and their context objects live here, so this is the
+    // only place where their QPointers are checked.
+    for (;;) {
+        WriterEvent event;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (m_events.empty()) return;
+            event = m_events.front();
+            m_events.pop_front();
+        }
+        if (event.kind == WriterRewriteDone) {
+            Pending pending;
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_done.contains(event.token)) continue;
+                pending = m_done.take(event.token);
+            }
+            releaseFreeMemory(); // the rewrite is over: the full copy of the history is gone
+            if (pending.context && pending.done) pending.done(event.code);
+            continue;
+        }
+        QPointer<QObject> context;
+        std::function<void(int)> handler;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            context = m_errorContext;
+            handler = m_errorHandler;
+        }
+        if (handler && context) handler(event.code);
+    }
 }
 
 void HistoryStore::notify(const QPointer<QObject> &context, const std::function<void(int)> &fn, int rc)
 {
+    // Called from the GUI thread only (immediate rejection paths).
     if (!fn || !context) return;
     QMetaObject::invokeMethod(context.data(), [fn, rc] { fn(rc); }, Qt::QueuedConnection);
 }

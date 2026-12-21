@@ -291,39 +291,6 @@ static void closeTransientDialogs(QWidget *owner)
     }
 }
 
-// The exact set corvus-cli's Accounts::wipe_previous_accounts removes. Keeping the list
-// local avoids deleting unrelated files when CORVUS_CLI_DIR points at a broader folder.
-static void wipeCorvusCliAccounts(const QString &dir)
-{
-    const QDir data(dir);
-    const QStringList targets = {
-        QStringLiteral("accounts"),
-        QStringLiteral("accounts.json"),
-        QStringLiteral("accounts.json.enc"),
-        QStringLiteral("trust.json"),
-        QStringLiteral("trust.json.enc"),
-        QStringLiteral("keyring.enc"),
-    };
-    for (const QString &name : targets) {
-        const QString path = data.filePath(name);
-        const QFileInfo info(path);
-        if (!info.exists() && !info.isSymLink()) continue;
-        if (info.isDir() && !info.isSymLink()) QDir(path).removeRecursively();
-        else QFile::remove(path);
-    }
-}
-
-// Same lookup as corvus-matrix's accounts::root: XDG_DATA_HOME/corvus-matrix,
-// then $HOME/.local/share/corvus-matrix, then the temporary directory.
-static QString corvusMatrixDataDir()
-{
-    const QString xdg = qEnvironmentVariable("XDG_DATA_HOME");
-    if (!xdg.isEmpty()) return QDir(xdg).filePath(QStringLiteral("corvus-matrix"));
-    const QString home = qEnvironmentVariable("HOME");
-    if (!home.isEmpty()) return QDir(home).filePath(QStringLiteral(".local/share/corvus-matrix"));
-    return QDir(QDir::tempPath()).filePath(QStringLiteral("corvus-matrix"));
-}
-
 static const qint64 kMaxThumbSource = 30LL * 1024 * 1024;
 static constexpr int kCatchUpFirstMs = 8000; // wait for the first envelope of the backlog this long
 static constexpr int kCatchUpInlineAlerts = 3; // notifications shown one by one before the rest is summarised
@@ -2464,8 +2431,17 @@ QList<Accounts::Entry> MainWindow::accountEntriesWithStatus()
 
 MainWindow::~MainWindow()
 {
+    // Stop every client before deleting any session: stop() fails pending
+    // callbacks, and those callbacks may still look up sessions by key.
     for (AccountSession *s : sessions()) {
         if (s->cli) s->cli->stop();
+    }
+    m_cli.stop();
+    m_matrixCli.stop();
+    m_ircCli.stop();
+    m_xmppCli.stop();
+    m_telegramCli.stop();
+    for (AccountSession *s : sessions()) {
         if (s->store) {
             s->store->close();
             delete s->store;
@@ -2474,11 +2450,6 @@ MainWindow::~MainWindow()
     }
     m_sessions.clear();
     m_sessionOrder.clear();
-    m_cli.stop();
-    m_matrixCli.stop();
-    m_ircCli.stop();
-    m_xmppCli.stop();
-    m_telegramCli.stop();
     m_store.close();
 }
 
@@ -3305,7 +3276,7 @@ void MainWindow::pruneEmptyChats()
         if (isEmptyGhost(it.value())) stale.append(it.key());
     if (stale.isEmpty()) return;
     for (const QString &key : std::as_const(stale)) {
-        qInfo() << "[corvus] removing empty chat:" << key;
+        qInfo() << "[corvus] removing empty chat:" << SignalCli::maskNumbers(key);
         m_convs.remove(key);
     }
     rewriteHistoryAsync(QString(), [this](int rc) {
@@ -12288,8 +12259,15 @@ void MainWindow::checkForUpdates()
     };
 
     // Shows the result. `unknown`: the installed build cannot tell which build it is.
-    auto show = [this, name](bool newer, bool unknown, const QString &latest, const QString &url,
-                             const QString &installed) {
+    auto openReleasePage = [](const QString &url) {
+        const QUrl u(url);
+        if (u.isValid() && u.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 &&
+            !u.host().isEmpty())
+            QDesktopServices::openUrl(u);
+    };
+
+    auto show = [this, name, openReleasePage](bool newer, bool unknown, const QString &latest,
+                                              const QString &url, const QString &installed) {
         if (newer) {
             QMessageBox box(this);
             box.setWindowTitle(tr("Update available"));
@@ -12301,7 +12279,7 @@ void MainWindow::checkForUpdates()
             QPushButton *open = box.addButton(tr("Open release page"), QMessageBox::AcceptRole);
             box.addButton(QMessageBox::Close);
             box.exec();
-            if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl(url));
+            if (box.clickedButton() == open) openReleasePage(url);
         } else if (unknown) {
             QMessageBox box(this);
             box.setWindowTitle(tr("Update check"));
@@ -12312,7 +12290,7 @@ void MainWindow::checkForUpdates()
             QPushButton *open = box.addButton(tr("Open release page"), QMessageBox::AcceptRole);
             box.addButton(QMessageBox::Close);
             box.exec();
-            if (box.clickedButton() == open) QDesktopServices::openUrl(QUrl(url));
+            if (box.clickedButton() == open) openReleasePage(url);
         } else {
             QMessageBox::information(this, tr("Update check"), tr("%1 is up to date.").arg(installed));
         }
@@ -12347,7 +12325,9 @@ void MainWindow::checkForUpdates()
             return;
         }
         // Is the latest build ahead of the installed one? (It may also be older or on another branch.)
-        QNetworkReply *cmp = github(repo + QStringLiteral("/compare/") + installedBuild + QStringLiteral("...") + latest);
+        const QString compareBase = QString::fromLatin1(QUrl::toPercentEncoding(installedBuild));
+        const QString compareHead = QString::fromLatin1(QUrl::toPercentEncoding(latest));
+        QNetworkReply *cmp = github(repo + QStringLiteral("/compare/") + compareBase + QStringLiteral("...") + compareHead);
         connect(cmp, &QNetworkReply::finished, this, [cmp, latestShort, url, installed, show, fail] {
             cmp->deleteLater();
             if (cmp->error() != QNetworkReply::NoError) {
@@ -12424,19 +12404,6 @@ void MainWindow::applyAppearance(const Appearance &appearance)
 
 // ------------------------------------------------------------- App lock
 
-QString MainWindow::corvusCliDataDir()
-{
-    // Same lookup as corvus-cli's store (store.rs): CORVUS_CLI_DIR wins, then
-    // $XDG_DATA_HOME/corvus-cli, then ~/.local/share/corvus-cli. In a Flatpak
-    // XDG_DATA_HOME already points below the sandbox's data directory.
-    const QString configured = qEnvironmentVariable("CORVUS_CLI_DIR");
-    if (!configured.isEmpty()) return configured;
-    QString base = qEnvironmentVariable("XDG_DATA_HOME");
-    if (base.isEmpty() || !QDir::isAbsolutePath(base))
-        base = QDir::homePath() + QStringLiteral("/.local/share");
-    return QDir(base).filePath(QStringLiteral("corvus-cli"));
-}
-
 void MainWindow::armAutoLock()
 {
     if (!m_appLock.enabled || m_locked || m_wiping) return;
@@ -12495,6 +12462,7 @@ bool MainWindow::promptUnlock()
 
     LockDialog dialog(this);
     bool unlocked = false;
+    int failed = 0;
     for (;;) {
         if (dialog.exec() != QDialog::Accepted) break;
         const QString entered = dialog.password();
@@ -12507,8 +12475,17 @@ bool MainWindow::promptUnlock()
             unlocked = true;
             break;
         }
-        dialog.setError(tr("Wrong password."));
+        // Slow repeated guesses down: each wrong password adds a growing pause.
+        ++failed;
+        const int delaySeconds = qMin(30, 1 << qMin(failed - 1, 5));
+        dialog.setError(tr("Wrong password. Try again in %1 seconds.").arg(delaySeconds));
         dialog.clearPassword();
+        dialog.setBusy(true);
+        QTimer::singleShot(delaySeconds * 1000, &dialog, [&dialog] {
+            dialog.setBusy(false);
+            dialog.setError(QString());
+            dialog.clearPassword();
+        });
     }
 
     m_lockPromptOpen = false;
@@ -12618,6 +12595,8 @@ void MainWindow::performDuressWipe()
     m_lockTimer.stop();
     m_locked = true;
 
+    corvus::core::WipeCore wipeCore;
+
     // Do not replay staged envelopes (or flush the backend) while quitting: the store is
     // closed below and an error while handling one of them would open a message box.
     disconnect(qApp, &QCoreApplication::aboutToQuit, this, nullptr);
@@ -12646,29 +12625,26 @@ void MainWindow::performDuressWipe()
 
     m_store.close();
     for (const QString &path : Accounts::historyPaths()) {
-        QFile::remove(path);
-        QFile::remove(path + QStringLiteral(".tmp"));
-        QFile::remove(path + QStringLiteral(".migrate"));
+        wipeCore.wipe_path(path);
+        wipeCore.wipe_path(path + QStringLiteral(".tmp"));
+        wipeCore.wipe_path(path + QStringLiteral(".migrate"));
     }
 
-    // The backend's accounts, sessions, contacts and attachments live in its own data
-    // directory. Remove that together with the key that opens it.
+    // Remove the key that opens the backend data, and retry so a single transient
+    // keychain error does not leave the key behind.
     QString error;
-    HistoryKeychain::clear(error);
-    wipeCorvusCliAccounts(corvusCliDataDir());
+    bool keyCleared = false;
+    for (int attempt = 0; attempt < 3 && !keyCleared; ++attempt) keyCleared = HistoryKeychain::clear(error);
+    if (!keyCleared) qWarning() << "[corvus] duress wipe: could not remove the history key from the keychain";
 
-    // The Matrix backend keeps its own accounts, session token, recovery key and
-    // message store under its data directory. Remove all of it as well.
-    const QString matrixDir = corvusMatrixDataDir();
-    const QFileInfo matrixInfo(matrixDir);
-    if (matrixInfo.exists() || matrixInfo.isSymLink()) {
-        if (matrixInfo.isDir() && !matrixInfo.isSymLink()) QDir(matrixDir).removeRecursively();
-        else QFile::remove(matrixDir);
-    }
+    // Also remove the GIPHY key; it is not part of the chat data but belongs to
+    // the installed app.
+    bool giphyCleared = false;
+    for (int attempt = 0; attempt < 3 && !giphyCleared; ++attempt) giphyCleared = GiphyApiKeyStore::clear(error);
+    if (!giphyCleared) qWarning() << "[corvus] duress wipe: could not remove the GIPHY key from the keychain";
 
-    // IRC, XMPP and Telegram keep their accounts, sessions, attachments and API
-    // credentials in their own data directories. Remove those as well.
-    corvus::core::WipeCore wipeCore;
+    // Accounts, sessions, contacts and attachments of every backend live in their
+    // own data directories. Remove those together with the keys that open them.
     wipeCore.wipe_backend_data();
 
     // Leave no account or lock state behind: the next start looks like a fresh installation.
@@ -12680,6 +12656,7 @@ void MainWindow::performDuressWipe()
     settings.remove(QStringLiteral("knownSafetyNumbers"));
     settings.remove(QStringLiteral("historyProtectionMode"));
     settings.remove(QStringLiteral("appLock"));
+    settings.remove(QStringLiteral("giphyApiKey"));
     settings.sync();
     m_historySecret.clear();
     m_prevCliSecret.clear();
@@ -13590,7 +13567,7 @@ void MainWindow::downloadAndSendGif(const QString &conversationKey, const QUrl &
 
 void MainWindow::registerGiphyAnalytics(const QUrl &url)
 {
-    if (url.scheme() != QLatin1String("https")) return;
+    if (!GiphyPicker::isGiphyAnalyticsUrl(url)) return;
     QNetworkRequest request(url);
     request.setRawHeader("User-Agent", "corvus");
     QNetworkReply *reply = m_nam.get(request);

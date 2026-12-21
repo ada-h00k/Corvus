@@ -27,6 +27,8 @@ public:
     void setApiKey(const QString &apiKey, const QString &error = {});
     bool hasApiKey() const { return !m_apiKey.isEmpty(); }
     void setApiBase(const QUrl &apiBase);
+    // Only GIPHY's own hosts may receive the analytics URLs from its API.
+    static bool isGiphyAnalyticsUrl(const QUrl &url);
 
     // Search for `query` shortly after the last change (empty: trending GIFs).
     void setQuery(const QString &query);

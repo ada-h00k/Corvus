@@ -4,6 +4,10 @@
 pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/assertion_utils.h");
+
+        include!("cxx-qt-lib/qstring.h");
+        #[namespace = ""]
+        type QString = cxx_qt_lib::QString;
     }
 
     unsafe extern "RustQt" {
@@ -11,9 +15,13 @@ pub mod qobject {
         #[qobject]
         type WipeCore = super::WipeCoreRust;
 
-        /// Removes the private data directories of the IRC, XMPP and Telegram backends.
+        /// Removes the private data directories of every backend.
         #[qinvokable]
         fn wipe_backend_data(self: &WipeCore);
+
+        /// Overwrites and removes one file or directory (for history files).
+        #[qinvokable]
+        fn wipe_path(self: &WipeCore, path: &QString);
     }
 }
 
@@ -23,5 +31,10 @@ pub struct WipeCoreRust;
 impl qobject::WipeCore {
     pub fn wipe_backend_data(&self) {
         crate::domain::wipe::wipe_backend_data();
+    }
+
+    pub fn wipe_path(&self, path: &qobject::QString) {
+        let path = String::from(path);
+        crate::domain::wipe::wipe_path(std::path::Path::new(&path));
     }
 }

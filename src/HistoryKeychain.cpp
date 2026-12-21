@@ -12,6 +12,8 @@
 #include <QTimer>
 
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace
@@ -237,17 +239,18 @@ bool HistoryKeychain::clear(QString &error)
 {
     error.clear();
 #if defined(Q_OS_LINUX)
-    bool anyOk = false;
+    // The key may exist in more than one backend (an older build copied it).
+    // Only report success when every candidate is gone, not just one of them.
+    bool allOk = true;
     QString firstError;
-    for (const QString &backend : backendCandidates()) {
+    const QStringList candidates = backendCandidates();
+    for (const QString &backend : candidates) {
         const HelperResult result = runHelperProcess(QStringLiteral("clear"), backend);
-        if (result.exitCode == 0 || result.exitCode == 2 || result.exitCode == 3) {
-            anyOk = true;
-        } else if (firstError.isEmpty()) {
-            firstError = helperError(result);
-        }
+        if (result.exitCode == 0 || result.exitCode == 2 || result.exitCode == 3) continue;
+        allOk = false;
+        if (firstError.isEmpty()) firstError = helperError(result);
     }
-    if (anyOk) return true;
+    if (allOk && !candidates.isEmpty()) return true;
     error = firstError.isEmpty() ? QStringLiteral("Could not remove the history key from the keychain.") : firstError;
     return false;
 #else
@@ -272,6 +275,27 @@ QString HistoryKeychain::generateSecret()
 }
 
 #if defined(Q_OS_LINUX)
+namespace
+{
+// The helper is an implementation detail of HistoryKeychain: it is only meant to
+// be started by Corvus itself with a private stdout pipe. Refuse a direct call
+// from a shell or another program.
+bool helperInvocationAllowed()
+{
+    char self[4096];
+    const ssize_t selfLen = ::readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (selfLen <= 0) return false;
+    char parent[4096];
+    const QByteArray parentPath =
+        QByteArrayLiteral("/proc/") + QByteArray::number(::getppid()) + QByteArrayLiteral("/exe");
+    const ssize_t parentLen = ::readlink(parentPath.constData(), parent, sizeof(parent) - 1);
+    if (parentLen <= 0) return false;
+    if (QByteArray(self, int(selfLen)) != QByteArray(parent, int(parentLen))) return false;
+    struct stat st {};
+    return ::fstat(STDOUT_FILENO, &st) == 0 && S_ISFIFO(st.st_mode);
+}
+} // namespace
+
 int HistoryKeychain::runHelper(int argc, char **argv)
 {
     int helperArgc = 1;
@@ -287,6 +311,8 @@ int HistoryKeychain::runHelper(int argc, char **argv)
         return code;
     };
 
+    if (!helperInvocationAllowed()) return fail(1, QStringLiteral("The keychain helper can only be called by Corvus."));
+
     if (mode == QLatin1String("read")) {
         QKeychain::ReadPasswordJob job(kService);
         job.setKey(kKey);
@@ -298,10 +324,11 @@ int HistoryKeychain::runHelper(int argc, char **argv)
                                                                             : 1;
             return fail(code, job.errorString());
         }
-        const QByteArray data = job.textData().toUtf8().toBase64();
+        QByteArray data = job.textData().toUtf8().toBase64();
         std::fwrite(data.constData(), 1, size_t(data.size()), stdout);
         std::fputc('\n', stdout);
         std::fflush(stdout);
+        data.fill('\0');
         return 0;
     }
 

@@ -8,8 +8,13 @@
 namespace
 {
 const char *kGroup = "appLock";
-constexpr int kIterations = 210000;
+// Current OWASP recommendation for PBKDF2-HMAC-SHA256. Older builds used
+// 210000 iterations and stored a bare hex hash; those hashes stay readable.
+constexpr int kIterations = 600000;
+constexpr int kLegacyIterations = 210000;
+constexpr int kMaxIterations = 5000000;
 constexpr int kKeyBytes = 32;
+const QLatin1String kHashPrefix("pbkdf2-sha256$");
 
 QString randomSalt()
 {
@@ -18,10 +23,16 @@ QString randomSalt()
     return QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(words), sizeof words).toHex());
 }
 
-QByteArray derive(const QString &password, const QByteArray &salt)
+QByteArray derive(const QString &password, const QByteArray &salt, int iterations)
 {
     return QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256, password.toUtf8(), salt,
-                                              kIterations, kKeyBytes);
+                                              iterations, kKeyBytes);
+}
+
+QString hashValue(const QString &password, const QByteArray &salt)
+{
+    const QByteArray hash = derive(password, salt, kIterations);
+    return kHashPrefix + QString::number(kIterations) + QLatin1Char('$') + QString::fromLatin1(hash.toHex());
 }
 
 // The comparison does not stop at the first differing byte, so the timing says nothing
@@ -39,9 +50,20 @@ bool check(const QString &password, const QString &saltHex, const QString &hashH
 {
     if (password.isEmpty() || saltHex.isEmpty() || hashHex.isEmpty()) return false;
     const QByteArray salt = QByteArray::fromHex(saltHex.toLatin1());
-    const QByteArray stored = QByteArray::fromHex(hashHex.toLatin1());
+    int iterations = kLegacyIterations;
+    QByteArray stored;
+    if (hashHex.startsWith(kHashPrefix)) {
+        const QStringList parts = hashHex.mid(kHashPrefix.size()).split(QLatin1Char('$'));
+        if (parts.size() != 2) return false;
+        bool ok = false;
+        iterations = parts.at(0).toInt(&ok);
+        if (!ok || iterations < kLegacyIterations || iterations > kMaxIterations) return false;
+        stored = QByteArray::fromHex(parts.at(1).toLatin1());
+    } else {
+        stored = QByteArray::fromHex(hashHex.toLatin1());
+    }
     if (salt.isEmpty() || stored.isEmpty()) return false;
-    return sameHash(derive(password, salt), stored);
+    return sameHash(derive(password, salt, iterations), stored);
 }
 
 } // namespace
@@ -49,7 +71,7 @@ bool check(const QString &password, const QString &saltHex, const QString &hashH
 void AppLockSettings::setPassword(const QString &password)
 {
     passwordSalt = randomSalt();
-    passwordHash = QString::fromLatin1(derive(password, QByteArray::fromHex(passwordSalt.toLatin1())).toHex());
+    passwordHash = hashValue(password, QByteArray::fromHex(passwordSalt.toLatin1()));
 }
 
 void AppLockSettings::clearPassword()
@@ -65,7 +87,7 @@ void AppLockSettings::setDuressPassword(const QString &password)
         return;
     }
     duressSalt = randomSalt();
-    duressHash = QString::fromLatin1(derive(password, QByteArray::fromHex(duressSalt.toLatin1())).toHex());
+    duressHash = hashValue(password, QByteArray::fromHex(duressSalt.toLatin1()));
 }
 
 void AppLockSettings::clearDuressPassword()

@@ -2,6 +2,7 @@
 // backend (Signal and Matrix are handled in MainWindow, IRC, XMPP and Telegram
 // in the Rust core) and leaves no account or lock settings behind.
 #include "AppLockSettings.h"
+#include "HistoryKeychain.h"
 #include "LockDialog.h"
 #include "MainWindow.h"
 
@@ -14,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <cstdio>
+#include <cstring>
 
 static int g_failed = 0;
 #define CHECK(cond)                                                                    \
@@ -34,6 +36,11 @@ static bool writeFile(const QString &path)
 
 int main(int argc, char **argv)
 {
+#if defined(Q_OS_LINUX)
+    // The app spawns itself as the keychain helper; the test binary stands in for it.
+    if (argc >= 2 && std::strcmp(argv[1], "--keychain-helper") == 0)
+        return HistoryKeychain::runHelper(argc, argv);
+#endif
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("corvus"));
     QApplication::setApplicationName(QStringLiteral("corvus"));
@@ -99,8 +106,9 @@ int main(int argc, char **argv)
     dialogs.stop();
 
     CHECK(enteredDuress);
-    // Signal's data directory can hold unrelated files when CORVUS_CLI_DIR is set,
-    // so only its account files are removed; the other backends own their directory.
+    // The default corvus-cli directory belongs to the backend, so the whole
+    // directory is removed. (When CORVUS_CLI_DIR is set, only its state files are.)
+    CHECK(!QFileInfo::exists(dataDir + QStringLiteral("/corvus-cli")));
     CHECK(!QFileInfo::exists(dataDir + QStringLiteral("/corvus-cli/accounts")));
     CHECK(!QFileInfo::exists(dataDir + QStringLiteral("/corvus-cli/keyring.enc")));
     for (const char *name : {"corvus-matrix", "corvus-irc", "corvus-xmpp", "corvus-gram", "corvus-telegram"}) {

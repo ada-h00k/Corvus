@@ -1,11 +1,24 @@
 //! Backend data removed by the duress wipe.
 //!
-//! Signal and Matrix have their own cleanup in the Qt layer; IRC, XMPP and
-//! Telegram keep all their per-installation data in one private directory. The
+//! Every backend keeps its per-installation data in one private directory. The
 //! path lookup here mirrors `root()` in each backend so the wipe removes the
-//! exact directory the backend would open.
+//! exact directory the backend would open. Files are overwritten before they
+//! are unlinked (best effort on the filesystem, never following symlinks).
 
+use std::fs::{self, OpenOptions};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+
+/// Files corvus-cli stores in its data directory. Used only when
+/// `CORVUS_CLI_DIR` points at a folder that may hold unrelated files.
+const SIGNAL_STATE_NAMES: [&str; 6] = [
+    "accounts",
+    "accounts.json",
+    "accounts.json.enc",
+    "trust.json",
+    "trust.json.enc",
+    "keyring.enc",
+];
 
 fn env_value<F>(get: &F, name: &str) -> Option<String>
 where
@@ -69,30 +82,97 @@ where
     dirs
 }
 
-fn remove_path(path: &Path) {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    if metadata.is_dir() {
-        let _ = std::fs::remove_dir_all(path);
-    } else {
-        // A symlink is removed itself and never followed.
-        let _ = std::fs::remove_file(path);
+/// Signal's data directory, or its state files when `CORVUS_CLI_DIR` points at
+/// a folder that can contain unrelated data.
+fn signal_targets<F>(get: &F) -> Vec<PathBuf>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(dir) = env_value(get, "CORVUS_CLI_DIR") {
+        let base = PathBuf::from(dir);
+        return SIGNAL_STATE_NAMES.iter().map(|name| base.join(name)).collect();
+    }
+    let mut target = xdg_data_base(get).map(|base| base.join("corvus-cli"));
+    if target.is_none() {
+        target = Some(std::env::temp_dir().join("corvus-cli"));
+    }
+    target.into_iter().collect()
+}
+
+fn matrix_data_dir<F>(get: &F, temp_dir: &Path) -> PathBuf
+where
+    F: Fn(&str) -> Option<String>,
+{
+    match xdg_data_base(get) {
+        Some(base) => base.join("corvus-matrix"),
+        None => temp_dir.join("corvus-matrix"),
     }
 }
 
-/// Removes every directory returned by [`backend_data_dirs`].
+/// Overwrite a regular file with zeros (best effort) before it is removed.
+fn overwrite_file(path: &Path) {
+    let Ok(mut file) = OpenOptions::new().read(true).write(true).open(path) else {
+        return;
+    };
+    let Ok(len) = file.metadata().map(|meta| meta.len()) else {
+        return;
+    };
+    let zeros = [0u8; 64 * 1024];
+    let mut left = len;
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return;
+    }
+    while left > 0 {
+        let chunk = left.min(zeros.len() as u64) as usize;
+        if file.write_all(&zeros[..chunk]).is_err() {
+            break;
+        }
+        left -= chunk as u64;
+    }
+    let _ = file.sync_data();
+}
+
+fn remove_path(path: &Path) {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        // A symlink is removed itself and never followed.
+        let _ = fs::remove_file(path);
+    } else if metadata.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                remove_path(&entry.path());
+            }
+        }
+        let _ = fs::remove_dir(path);
+    } else {
+        overwrite_file(path);
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Removes every path returned by [`backend_data_dirs`] and other callers.
 pub fn wipe_paths(paths: &[PathBuf]) {
     for path in paths {
         remove_path(path);
     }
 }
 
-/// Removes the IRC, XMPP and Telegram data directories using the current
-/// process environment.
+/// Overwrites and removes one file or directory (used for history files too).
+pub fn wipe_path(path: &Path) {
+    remove_path(path);
+}
+
+/// Removes the data directories of every backend using the current process
+/// environment.
 pub fn wipe_backend_data() {
-    let dirs = backend_data_dirs(|name| std::env::var(name).ok(), &std::env::temp_dir());
-    wipe_paths(&dirs);
+    let get = |name: &str| std::env::var(name).ok();
+    let temp = std::env::temp_dir();
+    let mut paths = backend_data_dirs(&get, &temp);
+    paths.extend(signal_targets(&get));
+    paths.push(matrix_data_dir(&get, &temp));
+    wipe_paths(&paths);
 }
 
 #[cfg(test)]
@@ -186,6 +266,25 @@ mod tests {
         assert!(dirs.contains(&PathBuf::from("/custom/gram")));
         assert!(!dirs.contains(&PathBuf::from("/custom/telegram")));
         assert!(!dirs.contains(&PathBuf::from("/data/corvus-gram")));
+    }
+
+    #[test]
+    fn signal_and_matrix_locations_are_covered() {
+        let env = lookup(&[("XDG_DATA_HOME", "/data")]);
+        assert_eq!(
+            signal_targets(&env),
+            vec![PathBuf::from("/data/corvus-cli")]
+        );
+        assert_eq!(
+            matrix_data_dir(&env, Path::new("/tmp")),
+            PathBuf::from("/data/corvus-matrix")
+        );
+
+        let configured = lookup(&[("CORVUS_CLI_DIR", "/custom")]);
+        let targets = signal_targets(&configured);
+        assert!(targets.contains(&PathBuf::from("/custom/accounts")));
+        assert!(targets.contains(&PathBuf::from("/custom/keyring.enc")));
+        assert!(!targets.contains(&PathBuf::from("/custom")));
     }
 
     #[test]

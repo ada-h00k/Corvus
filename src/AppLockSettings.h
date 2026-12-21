@@ -15,14 +15,14 @@ struct AppLockSettings {
     // still locks while the window is in front.
     static constexpr int Never = 0;
     static constexpr int DefaultTimeoutSeconds = 60;
-    static constexpr int MinPasswordLength = 4;
+    static constexpr int MinPasswordLength = 8;
 
     bool enabled = false;
     int timeoutSeconds = DefaultTimeoutSeconds; // Never, OnMinimize, or seconds after minimizing / hiding
     QString passwordSalt;  // hex
-    QString passwordHash;  // hex (PBKDF2-HMAC-SHA256)
+    QString passwordHash;  // PBKDF2-HMAC-SHA256 (current format) or legacy hex
     QString duressSalt;    // hex
-    QString duressHash;    // hex
+    QString duressHash;    // PBKDF2-HMAC-SHA256 (current format) or legacy hex
 
     bool hasPassword() const { return !passwordSalt.isEmpty() && !passwordHash.isEmpty(); }
     bool hasDuressPassword() const { return !duressSalt.isEmpty() && !duressHash.isEmpty(); }

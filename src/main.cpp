@@ -10,7 +10,9 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
+#include <QFileInfo>
 #include <QMessageBox>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
 #include <cerrno>
@@ -20,6 +22,7 @@
 #if defined(Q_OS_UNIX)
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -42,10 +45,30 @@ int main(int argc, char *argv[])
         return HistoryKeychain::runHelper(argc, argv);
 #endif
 
+#if defined(Q_OS_UNIX)
+    // New settings, history and temp files belong to the user only.
+    ::umask(0077);
+#endif
+
     QApplication app(argc, argv);
     AppFonts::registerBundledEmojiFont();
     QApplication::setOrganizationName(QStringLiteral("corvus"));
     QApplication::setApplicationName(QStringLiteral("corvus"));
+
+#if defined(Q_OS_UNIX)
+    // The settings file holds account identifiers and the app-lock hashes; keep
+    // it and its folder private to the user.
+    {
+        QSettings settings;
+        settings.sync();
+        const QString settingsPath = settings.fileName();
+        if (!settingsPath.isEmpty()) {
+            QFile::setPermissions(settingsPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            QFile::setPermissions(QFileInfo(settingsPath).absolutePath(),
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+    }
+#endif
 
     // Registering an application ID with the desktop portal only works when a matching
     // .desktop file is installed. Without one (e.g. running from the build directory) it
@@ -64,6 +87,9 @@ int main(int argc, char *argv[])
     // different data directories (XDG_DATA_HOME) can run side by side.
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dataDir);
+#if defined(Q_OS_UNIX)
+    QFile::setPermissions(dataDir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+#endif
     const QString lockPath = dataDir + QStringLiteral("/history.lock");
     QLockFile lock(lockPath);
     lock.setStaleLockTime(0); // never "stale" by age (home on a network share); a dead owner is still detected

@@ -6,7 +6,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
-static const int kMinLength = 8;
+static const int kMinLength = 12;
 
 PassphraseDialog::PassphraseDialog(Mode mode, QWidget *parent) : QDialog(parent), m_mode(mode)
 {

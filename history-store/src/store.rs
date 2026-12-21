@@ -22,6 +22,7 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use std::collections::BTreeMap;
 
@@ -42,6 +43,12 @@ const TAG_LEN: usize = 16;
 const AAD_LEN: usize = 4 + 1 + 12 + SALT_LEN; // magic, version, kdf params, salt
 const HEADER_LEN: usize = AAD_LEN + NONCE_LEN + KEY_LEN + TAG_LEN;
 const MAX_RECORD: usize = 16 * 1024 * 1024;
+// Ceilings for the KDF parameters in the file header. Parsed before the
+// passphrase is checked, so a crafted file must never be able to request
+// gigabytes of memory or a long CPU burn.
+const MAX_KDF_M_KIB: u32 = 512 * 1024;
+const MAX_KDF_T: u32 = 10;
+const MAX_KDF_P: u32 = 4;
 
 /// Argon2id cost parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,7 +376,13 @@ impl Header {
         let rd = |o: usize| u32::from_le_bytes(buf[o..o + 4].try_into().unwrap());
         let params = KdfParams { m_kib: rd(5), t: rd(9), p: rd(13) };
         // Guard against absurd values in a crafted file.
-        if params.m_kib > 1 << 20 || params.t == 0 || params.t > 64 || params.p == 0 || params.p > 16 {
+        if params.m_kib < 8
+            || params.m_kib > MAX_KDF_M_KIB
+            || params.t == 0
+            || params.t > MAX_KDF_T
+            || params.p == 0
+            || params.p > MAX_KDF_P
+        {
             return Err(StoreError::Corrupt("implausible KDF parameters".into()));
         }
         // Slice the fixed-width fields straight out of `buf`. The HEADER_LEN
@@ -480,7 +493,9 @@ fn encrypt_record(dek: &[u8; KEY_LEN], seq: u64, rec: &Record) -> Result<Vec<u8>
 
 fn open_new(path: &Path) -> io::Result<File> {
     let mut o = OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    // `create_new` fails on an existing path (including a symlink) instead of
+    // following it, so a planted symlink cannot redirect the write.
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -493,15 +508,56 @@ fn open_append(path: &Path) -> io::Result<File> {
     OpenOptions::new().append(true).open(path)
 }
 
-/// Write via temp file + rename so a crash never leaves a half-written file.
-fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
+/// Remove group and other permissions from an existing history file.
+fn restrict_file_permissions(path: &Path) {
+    #[cfg(unix)]
     {
-        let mut f = open_new(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::metadata(path) {
+            let mode = meta.permissions().mode();
+            if mode & 0o077 != 0 {
+                let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode & !0o077));
+            }
+        }
     }
-    fs::rename(&tmp, path)
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+/// Write via a unique temp file + rename so a crash never leaves a
+/// half-written file and a fixed temp name cannot be pre-created.
+fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "history".into());
+    let mut last_error = None;
+    for _ in 0..8 {
+        let tmp = parent.join(format!(
+            ".{name}.{}.{}.tmp",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut f = match open_new(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                last_error = Some(e);
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let mut result = f.write_all(data).and_then(|_| f.sync_all());
+        drop(f);
+        if result.is_ok() {
+            result = fs::rename(&tmp, path);
+        }
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return result;
+    }
+    Err(last_error.unwrap_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "could not create temporary file")))
 }
 
 pub struct Store {
@@ -523,7 +579,13 @@ impl Store {
             return Err(StoreError::AlreadyExists);
         }
         if let Some(dir) = path.parent() {
+            let existed = dir.is_dir();
             fs::create_dir_all(dir)?;
+            #[cfg(unix)]
+            if !existed {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+            }
         }
         let mut dek = Zeroizing::new([0u8; KEY_LEN]);
         rng::fill(&mut dek[..]).map_err(|e| StoreError::Crypto(e.to_string()))?;
@@ -537,6 +599,7 @@ impl Store {
     /// Open and fully decrypt the log. A partially written trailing record
     /// (crash during append) is dropped; any authentication failure is an error.
     pub fn open(path: &Path, pass: &str) -> Result<(Store, Vec<Record>), StoreError> {
+        restrict_file_permissions(path);
         let file = File::open(path)?;
         let file_len = file.metadata()?.len();
         if file_len < HEADER_LEN as u64 {
@@ -732,6 +795,28 @@ mod tests {
         assert!(!raw.windows(5).any(|w| w == b"Alice"));
         let (_, recs) = Store::open(&p, "pw").unwrap();
         assert_eq!(recs, (0..5).map(msg).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn header_rejects_absurd_kdf_parameters() {
+        let p = tmp();
+        Store::create(&p, "pw", FAST).unwrap();
+        let mut raw = fs::read(&p).unwrap();
+        raw[5..9].copy_from_slice(&(MAX_KDF_M_KIB + 1).to_le_bytes());
+        fs::write(&p, &raw).unwrap();
+        assert!(matches!(
+            Store::open(&p, "pw"),
+            Err(StoreError::Corrupt(msg)) if msg.contains("implausible")
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn history_file_permissions_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = tmp();
+        Store::create(&p, "pw", FAST).unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o077, 0);
     }
 
     #[test]

@@ -132,6 +132,8 @@ Corvus stores its chat history in an encrypted `history.corvus` file. Choose bet
 
 "Backends keep their own account data in separate directories, usually under ~/.local/share/". The Flatpak keeps its data below `~/.var/app/io.github.ada_h00k.Corvus/`.
 
+Encryption protects the history against changes, deletion in the middle and reordering. It cannot detect that the newest records at the end of the file were removed, for example by restoring an older backup.
+
 Removing an account deletes its chats and attachments from Corvus. Matrix, IRC, XMPP and Telegram accounts are also logged out locally. A Signal device stays linked until you unlink it on your phone.
 
 ## Build from source

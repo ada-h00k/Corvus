@@ -26,18 +26,21 @@ AppLockPasswordDialog::AppLockPasswordDialog(Mode mode, QWidget *parent) : QDial
     switch (mode) {
     case Create:
         setWindowTitle(tr("Set app lock password"));
-        intro = tr("Choose the password that unlocks Corvus. It is asked for when Corvus starts "
-                   "and when it is opened again after the lock timeout.");
+        intro = tr("Choose the password that unlocks Corvus (at least %1 characters). It is asked "
+                   "for when Corvus starts and when it is opened again after the lock timeout.")
+                    .arg(AppLockSettings::MinPasswordLength);
         break;
     case Change:
         setWindowTitle(tr("Change app lock password"));
-        intro = tr("Enter the current password and choose a new one.");
+        intro = tr("Enter the current password and choose a new one (at least %1 characters).")
+                    .arg(AppLockSettings::MinPasswordLength);
         break;
     case Duress:
         setWindowTitle(tr("Set duress password"));
         intro = tr("If this password is entered on the lock screen, Corvus deletes the chat history "
                    "and the linked accounts stored on this computer, then closes. It must differ "
-                   "from the app lock password and cannot be recovered.");
+                   "from the app lock password, have at least %1 characters and cannot be recovered.")
+                    .arg(AppLockSettings::MinPasswordLength);
         break;
     }
     auto *introLabel = new QLabel(intro);

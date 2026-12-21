@@ -421,7 +421,6 @@ private:
     void lockNow();
     bool promptUnlock();
     void performDuressWipe();
-    static QString corvusCliDataDir();
 
     // --- notifications, sound, tray
     void applyNotificationSettings();

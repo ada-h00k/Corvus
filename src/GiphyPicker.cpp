@@ -26,9 +26,16 @@ QUrl analyticsUrl(const QJsonObject &gif, const QString &event)
 {
     const QUrl url = gif.value(QStringLiteral("analytics")).toObject()
                          .value(event).toObject().value(QStringLiteral("url")).toString();
-    return url.scheme() == QLatin1String("https") ? url : QUrl();
+    return GiphyPicker::isGiphyAnalyticsUrl(url) ? url : QUrl();
 }
 } // namespace
+
+bool GiphyPicker::isGiphyAnalyticsUrl(const QUrl &url)
+{
+    if (!url.isValid() || url.scheme() != QLatin1String("https")) return false;
+    const QString host = url.host().toLower();
+    return host == QLatin1String("giphy.com") || host.endsWith(QLatin1String(".giphy.com"));
+}
 
 GiphyPicker::GiphyPicker(const QString &apiKey, QWidget *parent, const QUrl &apiBase)
     : QWidget(parent),
@@ -295,7 +302,7 @@ void GiphyPicker::setStatus(const QString &text)
 
 void GiphyPicker::track(const QUrl &url)
 {
-    if (url.isEmpty() || !isAllowedUrl(url)) return;
+    if (!isGiphyAnalyticsUrl(url)) return;
     QNetworkRequest request(url);
     request.setRawHeader("User-Agent", "corvus");
     QNetworkReply *reply = m_network.get(request);

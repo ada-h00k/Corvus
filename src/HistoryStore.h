@@ -3,9 +3,11 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QObject>
 #include <QPointer>
 #include <QString>
 
+#include <deque>
 #include <functional>
 #include <mutex>
 
@@ -71,16 +73,27 @@ private:
         QPointer<QObject> context;
         std::function<void(int)> done;
     };
+    struct WriterEvent {
+        int kind = 0;
+        int token = 0;
+        int code = 0;
+    };
 
-    // The event callback handed to the writer; runs on its thread.
+    // The event callback handed to the writer; runs on its thread. It only queues
+    // the event and posts one call to `m_dispatcher` (which lives on the GUI
+    // thread), so no QPointer is ever read or written off the GUI thread.
     static void writerEvent(void *user, int kind, int token, int code);
     void onWriterEvent(int kind, int token, int code);
+    void drainWriterEvents();
     static void notify(const QPointer<QObject> &context, const std::function<void(int)> &fn, int rc);
 
     ScWriter *m_writer = nullptr;
+    QObject m_dispatcher; // created on (and invoked in) the GUI thread
 
-    // Guards the members below: the writer thread reads them when it reports.
+    // Guards the members below: the writer thread writes events, the GUI thread
+    // drains them.
     std::mutex m_mutex;
+    std::deque<WriterEvent> m_events;
     QPointer<QObject> m_errorContext;
     std::function<void(int)> m_errorHandler;
     QHash<int, Pending> m_done; // queued rewrites by token
