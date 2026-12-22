@@ -100,6 +100,14 @@ a Matrix user id, `tg:<user id>` or `g:tg:<chat id>` for Telegram, or
 * **Note to Self**: one pinned row per enabled account.
 * **History import and profile dialogs** operate on the account that owns the
   chat or menu action.
+* **View profile**: right-click a direct chat (Signal, Matrix, Telegram, XMPP) or
+  a member in the member list opens a read-only card with what Corvus already
+  knows (name, address, avatar), then asks the backend's `getContactProfile` for
+  the fresh fields. IRC has no profile card; its member list keeps WHOIS.
+* **Forwarding stays inside one protocol**: the forward dialog only lists chats
+  of the same backend as the source message, and the send path skips any other
+  destination. Formatting, mentions and attachment rules of one backend are not
+  translated to another.
 
 Widgets use account keys and backend capabilities instead of hard-coded protocol
 names wherever possible. The remaining protocol names are confined to menu

@@ -37,6 +37,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 
 - One window, one chat list, one search across all your accounts
 - Direct and group chats with replies, attachments and more, depending on the messenger
+- Contact profiles for Signal, Matrix, Telegram and XMPP; forwarding stays inside the same messenger
 - End-to-end encryption wherever the protocol supports it
 - Encrypted local history (system keychain or passphrase), optional app lock and duress password
 - Desktop notifications, tray/menu-bar icon, spell checking on Linux

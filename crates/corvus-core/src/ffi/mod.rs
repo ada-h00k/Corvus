@@ -12,6 +12,7 @@ pub mod envelope;
 pub mod model;
 pub mod safety_number;
 pub mod records;
+pub mod profile;
 pub mod signal_cli;
 pub mod stream;
 pub mod wipe;

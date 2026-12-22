@@ -10,6 +10,7 @@ pub mod accounts;
 pub mod conversations;
 pub mod envelope;
 pub mod model;
+pub mod profile;
 pub mod records;
 pub mod safety_number;
 pub mod signal_cli;

@@ -193,7 +193,7 @@ if "describe" in args and "jsonRpc" not in args:
                          "receipts", "typing", "polls", "pins", "avatars", "mentions",
                          "link_previews", "stickers", "view_once", "disappearing",
                          "safety_numbers", "contact_cards", "history_import", "voice_notes",
-                         "profiles", "verification"],
+                         "profiles", "contact_profiles", "verification"],
     }, indent=2))
     sys.exit(0)
 
@@ -465,6 +465,29 @@ for line in sys.stdin:
             emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -1, "message": "Could not find avatar"}})
             continue
         res = {"data": base64.b64encode(png(48, 48)).decode()}
+    elif m == "getContactProfile":
+        who = str(p.get("recipient", ""))
+        profile = None
+        if xmpp_backend:
+            jid = who[5:] if who.startswith("xmpp:") else who
+            if "@" in jid:
+                local = jid.split("@", 1)[0]
+                profile = {"name": local.capitalize(), "username": local, "address": jid,
+                           "about": "XMPP profile"}
+        elif is_matrix:
+            member = next((x for x in MATRIX_MEMBERS if x["userId"] == who), None)
+            if member and member["userId"] != self_account:
+                profile = {"name": member["name"], "username": member["userId"],
+                           "address": member["userId"], "about": "Matrix profile"}
+        else:
+            contact = next((c for c in CONTACTS if who in (c["number"], c["uuid"])), None)
+            if contact:
+                profile = {"name": contact["name"], "username": contact["name"].lower() + ".42",
+                           "address": contact["number"], "about": "Signal profile"}
+        if profile is None:
+            emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -1, "message": "Unknown recipient"}})
+            continue
+        res = profile
     elif m == "updateAccount":
         current_username = p.get("username", current_username)
         if "." not in current_username:

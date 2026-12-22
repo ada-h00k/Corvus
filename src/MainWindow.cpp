@@ -790,6 +790,14 @@ bool isPlainTextBackend(Backends::Kind kind)
     return kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp || kind == Backends::Kind::Telegram;
 }
 
+// Protocols whose backend can show the profile of a contact or group member.
+// IRC has no profile card (WHOIS stays in the member list menu).
+bool supportsContactProfile(Backends::Kind kind)
+{
+    return kind == Backends::Kind::Signal || kind == Backends::Kind::Matrix ||
+           kind == Backends::Kind::Telegram || kind == Backends::Kind::Xmpp;
+}
+
 // IRC cannot send files. XMPP supports attachments (XEP-0363, XEP-0447 and
 // OMEMO or confirmed plaintext).
 bool supportsAttachments(Backends::Kind kind)
@@ -1430,6 +1438,8 @@ MainWindow::MainWindow()
             });
             if (!conversation.localNickname.isEmpty())
                 menu.addAction(tr("Remove nickname"), this, [this, key] { setNickname(key, QString()); });
+            if (supportsContactProfile(Backends::kindOfConversation(key)))
+                menu.addAction(tr("View profile …"), this, [this, key] { showContactProfile(key); });
             // A safety number is a Signal thing. A Matrix device is verified with
             // its own dialog, so the entry is not offered for a Matrix chat.
             if (!isNoteToSelf(key) && Backends::kindOfConversation(key) == Backends::Kind::Signal)
@@ -5034,6 +5044,61 @@ void MainWindow::addMemberToOtherGroup(const QString &groupKey, const QString &k
     updateGroupMember(sortedKeys[row], QStringLiteral("member"), id, tr("Could not add the member: %1"));
 }
 
+// The address shown in the profile card: the local chat id without the internal prefixes.
+static QString contactProfileAddress(const QString &key)
+{
+    const QString local = backendLocalId(key);
+    if (local.startsWith(QLatin1String("tg:"))) return local.mid(3);
+    if (local.startsWith(QLatin1String("xmpp:"))) return local.mid(5);
+    return local;
+}
+
+// The backend answer goes through the Rust core, which fills in aliases and trims the
+// fields. The dialog only reads the four neutral keys.
+static QJsonObject normalizeContactProfile(const QJsonValue &result)
+{
+    static auto *core = new corvus::core::ProfileCore;
+    const QByteArray raw = QJsonDocument(result.toObject()).toJson(QJsonDocument::Compact);
+    return QJsonDocument::fromJson(core->normalize_contact_profile(raw)).object();
+}
+
+// Right click → "View profile …" in the chat list and in the member list. The card opens
+// at once with what Corvus already knows; the backend then supplies the fresh fields.
+void MainWindow::showContactProfile(const QString &rawKey)
+{
+    const QString key = resolveKey(rawKey);
+    if (key.isEmpty() || isNoteToSelf(key) || Accounts::isGroupKey(key)) return;
+    const Backends::Kind kind = Backends::kindOfConversation(key);
+    if (!supportsContactProfile(kind)) return;
+
+    GroupMemberDialog::Options options;
+    options.name = displayName(key);
+    options.detail = contactProfileAddress(key);
+    options.avatar = memberAvatar(key, options.name);
+    options.showActions = false;
+    auto *dialog = new GroupMemberDialog(options, this);
+    dialog->setObjectName(QStringLiteral("contactProfileDialog"));
+    QPointer<GroupMemberDialog> guard(dialog);
+    dialog->show();
+
+    SignalCli &client = cliForChat(key);
+    if (!client.isRunning()) return;
+    const int gen = connectGenOf(kind);
+    client.call(QStringLiteral("getContactProfile"),
+                {{QStringLiteral("recipient"), backendLocalId(key)}},
+                [this, key, guard, gen](const QJsonValue &res, const QString &err) {
+        if (!guard || !err.isEmpty()) return; // keep what is already shown
+        if (gen != connectGenOf(Backends::kindOfConversation(key))) return;
+        const QJsonObject profile = normalizeContactProfile(res);
+        const QString name = profile.value(QStringLiteral("name")).toString();
+        const QString username = profile.value(QStringLiteral("username")).toString();
+        const QString address = profile.value(QStringLiteral("address")).toString();
+        const QString about = profile.value(QStringLiteral("about")).toString();
+        guard->setProfileDetails(name.isEmpty() ? displayName(key) : name, username,
+                                 address.isEmpty() ? contactProfileAddress(key) : address, about);
+    });
+}
+
 // Click on the avatar of a member in a group chat: the card of Signal Desktop with the picture,
 // the name and the actions for that person (nickname, block, safety number, other groups and,
 // for admins, admin rights and removal).
@@ -7700,6 +7765,11 @@ void MainWindow::showMemberListMenu(const QPoint &pos)
     if (!isSelf) {
         QAction *openChat = menu.addAction(tr("Open chat"));
         connect(openChat, &QAction::triggered, this, [this, memberKey] { openMentionChat(memberKey); });
+        if (!Accounts::isGroupKey(memberKey) &&
+            supportsContactProfile(Backends::kindOfConversation(memberKey))) {
+            QAction *profile = menu.addAction(tr("View profile …"));
+            connect(profile, &QAction::triggered, this, [this, memberKey] { showContactProfile(memberKey); });
+        }
     }
     if (isIrc) {
         QString nick = item->text().trimmed();
@@ -9391,12 +9461,16 @@ void MainWindow::forwardMessage(int idx)
     if (source.text.isEmpty() && source.attachments.isEmpty()) {
         return;
     }
+    // Forwarding stays inside one protocol: the message keeps its formatting, mentions
+    // and attachment rules, which another protocol cannot read.
+    const Backends::Kind sourceKind = Backends::kindOfConversation(sourceKey);
+    const QString backendName = Backends::name(sourceKind);
 
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Forward message"));
     dialog.setMinimumSize(420, 500);
     auto *layout = new QVBoxLayout(&dialog);
-    auto *description = new QLabel(tr("Choose up to 5 chats to forward this message to."), &dialog);
+    auto *description = new QLabel(tr("Choose up to 5 %1 chats to forward this message to.").arg(backendName), &dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
 
@@ -9413,7 +9487,13 @@ void MainWindow::forwardMessage(int idx)
     destinations.reserve(chats.size());
     for (const Conversation &c : chats) {
         if (c.blocked || isHiddenChat(c)) continue;
+        if (Backends::kindOfConversation(c.key) != sourceKind) continue;
         destinations.append(&c);
+    }
+    if (destinations.isEmpty()) {
+        QMessageBox::information(this, tr("Forward message"),
+                                 tr("There are no %1 chats to forward this message to.").arg(backendName));
+        return;
     }
     std::sort(destinations.begin(), destinations.end(), [](const Conversation *a, const Conversation *b) {
         const int cmp = a->title.compare(b->title, Qt::CaseInsensitive);
@@ -9580,8 +9660,12 @@ void MainWindow::sendForwardedMessage(const std::shared_ptr<ForwardOperation> &o
     const QStringList staged = SignalCli::stageFiles(operation->stagedPaths,
                                                       operation->stageDir + QStringLiteral("/cli-stage"));
     int started = 0;
+    const Backends::Kind sourceKind = Backends::kindOfConversation(operation->sourceKey);
     for (const QString &key : operation->destinations) {
         if (!m_convs.contains(key) || m_convs.value(key).blocked) continue;
+        // Second guard: the destination list came from the dialog, but chats can go away
+        // or change owner while the user picks them.
+        if (Backends::kindOfConversation(key) != sourceKind) continue;
         const Conversation targetConversation = m_convs.value(key);
         QJsonObject params;
         if (!forwardedText.isEmpty()) {

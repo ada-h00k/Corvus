@@ -6,6 +6,7 @@ fn main() {
         .file("src/ffi/envelope.rs")
         .file("src/ffi/conversations.rs")
         .file("src/ffi/model.rs")
+        .file("src/ffi/profile.rs")
         .file("src/ffi/records.rs")
         .file("src/ffi/signal_cli.rs")
         .file("src/ffi/stream.rs")

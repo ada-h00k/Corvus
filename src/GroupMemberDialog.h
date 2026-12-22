@@ -4,6 +4,7 @@
 #include <QPixmap>
 #include <QString>
 
+class QLabel;
 class QPushButton;
 class QVBoxLayout;
 
@@ -25,9 +26,16 @@ public:
         bool showAdmin = false;      // we are an admin: "Make admin" / "Remove admin" is offered
         bool isAdmin = false;        // the person already is an admin
         bool canRemove = false;      // we are an admin: "Remove from group" is offered
+        QString username;            // profile username, optional
+        QString about;               // profile text, optional
+        bool showActions = true;     // false: read-only profile card (only Close)
     };
 
     explicit GroupMemberDialog(const Options &options, QWidget *parent = nullptr);
+
+    // Updates the card with profile data that arrived from the backend.
+    void setProfileDetails(const QString &name, const QString &username, const QString &detail,
+                           const QString &about);
 
 signals:
     void messageRequested();
@@ -41,4 +49,9 @@ signals:
 private:
     // Adds one action button; the dialog closes before `signal` is emitted.
     QPushButton *addAction(QVBoxLayout *list, const QString &text, void (GroupMemberDialog::*signal)());
+
+    QLabel *m_nameLabel = nullptr;
+    QLabel *m_detailLabel = nullptr;
+    QLabel *m_usernameLabel = nullptr;
+    QLabel *m_aboutLabel = nullptr;
 };

@@ -365,6 +365,8 @@ private:
     QPixmap memberAvatar(const QString &authorKey, const QString &name);
     void requestMemberAvatar(const QString &key);
     void showMemberMenu(const QString &authorKey);
+    // "View profile …": the profile of a contact or group member, as the backend knows it.
+    void showContactProfile(const QString &key);
     void ensureContactConversation(const QString &key);
     void editNickname(const QString &key);
     void addMemberToOtherGroup(const QString &groupKey, const QString &key, const QString &id);

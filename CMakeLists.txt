@@ -462,6 +462,16 @@ if(CORVUS_TESTS)
         TIMEOUT 180
     )
 
+    add_executable(profile_forward_test tests/profile_forward_test.cpp)
+    target_link_libraries(profile_forward_test PRIVATE app_core)
+    target_compile_definitions(profile_forward_test PRIVATE
+        MOCK_CLI="${CMAKE_BINARY_DIR}/tests/mock-signal-cli.py")
+    add_test(NAME profile_forward COMMAND profile_forward_test)
+    set_tests_properties(profile_forward PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 180
+    )
+
     add_executable(voice_recorder_test tests/voice_recorder_test.cpp)
     target_link_libraries(voice_recorder_test PRIVATE app_core Qt6::Test)
     add_test(NAME voice_recorder COMMAND voice_recorder_test)

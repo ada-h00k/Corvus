@@ -11,6 +11,7 @@
 #include "corvus-core/src/ffi/conversations.cxxqt.h"
 #include "corvus-core/src/ffi/envelope.cxxqt.h"
 #include "corvus-core/src/ffi/model.cxxqt.h"
+#include "corvus-core/src/ffi/profile.cxxqt.h"
 #include "corvus-core/src/ffi/records.cxxqt.h"
 #include "corvus-core/src/ffi/safety_number.cxxqt.h"
 #include "corvus-core/src/ffi/signal_cli.cxxqt.h"
