@@ -221,8 +221,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v2.0.2
-        commit: c01be1cebccfc73105d265130e1bbd0cab6e81e2
+        tag: v2.1.1
+        commit: 72d603ce41062139efab995caa7cb91d593a6924
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -244,8 +244,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-matrix.git
-        tag: v1.4.0
-        commit: 60ca7c8f40d3d2e0c938509bf3bad5d56bb3ec7c
+        tag: v1.5.0
+        commit: 707cd448e5a57c061a9b81f2eb795acf47479cdd
       - corvus-matrix-cargo-sources.json
 
   # The optional IRC backend. It is pinned to a published release tag and its
@@ -286,8 +286,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-xmpp.git
-        tag: v1.1.4
-        commit: c2e6f5116e2e61f4079bbf30257eb57ee0894314
+        tag: v1.2.0
+        commit: b36365b709fc068934a0b193a4de31e23c065462
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -309,8 +309,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-gram.git
-        tag: v1.2.1
-        commit: 0bf3c50b1e4563ba484a68f5dad30c7515d79f1a
+        tag: v1.3.0
+        commit: aff1af73974cd0a7e8c1643afac1b66d2b6fe2ae
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -335,7 +335,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.5.0
+        tag: v2.5.1
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
