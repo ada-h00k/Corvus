@@ -32,7 +32,7 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "true"
+  CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc,
