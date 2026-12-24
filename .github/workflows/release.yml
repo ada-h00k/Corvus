@@ -32,7 +32,7 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "false"
+  CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc,
@@ -2569,7 +2569,7 @@ jobs:
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
 
-            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: it contains security hardening for the app lock, the encrypted history and the duress wipe.' || '' }}
+            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: it ships the Flatpak with the KDE runtime 6.12.' || '' }}
 
             Changes:
             - The Flatpak uses the KDE runtime 6.12 (org.kde.Platform and org.kde.Sdk) instead of 6.11.

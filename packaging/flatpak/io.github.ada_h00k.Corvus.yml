@@ -4,7 +4,7 @@ runtime-version: '6.12'
 sdk: org.kde.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-  - org.freedesktop.Sdk.Extension.llvm21
+  - org.freedesktop.Sdk.Extension.llvm22
 command: corvus
 
 finish-args:
@@ -210,11 +210,11 @@ modules:
   - name: corvus-cli
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
       env:
         CARGO_HOME: /run/build/corvus-cli/cargo
         CARGO_NET_OFFLINE: 'true'
-        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
     build-commands:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/corvus-cli /app/bin/corvus-cli
@@ -233,11 +233,11 @@ modules:
   - name: corvus-matrix
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
       env:
         CARGO_HOME: /run/build/corvus-matrix/cargo
         CARGO_NET_OFFLINE: 'true'
-        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
     build-commands:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/corvus-matrix /app/bin/corvus-matrix
@@ -275,11 +275,11 @@ modules:
   - name: corvus-xmpp
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
       env:
         CARGO_HOME: /run/build/corvus-xmpp/cargo
         CARGO_NET_OFFLINE: 'true'
-        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
     build-commands:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/corvus-xmpp /app/bin/corvus-xmpp
@@ -298,11 +298,11 @@ modules:
   - name: corvus-gram
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm21/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin
       env:
         CARGO_HOME: /run/build/corvus-gram/cargo
         CARGO_NET_OFFLINE: 'true'
-        LIBCLANG_PATH: /usr/lib/sdk/llvm21/lib
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
     build-commands:
       - cargo build --release --offline --locked
       - install -Dm755 target/release/corvus-gram /app/bin/corvus-gram

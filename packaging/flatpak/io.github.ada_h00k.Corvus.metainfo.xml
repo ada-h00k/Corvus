@@ -100,10 +100,10 @@
   </content_rating>
 
   <releases>
-    <release version="2.5.2" date="2026-12-24">
-      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2</url>
+    <release version="2.5.2-beta.1" date="2026-12-24">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.1</url>
       <description>
-        <p>Release 2.5.2.</p>
+        <p>Beta release 2.5.2.</p>
         <p>The Flatpak uses the KDE runtime 6.12 (org.kde.Platform and org.kde.Sdk) instead of 6.11.</p>
         <p>Corvus includes corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.</p>
       </description>
