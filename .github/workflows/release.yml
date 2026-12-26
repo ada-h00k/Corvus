@@ -2516,7 +2516,10 @@ jobs:
 
           cd dist
           rm -f SHA256SUMS
-          find . -maxdepth 1 -type f -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS
+          # The shell can create the output file before find scans the directory.
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\0' \
+            | LC_ALL=C sort -z | xargs -0 -r sha256sum -- > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
 
           cat SHA256SUMS
           ls -lh
