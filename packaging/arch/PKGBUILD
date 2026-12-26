@@ -3,7 +3,7 @@
 # Builds Corvus from a source tarball that sits next to this file.
 # The release workflow creates it with `git archive`; to build locally:
 #
-#   pkgver=$(sed -n 's/^project(corvus VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+#   pkgver=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)
 #   git archive --format=tar.gz --prefix="corvus-$pkgver/" \
 #       -o "packaging/arch/corvus-$pkgver.tar.gz" HEAD
 #   cd packaging/arch && makepkg -si
@@ -11,7 +11,7 @@
 # (pkgver below must match the version used for the tarball name/prefix.)
 
 pkgname=corvus
-pkgver=2.5.2
+pkgver=2.5.2.beta.2
 pkgrel=1
 pkgdesc='Native Qt 6 GUI for Signal, Matrix, IRC, XMPP and Telegram with an encrypted local chat history'
 arch=('x86_64')

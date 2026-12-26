@@ -662,7 +662,7 @@ jobs:
             # pacman does not allow hyphens in pkgver: 2.0.0-beta.2 becomes 2.0.0.beta.2.
             base="${base//-/.}"
           else
-            base="$(sed -n 's/^project(corvus VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            base="$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)"
           fi
           count="$(git rev-list --count HEAD)"
           short="$(git rev-parse --short=7 HEAD)"
@@ -2529,12 +2529,19 @@ jobs:
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
 
-            ${{ env.CORVUS_PRERELEASE == 'true' && 'This is a beta release: it ships the Flatpak with the KDE runtime 6.12.' || '' }}
+            **Back up your encrypted history, account settings and credentials before upgrading.** This beta prevents new history setup errors. It cannot automatically repair histories affected by earlier builds.
 
-            Changes:
-            - The Flatpak uses the KDE runtime 6.12 (org.kde.Platform and org.kde.Sdk) instead of 6.11.
-            - Corvus includes corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.
+            ### Changes in this beta
 
+            - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change.
+            - If a backend fails to confirm account removal, you can retry with the local history intact.
+            - Changes to app lock and duress settings require the current lock password when the lock is enabled.
+            - Corvus limits credential sharing with helper processes and checks attachments before opening them in external applications.
+            - The AppImage accepts `--test-profile` for separate local data and keychain entries. Use disposable accounts and include the flag on every test launch.
+
+            Keep the previous passphrase until all accounts have reconnected. Migration and protection changes require a filesystem that supports hard links.
+
+            The Flatpak uses KDE runtime 6.12. Bundled backend versions are corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`

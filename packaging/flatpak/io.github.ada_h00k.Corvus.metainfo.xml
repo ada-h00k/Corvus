@@ -100,6 +100,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.2-beta.2" type="development" date="2026-12-26">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.2</url>
+      <description>
+        <p>Back up your chat history, account settings and credentials before upgrading to this beta.</p>
+        <p>Corvus verifies migrated histories and can restore the original files after an interrupted protection change. A failed backend removal keeps the account and local history available for a retry.</p>
+        <p>Corvus now asks for the current lock password when changing lock or duress settings. This release also improves attachment handling and limits credential sharing with helper processes.</p>
+      </description>
+    </release>
     <release version="2.5.2-beta.1" date="2026-12-24">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.1</url>
       <description>

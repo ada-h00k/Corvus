@@ -1,10 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Stable local/default version; release builds take their version from the
-# vX.Y.Z or pre-release vX.Y.Z-beta.N Git tag. The numeric part feeds project()
-# and the package metadata; the suffix is only shown in the app's About dialog.
+# Keep the beta label in builds without the GitHub environment, including
+# Flatpak. Tagged release builds take both parts from the tag below.
 set(CORVUS_VERSION "2.5.2")
-set(CORVUS_VERSION_SUFFIX "")
+set(CORVUS_VERSION_SUFFIX "-beta.2")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
     if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.]+)?$")
