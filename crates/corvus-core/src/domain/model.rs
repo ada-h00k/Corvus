@@ -75,6 +75,24 @@ pub fn is_video(content_type: &str, filename: &str) -> bool {
     )
 }
 
+/// Only allowlisted documents may reach an external viewer. Media
+/// playback has its own internal path, including unnamed inline attachments.
+pub fn safe_to_open(content_type: &str, filename: &str, extension: &str, external: bool) -> bool {
+    if is_image(content_type) {
+        return !external
+            && !content_type.to_ascii_lowercase().starts_with("image/svg")
+            && (is_sticker(filename)
+                || matches!(extension, "" | "png" | "jpg" | "jpeg" | "jpe" | "webp" | "gif" | "avif"
+                    | "heif" | "heic" | "bmp" | "tif" | "tiff" | "jxl" | "ico"));
+    }
+    if is_audio(content_type, filename) || is_video(content_type, filename) {
+        return !external
+            && (matches!(extension, "" | "ogg" | "amr" | "m4b" | "mka" | "aif" | "aiff")
+                || is_audio("", filename) || is_video("", filename));
+    }
+    matches!(extension, "pdf" | "txt")
+}
+
 /// `Attachment::isGif()`.
 pub fn is_gif(content_type: &str, filename: &str) -> bool {
     content_type.eq_ignore_ascii_case("image/gif")
@@ -133,6 +151,17 @@ fn suffix(filename: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_documents_may_reach_an_external_handler() {
+        for external in [true, false] {
+            assert!(safe_to_open("application/pdf", "a.pdf", "pdf", external));
+            assert!(!safe_to_open("image/png", "a.exe", "exe", external));
+            assert!(!safe_to_open("image/svg+xml", "a.svg", "svg", external));
+            assert_eq!(safe_to_open("image/png", "a.png", "png", external), !external);
+            assert_eq!(safe_to_open("audio/aac", "a.aac", "aac", external), !external);
+        }
+    }
 
     #[test]
     fn recognises_images_and_stickers() {

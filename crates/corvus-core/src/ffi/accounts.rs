@@ -49,6 +49,13 @@ pub mod qobject {
         fn localize_record(self: &AccountsCore, record_json: &QByteArray, account_key: &QString) -> QByteArray;
 
         #[qinvokable]
+        fn legacy_routes(
+            self: &AccountsCore,
+            registry: &QByteArray,
+            remembered: &QByteArray,
+            chats: &QByteArray,
+        ) -> QByteArray;
+        #[qinvokable]
         fn registry_add(
             self: &AccountsCore,
             registry_json: &QByteArray,
@@ -157,6 +164,19 @@ impl qobject::AccountsCore {
             value
         };
         encode(&localized)
+    }
+
+    pub fn legacy_routes(
+        &self,
+        registry: &qobject::QByteArray,
+        remembered: &qobject::QByteArray,
+        chats: &qobject::QByteArray,
+    ) -> qobject::QByteArray {
+        encode(&crate::domain::accounts::legacy_routes(
+            &parse(registry),
+            &parse(remembered),
+            &parse(chats),
+        ))
     }
 
     pub fn registry_add(

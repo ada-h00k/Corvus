@@ -116,12 +116,13 @@ private slots:
     {
         const MediaGallery::Collection c = MediaGallery::collect(sampleConversation());
         for (int i = 1; i < c.media.size(); ++i) QVERIFY(c.media[i - 1].time >= c.media[i].time);
-        QCOMPARE(c.media.first().att.filename, QStringLiteral("fun.gif"));
+        QCOMPARE(c.media.first().att.filename, QStringLiteral("notes.webm"));
+        QCOMPARE(c.media[1].att.filename, QStringLiteral("fun.gif"));
         QCOMPARE(c.links.first().url, QStringLiteral("https://signal.org/"));
         QCOMPARE(c.links.last().url, QStringLiteral("https://example.org/a"));
         // order inside one message is kept
-        QCOMPARE(c.media[1].att.filename, QStringLiteral("a.png"));
-        QCOMPARE(c.media[2].att.filename, QStringLiteral("clip.mp4"));
+        QCOMPARE(c.media[2].att.filename, QStringLiteral("a.png"));
+        QCOMPARE(c.media[3].att.filename, QStringLiteral("clip.mp4"));
     }
 
     void monthTitles()
@@ -139,8 +140,8 @@ private slots:
         };
         MediaGalleryDialog dlg(QStringLiteral("Dylan"), host);
         dlg.show();
-        QCOMPARE(dlg.count(MediaGalleryDialog::TabMedia), 3);
-        QCOMPARE(dlg.count(MediaGalleryDialog::TabAudio), 2);
+        QCOMPARE(dlg.count(MediaGalleryDialog::TabMedia), 4);
+        QCOMPARE(dlg.count(MediaGalleryDialog::TabAudio), 1);
         QCOMPARE(dlg.count(MediaGalleryDialog::TabLinks), 3);
         QCOMPARE(dlg.count(MediaGalleryDialog::TabFiles), 1);
 
@@ -155,7 +156,7 @@ private slots:
         // new messages show up on reload
         msgs << message(QDateTime(QDate(2026, 10, 20), QTime(12, 0)), {}, {attachment("image/jpeg", "new.jpg")});
         dlg.reload();
-        QCOMPARE(dlg.count(MediaGalleryDialog::TabMedia), 4);
+        QCOMPARE(dlg.count(MediaGalleryDialog::TabMedia), 5);
     }
 
     void clickingAnImageOpensViewer()

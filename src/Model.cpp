@@ -20,6 +20,11 @@ corvus::core::ModelCore *core()
 
 namespace ModelRules {
 
+bool safeToOpen(const QString &type, const QString &name, const QString &suffix, bool external)
+{
+    return core()->safe_to_open(type, name, suffix, external);
+}
+
 bool isImage(const QString &contentType) { return core()->is_image(contentType); }
 
 bool isSticker(const QString &filename) { return core()->is_sticker(filename); }

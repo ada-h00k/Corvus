@@ -110,14 +110,9 @@ QString normalizedSuffix(const QString &name)
     return QFileInfo(normalizedFileName(name)).suffix().toLower();
 }
 
-bool isSafeToOpen(const Attachment &att)
+bool isSafeToOpen(const Attachment &att, bool external)
 {
-    // Images, audio and video are decoded and played inside Corvus and never fall
-    // through to the system "open" handler, so the sender's claim is acceptable here.
-    if (att.isImage() || att.isAudio() || att.isVideo()) return true;
-    // Anything handed to the OS default handler must be a harmless document type.
-    static const QStringList openable = {QStringLiteral("pdf"), QStringLiteral("txt")};
-    return openable.contains(normalizedSuffix(att.filename));
+    return ModelRules::safeToOpen(att.contentType, att.filename, normalizedSuffix(att.filename), external);
 }
 
 } // namespace AttachmentUtil

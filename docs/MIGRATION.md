@@ -309,9 +309,14 @@ For memory errors, configure a second tree with
 `-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address`, then run the same gate; it fails
 on any sanitizer report, whichever test produced it. The `CI` workflow does both
 for every pull request (not for pushes to `main`, where the changes already
-passed the gate). `tests/run_ctest.py` knows the tests that
-already fail on `main` (no audio device, no session portal, few fonts) and only
-fails the build for anything beyond them.
+passed the gate). `tests/run_ctest.py` checks the CTest result, each test
+report and the number of tests run. All suites now count towards the gate.
+The full run needs a private D-Bus session and permission to bind a local
+HTTP server for the GIF fixtures.
+
+### Historical results from the migration
+
+The following baseline predates the security fixes and stricter test gate.
 
 * `cargo test --manifest-path crates/corvus-core/Cargo.toml` — domain rules.
 * `safety_number_test` — the unmodified Qt test that drives the same functions

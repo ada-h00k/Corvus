@@ -129,6 +129,9 @@ private slots:
     void checkForUpdates();
     void showAbout();
     void changeHistoryProtection();
+    bool finishHistoryRotation();
+    void resumeBackendRotation();
+    void backendRotationComplete(const QString &accountKey);
     void openSettings(int page = 0); // SettingsDialog::Page
     void applyAppearance(const Appearance &appearance);
     void applyNotifications(const NotificationSettings &notify);
@@ -150,6 +153,7 @@ private:
         bool enabled = true;
         SignalCli *cli = nullptr;
         HistoryStore *store = nullptr;
+        bool removing = false;
         int connectGen = 0;
         bool connected = false;
         QString status;     // "on", "off", "connecting", "connected", "offline", "error", "missing"
@@ -187,7 +191,7 @@ private:
     // Connects the signals of one account client to this window.
     void wireSession(AccountSession *s);
     // Authenticates one account and starts its process. Other accounts keep running.
-    void connectSession(AccountSession *s);
+    void connectSession(AccountSession *s, bool verifyRotation = false);
     void connectBackend(Backends::Kind kind);
     void startBackends();
     bool ensureExecutable();
@@ -243,8 +247,9 @@ private:
     // --- encrypted history (Rust store)
     bool unlockHistory();
     void loadHistory(const QString &accountKey, const QJsonArray &records);
-    int ensureSessionHistory(AccountSession *s);
-    bool migrateLegacyHistory(const QString &secret);
+    int ensureSessionHistory(AccountSession *s, const QString &secret);
+    int ensureSessionHistory(AccountSession *s) { return ensureSessionHistory(s, m_historySecret); }
+    bool migrateLegacyHistory(const QString &secret, const QByteArray &chats);
     QJsonArray allRecords(const QString &accountKey = QString()) const;
     void persist(const QJsonObject &record);
     int rewriteHistory(const QString &accountKey = QString());
@@ -355,6 +360,7 @@ private:
     // Device verification: Corvus starts the flow and follows it with a dialog.
     void verifyMatrixDevice();
     void onBackendVerification(const QJsonObject &update);
+    void closeLeftGroup(const QString &key);
     void openGroupSettings(const QString &key);   // Signal: members, permissions, invite link, leave
     void openMatrixGroupSettings(const QString &key); // Matrix: name, topic, members, leave
     // Title of a group chat: the name from the backend, else the one it already has.
@@ -413,6 +419,7 @@ private:
     void expireMessages();
 
     // --- app lock (Settings → Privacy → App lock)
+    bool confirmLockPassword();
     void setAppLockEnabled(bool enabled);
     void setAppLockTimeout(int seconds);
     void changeAppLockPassword();
@@ -608,6 +615,7 @@ private:
     // has been re-wrapped under the new one.
     QString m_historySecret;
     QString m_prevCliSecret;
+    QStringList m_pendingRekey;
     AppLockSettings m_appLock;
     QTimer m_lockTimer; // single shot: locks after the chosen time in the background
     bool m_locked = false;

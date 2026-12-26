@@ -73,7 +73,7 @@ GeneralPage::GeneralPage(const Appearance &ap, const NotificationSettings &ns, b
         tr("Show the Send button next to the message field, not only when the field is expanded"));
     m_generateLinkPreviews = new QCheckBox(tr("Generate link previews"));
     m_generateLinkPreviews->setObjectName(QStringLiteral("generateLinkPreviews"));
-    m_generateLinkPreviews->setToolTip(tr("Fetch metadata only for HTTPS links and attach a preview when sending a message"));
+    m_generateLinkPreviews->setToolTip(tr("Fetch HTTPS links as you type. The website can see your IP address and the requested URL even if you never send the message."));
     il->addWidget(m_alwaysShowSend);
     il->addWidget(m_generateLinkPreviews);
 
@@ -220,7 +220,7 @@ PrivacyPage::PrivacyPage(const NotificationSettings &settings, QWidget *parent) 
                             "with Never the password is only asked for when Corvus starts. "
                             "Press Shift+Esc while the window is in front to lock right away. "
                             "Entering the duress password on the lock screen deletes the chat history "
-                            "and the stored Signal accounts on this computer. It must differ from the "
+                            "and the accounts stored on this computer for all messengers. It must differ from the "
                             "app lock password and cannot be recovered.")));
     lay->addWidget(lockBox);
 

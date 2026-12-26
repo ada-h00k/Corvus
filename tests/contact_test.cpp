@@ -13,14 +13,7 @@
 #include <QThread>
 #include <cstdio>
 
-static int g_failed = 0;
-#define CHECK(cond)                                                                    \
-    do {                                                                               \
-        if (!(cond)) {                                                                 \
-            std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);              \
-            ++g_failed;                                                                \
-        }                                                                              \
-    } while (0)
+#define CHECK(cond) QVERIFY(cond)
 
 static void pump()
 {
@@ -44,7 +37,7 @@ static QJsonObject contactCardEnvelope(qint64 timestamp)
                 {"number", QStringLiteral("+49222")},
                 {"avatar", QJsonObject{
                     {"contentType", QStringLiteral("image/png")},
-                    {"avatar", QStringLiteral("AQID")}
+                    {"id", QStringLiteral("987654321")}
                 }}
             }}}
         }}

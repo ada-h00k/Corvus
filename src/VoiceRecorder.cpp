@@ -70,9 +70,8 @@ namespace {
 class QtVoiceRecorder : public VoiceRecorder
 {
 public:
-    explicit QtVoiceRecorder(QObject *parent) : VoiceRecorder(parent), m_input(this), m_recorder(this)
+    explicit QtVoiceRecorder(QObject *parent) : VoiceRecorder(parent), m_recorder(this)
     {
-        m_session.setAudioInput(&m_input);
         m_session.setRecorder(&m_recorder);
         connect(&m_recorder, &QMediaRecorder::durationChanged, this, [this](qint64 ms) {
             if (!m_active) return;
@@ -119,6 +118,8 @@ public:
             emit failed(tr("This system cannot record audio with Qt Multimedia."));
             return;
         }
+        // Defer opening the audio device until the user starts a recording.
+        if (!m_session.audioInput()) m_session.setAudioInput(new QAudioInput(this));
         QDir().mkpath(directory);
         m_path = QDir(directory).filePath(baseName + QLatin1Char('.') + format->extension);
         QMediaFormat mediaFormat;
@@ -175,7 +176,6 @@ private:
     }
 
     QMediaCaptureSession m_session;
-    QAudioInput m_input;
     QMediaRecorder m_recorder;
     QString m_path;
     bool m_active = false;

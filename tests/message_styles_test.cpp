@@ -178,7 +178,7 @@ private slots:
         QVERIFY(monoButton->isVisible());
 
         QTest::mouseClick(monoButton, Qt::LeftButton);
-        QVERIFY(hasMonospaceRange(*input, QStringLiteral("0:10:MONOSPACE")));
+        QVERIFY(hasMonospaceRange(*input, QStringLiteral("0:9:MONOSPACE")));
 
         QTest::mouseClick(monoButton, Qt::LeftButton);
         QVERIFY2(!hasMonospaceRange(*input),

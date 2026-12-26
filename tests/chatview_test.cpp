@@ -340,7 +340,8 @@ int main(int argc, char **argv)
     view.setAppearance(red);
     pump();
     shot = view.viewport()->grab().toImage();
-    CHECK(near(px({b1.center().x(), b1.top() + 3}), red.outBg));
+    const QRect redOwn = view.bubbleRect(1);
+    CHECK(near(px({redOwn.center().x(), redOwn.top() + 3}), red.outBg));
     CHECK(near(px({b0.center().x(), b0.top() + 3}), red.inBg));
     CHECK(near(px({5, 5}), red.background));
 
@@ -351,7 +352,8 @@ int main(int argc, char **argv)
     pump();
     shot = view.viewport()->grab().toImage();
     CHECK(near(px({b0.left() + 1, b0.top() + 1}), square.inBg));
-    CHECK(near(px({b1.right() - 1, b1.top() + 1}), square.outBg));
+    const QRect squareOwn = view.bubbleRect(1);
+    CHECK(near(px({squareOwn.right() - 1, squareOwn.top() + 1}), square.outBg));
     shot.save(shots + "/chatview_square.png");
 
     // dark theme defaults
@@ -416,7 +418,7 @@ int main(int argc, char **argv)
     pump();
 
     std::printf("interaction\n");
-    CHECK(view.messageAt(b1.center()) == 1);
+    CHECK(view.messageAt(view.bubbleRect(1).center()) == 1);
     CHECK(view.messageAt(QPoint(1, 1)) == -1);
 
     {   // attachment click: image and file
@@ -448,10 +450,11 @@ int main(int argc, char **argv)
     {   // drag selection across several words
         const QRect tr = view.textRect(0);
         mouse(view.viewport(), QEvent::MouseButtonPress, QPoint(tr.left() + 1, tr.top() + 6));
-        QMouseEvent mv(QEvent::MouseMove, QPointF(tr.left() + 120, tr.top() + 6), QPointF(view.viewport()->mapToGlobal(QPoint(tr.left() + 120, tr.top() + 6))),
+        const QPoint end(tr.right() - 2, tr.top() + 6);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(end), QPointF(view.viewport()->mapToGlobal(end)),
                        Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(view.viewport(), &mv);
-        mouse(view.viewport(), QEvent::MouseButtonRelease, QPoint(tr.left() + 120, tr.top() + 6));
+        mouse(view.viewport(), QEvent::MouseButtonRelease, end);
         CHECK(view.selectedText().startsWith("Hello there"));
         CHECK(view.selectedText().size() > 8);
         click(view.viewport(), QPoint(2, 2)); // click elsewhere clears it

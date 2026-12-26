@@ -30,6 +30,7 @@ pub struct ScStore(Store);
 
 pub(crate) fn code(e: &StoreError) -> c_int {
     match e {
+        StoreError::EmptyPassphrase => SC_ERR_ARG,
         StoreError::WrongPassphrase => SC_ERR_WRONG_PASSPHRASE,
         StoreError::Corrupt(_) => SC_ERR_CORRUPT,
         StoreError::AlreadyExists => SC_ERR_EXISTS,
@@ -59,6 +60,74 @@ unsafe fn set(err: *mut c_int, v: c_int) {
 /// Run `f`, turning a panic into `on_panic` (unwinding across `extern "C"` is UB).
 fn guard<T>(on_panic: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(on_panic)
+}
+
+/// Rotate a profile with all its writers closed.
+///
+/// # Safety
+/// All arguments must be valid null-terminated UTF-8 strings during the call.
+#[no_mangle]
+pub unsafe extern "C" fn sc_store_rotate(dir: *const c_char, old: *const c_char, new: *const c_char) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(dir), Some(old), Some(new)) = (cstr(dir), cstr(old), cstr(new)) else { return SC_ERR_ARG };
+        Store::rotate(Path::new(dir), old, new, KdfParams::default()).map_or_else(|e| code(&e), |_| SC_OK)
+    })
+}
+
+/// Complete or roll back a pending profile rotation.
+///
+/// # Safety
+/// The directory must be a null-terminated UTF-8 string during the call.
+#[no_mangle]
+pub unsafe extern "C" fn sc_store_finish_rotation(dir: *const c_char, commit: c_int) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let Some(dir) = cstr(dir) else { return SC_ERR_ARG };
+        Store::finish_rotation(Path::new(dir), commit != 0).map_or_else(|e| code(&e), |_| SC_OK)
+    })
+}
+
+/// Inspect the legacy file without repairing it. Free the resulting JSON with sc_string_free.
+///
+/// # Safety
+/// Both strings must be valid null-terminated UTF-8. The output must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn sc_store_legacy_chats(
+    path: *const c_char,
+    pass: *const c_char,
+    out: *mut *mut c_char,
+) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(path), Some(pass), Some(out)) = (cstr(path), cstr(pass), out.as_mut()) else {
+            return SC_ERR_ARG;
+        };
+        *out = std::ptr::null_mut();
+        match Store::legacy_chats(Path::new(path), pass) {
+            Ok(json) => {
+                let Ok(text) = CString::new(json) else { return SC_ERR_CORRUPT };
+                *out = text.into_raw();
+                SC_OK
+            }
+            Err(e) => code(&e),
+        }
+    })
+}
+
+/// Split the legacy store using a JSON object mapping every conversation to its filename.
+///
+/// # Safety
+/// Arguments must be valid null-terminated UTF-8 strings for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn sc_store_migrate(path: *const c_char, pass: *const c_char, routes: *const c_char) -> c_int {
+    guard(SC_ERR_PANIC, || {
+        let (Some(path), Some(pass), Some(routes)) = (cstr(path), cstr(pass), cstr(routes)) else {
+            return SC_ERR_ARG;
+        };
+        let Ok(json::Value::Obj(routes)) = json::Value::parse(routes) else { return SC_ERR_ARG };
+        match Store::migrate(Path::new(path), pass, &routes, KdfParams::default()) {
+            Ok(()) => SC_OK,
+            Err(e) => code(&e),
+        }
+    })
 }
 
 /// 1 if a history file exists at `path`, else 0.

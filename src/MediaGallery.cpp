@@ -593,9 +593,7 @@ MediaGalleryDialog::MediaGalleryDialog(const QString &conversationTitle, MediaGa
     m_links->onContext = [this](int id, const QPoint &g) { showContextMenu(TabLinks, id, g); };
     m_files->onContext = [this](int id, const QPoint &g) { showContextMenu(TabFiles, id, g); };
 
-    m_audioOut = new QAudioOutput(this);
     m_player = new QMediaPlayer(this);
-    m_player->setAudioOutput(m_audioOut);
     connect(m_player, &QMediaPlayer::positionChanged, this, [this](qint64 p) {
         m_audioPos = p;
         rebuildAudio();
@@ -983,6 +981,10 @@ void MediaGalleryDialog::activateAudio(int id)
             self->rebuildAudio();
             return;
         }
+        if (!self->m_audioOut) {
+            self->m_audioOut = new QAudioOutput(self);
+            self->m_player->setAudioOutput(self->m_audioOut);
+        }
         self->m_player->setSource(QUrl::fromLocalFile(path));
         self->m_player->play();
         self->rebuildAudio();
@@ -995,7 +997,7 @@ void MediaGalleryDialog::activateFile(int id)
     const MediaItem item = m_col.files[id];
     // Allowlist, whatever the sender claims the content type to be: the gallery only
     // opens files that are safe to hand to the system "open" handler.
-    if (!AttachmentUtil::isSafeToOpen(item.att)) {
+    if (!AttachmentUtil::isSafeToOpen(item.att, true)) {
         saveItem(item);
         return;
     }

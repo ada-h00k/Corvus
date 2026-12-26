@@ -1570,9 +1570,7 @@ MainWindow::MainWindow()
     m_notify = NotificationSettings::load();
     setWindowIcon(AppIcon::app());
     m_sound = new SoundPlayer(this);
-    m_audioOutput = new QAudioOutput(this);
     m_audioPlayer = new QMediaPlayer(this);
-    m_audioPlayer->setAudioOutput(m_audioOutput);
     m_audioPlayer->setObjectName(QStringLiteral("chatAudioPlayer"));
     connect(m_audioPlayer, &QMediaPlayer::positionChanged, this, [this](qint64 position) {
         m_audioPositionMs = position;
@@ -2513,16 +2511,17 @@ void MainWindow::initialise()
     }
     m_initialisePending = false;
     for (const Accounts::Entry &entry : Accounts::load()) ensureSession(entry);
-    if (!unlockHistory()) {
+    if (!finishHistoryRotation() || !unlockHistory()) {
         close();
         return;
     }
+    resumeBackendRotation();
     for (AccountSession *s : sessions()) {
         if (!s->cli) continue;
         const auto kind = backendKind(s->backend);
         s->cli->setExecutable(Backends::resolve(kind));
         s->cli->setSecret(m_historySecret);
-        if (!m_prevCliSecret.isEmpty()) s->cli->setPreviousSecret(m_prevCliSecret);
+        s->cli->setPreviousSecret(m_pendingRekey.contains(s->key) ? m_prevCliSecret : QString());
     }
     if (!ensureExecutable()) return;
     startBackends();
@@ -2587,9 +2586,9 @@ void MainWindow::chooseBackend(Backends::Kind kind)
     updateChatMenuActions();
 }
 
-void MainWindow::connectSession(AccountSession *s)
+void MainWindow::connectSession(AccountSession *s, bool verifyRotation)
 {
-    if (!s || !s->cli) return;
+    if (!s || !s->cli || s->removing) return;
     const auto kind = backendKind(s->backend);
     const int gen = ++s->connectGen;
     const QString path = Backends::resolve(kind);
@@ -2611,7 +2610,8 @@ void MainWindow::connectSession(AccountSession *s)
     }
     s->cli->setExecutable(path);
     s->cli->setSecret(m_historySecret);
-    if (!m_prevCliSecret.isEmpty()) s->cli->setPreviousSecret(m_prevCliSecret);
+    const bool migrating = !verifyRotation && m_pendingRekey.contains(s->key) && !m_prevCliSecret.isEmpty();
+    s->cli->setPreviousSecret(migrating ? m_prevCliSecret : QString());
     if (!s->store->isOpen()) {
         const int hrc = ensureSessionHistory(s);
         if (hrc != SC_OK) {
@@ -2625,8 +2625,9 @@ void MainWindow::connectSession(AccountSession *s)
     s->statusText = tr("Connecting");
     refreshSessionStatus(s);
 
-    s->cli->queryVersion([this, s, kind, gen](const SignalCli::Result &r, const QString &version) {
-        if (gen != s->connectGen) return;
+    s->cli->queryVersion([this, key = s->key, kind, gen, migrating](const SignalCli::Result &r, const QString &version) {
+        AccountSession *s = session(key);
+        if (!s || gen != s->connectGen || s->removing || m_wiping) return;
         if (!r.ok) {
             s->status = QStringLiteral("error");
             s->statusText = tr("Error");
@@ -2669,8 +2670,9 @@ void MainWindow::connectSession(AccountSession *s)
 
         // The backend program may know more accounts than the registry (for example after
         // updating from an older version). Listed accounts are offered, removed ones stay out.
-        s->cli->queryAccounts([this, s, kind, gen](const SignalCli::Result &r, const QStringList &accounts) {
-            if (gen != s->connectGen) return;
+        s->cli->queryAccounts([this, key = s->key, kind, gen, migrating](const SignalCli::Result &r, const QStringList &accounts) {
+            AccountSession *s = session(key);
+            if (!s || gen != s->connectGen || s->removing || m_wiping) return;
             if (!r.ok && accounts.isEmpty()) {
                 s->status = QStringLiteral("error");
                 s->statusText = tr("Error");
@@ -2680,6 +2682,23 @@ void MainWindow::connectSession(AccountSession *s)
                 return;
             }
             s->cli->start(s->accountId);
+            if (m_pendingRekey.contains(s->key)) {
+                // A responding daemon has opened the account. Verify a fresh
+                // process with only the new secret before retiring the old one.
+                s->cli->call(QStringLiteral("listContacts"), {},
+                             [this, key = s->key, gen, migrating](const QJsonValue &, const QString &error) {
+                    AccountSession *current = session(key);
+                    if (!current || current->connectGen != gen || m_wiping || !error.isEmpty()) return;
+                    if (migrating) {
+                        QTimer::singleShot(0, this, [this, key, gen] {
+                            AccountSession *next = session(key);
+                            if (next && next->connectGen == gen && !m_wiping) connectSession(next, true);
+                        });
+                    } else {
+                        backendRotationComplete(key);
+                    }
+                });
+            }
             s->status = QStringLiteral("connected");
             s->statusText = tr("Connected");
             s->connected = true;
@@ -2723,7 +2742,7 @@ void MainWindow::connectBackend(Backends::Kind kind)
     probe.stop();
     probe.setExecutable(path);
     probe.setSecret(m_historySecret);
-    if (!m_prevCliSecret.isEmpty()) probe.setPreviousSecret(m_prevCliSecret);
+    probe.setPreviousSecret(QString());
     const int gen = ++connectGenOf(kind);
     probe.queryVersion([this, kind, gen](const SignalCli::Result &r, const QString &version) {
         if (gen != connectGenOf(kind)) return;
@@ -2883,7 +2902,7 @@ void MainWindow::linkDevice()
     // `corvus-cli link` adds a new account without touching the linked ones. Ask the
     // backend which accounts exist now and add the ones not in the registry yet.
     primary.setSecret(m_historySecret);
-    primary.setPreviousSecret(m_prevCliSecret);
+    primary.setPreviousSecret(QString());
     primary.queryAccounts([this](const SignalCli::Result &r, const QStringList &accounts) {
         QStringList added;
         for (const QString &account : accounts) {
@@ -4040,20 +4059,7 @@ void MainWindow::leaveIrcChannelNow(const QString &key, const QString &reason)
                                  tr("Could not leave the channel: %1").arg(err.toHtmlEscaped()));
             return;
         }
-        m_leftGroups.insert(key);
-        if (m_current == key) {
-            m_current.clear();
-            m_input->clear();
-            m_replyQuote = Quote();
-            m_pendingFiles.clear();
-            m_pendingGifAnalyticsUrl.clear();
-            updateReplyBar();
-            updateAttachBar();
-            updateRecordingUi();
-            updateTypingIndicator();
-            updateSafetyBar();
-            updateMatrixInviteBar();
-        }
+        closeLeftGroup(key);
         refreshGroups({}, session(accountKey));
         refreshList();
         showConversation();
@@ -4185,20 +4191,7 @@ void MainWindow::leaveXmppRoomNow(const QString &key)
                                  tr("Could not leave the room: %1").arg(err.toHtmlEscaped()));
             return;
         }
-        m_leftGroups.insert(key);
-        if (m_current == key) {
-            m_current.clear();
-            m_input->clear();
-            m_replyQuote = Quote();
-            m_pendingFiles.clear();
-            m_pendingGifAnalyticsUrl.clear();
-            updateReplyBar();
-            updateAttachBar();
-            updateRecordingUi();
-            updateTypingIndicator();
-            updateSafetyBar();
-            updateMatrixInviteBar();
-        }
+        closeLeftGroup(key);
         refreshGroups({}, session(accountKey));
         refreshList();
         showConversation();
@@ -4367,20 +4360,7 @@ void MainWindow::leaveTelegramRoom(const QString &key)
                                  tr("Could not leave the group: %1").arg(err.toHtmlEscaped()));
             return;
         }
-        m_leftGroups.insert(key);
-        if (m_current == key) {
-            m_current.clear();
-            m_input->clear();
-            m_replyQuote = Quote();
-            m_pendingFiles.clear();
-            m_pendingGifAnalyticsUrl.clear();
-            updateReplyBar();
-            updateAttachBar();
-            updateRecordingUi();
-            updateTypingIndicator();
-            updateSafetyBar();
-            updateMatrixInviteBar();
-        }
+        closeLeftGroup(key);
         refreshGroups({}, session(accountKey));
         refreshList();
         showConversation();
@@ -4902,6 +4882,24 @@ void MainWindow::onBackendVerification(const QJsonObject &update)
     }
 }
 
+void MainWindow::closeLeftGroup(const QString &key)
+{
+    m_leftGroups.insert(key);
+    if (m_current == key) {
+        m_current.clear();
+        m_input->clear();
+        m_replyQuote = Quote();
+        m_pendingFiles.clear();
+        m_pendingGifAnalyticsUrl.clear();
+        updateReplyBar();
+        updateAttachBar();
+        updateRecordingUi();
+        updateTypingIndicator();
+        updateSafetyBar();
+        updateMatrixInviteBar();
+    }
+}
+
 void MainWindow::openGroupSettings(const QString &key)
 {
     const auto it = m_convs.constFind(key);
@@ -4929,8 +4927,10 @@ void MainWindow::openGroupSettings(const QString &key)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &GroupDialog::groupChanged, this, [this, groupAccount] { refreshGroups({}, session(groupAccount)); });
     connect(dialog, &GroupDialog::groupLeft, this, [this, key, groupAccount] {
-        const QString title = m_convs.contains(key) ? m_convs.value(key).title : tr("the group");
+        closeLeftGroup(key);
         refreshGroups({}, session(groupAccount));
+        refreshList();
+        showConversation();
     });
     dialog->show();
 }
@@ -5202,7 +5202,7 @@ void MainWindow::joinGroupByLink(const QString &accountKey)
 
 // ------------------------------------------------- Encrypted history
 
-int MainWindow::ensureSessionHistory(AccountSession *s)
+int MainWindow::ensureSessionHistory(AccountSession *s, const QString &secret)
 {
     if (!s || !s->store) return SC_ERR_ARG;
     m_convs.setAccount(s->accountId);
@@ -5210,69 +5210,26 @@ int MainWindow::ensureSessionHistory(AccountSession *s)
     const QString path = Accounts::historyPathFor(s->key);
     if (HistoryStore::exists(path)) {
         QJsonArray records;
-        const int rc = s->store->open(path, m_historySecret, &records);
+        const int rc = s->store->open(path, secret, &records);
         if (rc != SC_OK) return rc;
         loadHistory(s->key, records);
         return SC_OK;
     }
-    return s->store->create(path, m_historySecret);
+    return s->store->create(path, secret);
 }
 
-// Splits an old single history.corvus into one file per account. Records are routed
-// by the old backend heuristic (Matrix keys start with @ or g:!, everything else is
-// Signal); their keys are qualified with the account key before they are written.
-bool MainWindow::migrateLegacyHistory(const QString &secret)
+// Rust resolves ownership and verifies the complete conversion before retiring the legacy file.
+bool MainWindow::migrateLegacyHistory(const QString &secret, const QByteArray &chats)
 {
-    const QString legacy = Accounts::legacyHistoryPath();
-    if (!HistoryStore::exists(legacy)) return true;
-    QJsonArray records;
-    HistoryStore reader;
-    const int rc = reader.open(legacy, secret, &records);
-    if (rc != SC_OK) return true; // handled by the normal open path below
-    reader.close();
-
-    QHash<QString, QJsonArray> perAccount;
-    for (const QJsonValue &v : records) {
-        const QJsonObject o = v.toObject();
-        const QString local = o.value(QStringLiteral("c")).toString();
-        if (local.isEmpty()) continue;
-        const QString backend = Accounts::backendOfConversation(local);
-        // Target: the primary account of that backend (or the legacy remembered one).
-        QString target;
-        AccountSession *chosen = nullptr;
-        QString remembered = QSettings().value(Backends::accountKey(backendKind(backend))).toString();
-        for (const QString &key : m_sessionOrder) {
-            AccountSession *s = session(key);
-            if (!s || s->backend != backend) continue;
-            if (!chosen) chosen = s;
-            if (!remembered.isEmpty() && s->accountId == remembered) { chosen = s; break; }
-        }
-        if (!chosen) continue;
-        target = chosen->key;
-        perAccount[target].append(Accounts::qualifyRecord(o, target));
+    const int rc = HistoryStore::migrate(Accounts::legacyHistoryPath(), secret, Accounts::legacyRoutes(chats));
+    if (rc != SC_OK) {
+        QMessageBox::critical(this, tr("Chat history"),
+                              tr("Corvus could not verify the migration of every conversation. "
+                                 "The original history was kept. Check the registered accounts and existing "
+                                 "history files before trying again."));
+        return false;
     }
-    if (perAccount.isEmpty()) return false;
-
-    for (auto it = perAccount.cbegin(); it != perAccount.cend(); ++it) {
-        const QString accountKey = it.key();
-        const QString path = Accounts::historyPathFor(accountKey);
-        const QString temp = path + QStringLiteral(".migrate");
-        QFile::remove(temp);
-        HistoryStore writer;
-        int wrc = writer.create(temp, secret);
-        if (wrc != SC_OK) return false;
-        QJsonArray localized;
-        for (const QJsonValue &v : it.value()) localized.append(Accounts::localizeRecord(v.toObject(), accountKey));
-        wrc = writer.rewrite(localized);
-        writer.close();
-        if (wrc != SC_OK) {
-            QFile::remove(temp);
-            return false;
-        }
-        QFile::remove(path);
-        if (!QFile::rename(temp, path)) return false;
-    }
-    QFile::remove(legacy);
+    Accounts::clearLegacySettings();
     return true;
 }
 
@@ -5308,14 +5265,20 @@ bool MainWindow::unlockHistory()
             return false;
     }
 
-    auto openAll = [this, legacyExists](const QString &secret) -> bool {
+    QByteArray legacyChats;
+    auto probeSecret = [&](const QString &secret) {
+        if (legacyExists) return HistoryStore::legacyChats(legacyPath, secret, legacyChats);
+        HistoryStore probe;
+        return probe.open(firstPath, secret, nullptr);
+    };
+    auto openAll = [this, legacyExists, &legacyChats](const QString &secret) -> bool {
         m_historySecret = secret;
-        if (legacyExists && !migrateLegacyHistory(secret)) return false;
+        if (legacyExists && !migrateLegacyHistory(secret, legacyChats)) return false;
         for (AccountSession *s : sessions()) {
             const int rc = ensureSessionHistory(s);
             if (rc != SC_OK) {
                 QMessageBox::critical(this, tr("Chat history"),
-                                      tr("%1\n\nFile: %2\n\nMove or delete the file to start with a new history.")
+                                      tr("%1\n\nFile: %2\n\nKeep the original file and its credentials safe until the problem is resolved.")
                                           .arg(HistoryStore::errorText(rc), Accounts::historyPathFor(s->key)));
                 return false;
             }
@@ -5326,11 +5289,8 @@ bool MainWindow::unlockHistory()
     if (exists && settings.value(QStringLiteral("historyProtectionMode")).toString().isEmpty()) {
         if (HistoryKeychain::isAvailable()) {
             const HistoryKeychain::LoadResult loaded = HistoryKeychain::load([&](const QString &secret) {
-                HistoryStore probe;
-                QJsonArray records;
                 QApplication::setOverrideCursor(Qt::WaitCursor);
-                const int rc = probe.open(firstPath, secret, &records);
-                probe.close();
+                const int rc = probeSecret(secret);
                 QApplication::restoreOverrideCursor();
                 return rc == SC_OK;
             });
@@ -5338,13 +5298,7 @@ bool MainWindow::unlockHistory()
                 m_historyProtectionMode = QStringLiteral("keychain");
                 settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
                 settings.sync();
-                if (!migrateLegacyHistory(loaded.secret)) return false;
-                // The legacy file may have been consumed; reload all files with the same secret.
-                m_historySecret = loaded.secret;
-                for (AccountSession *s : sessions()) {
-                    if (ensureSessionHistory(s) != SC_OK) return false;
-                }
-                return true;
+                return openAll(loaded.secret);
             }
         }
         m_historyProtectionMode = QStringLiteral("passphrase");
@@ -5361,11 +5315,8 @@ bool MainWindow::unlockHistory()
             int probeRc = SC_OK;
             int fatalRc = SC_OK;
             const HistoryKeychain::LoadResult loaded = HistoryKeychain::load([&](const QString &secret) {
-                HistoryStore probe;
-                QJsonArray records;
                 QApplication::setOverrideCursor(Qt::WaitCursor);
-                probeRc = probe.open(firstPath, secret, &records);
-                probe.close();
+                probeRc = probeSecret(secret);
                 QApplication::restoreOverrideCursor();
                 if (probeRc != SC_OK && probeRc != SC_ERR_WRONG_PASSPHRASE && fatalRc == SC_OK)
                     fatalRc = probeRc;
@@ -5386,7 +5337,6 @@ bool MainWindow::unlockHistory()
         } else {
             QString secret;
             QString error;
-            bool createdNewSecret = false;
             // The backend data (accounts, sessions, contacts) shares this secret even
             // before the first account creates a history file. Reuse an existing
             // keychain entry so a restart does not generate a new secret.
@@ -5406,25 +5356,10 @@ bool MainWindow::unlockHistory()
                                           tr("Could not save the history key in the system keychain:\n%1").arg(error));
                     return false;
                 }
-                createdNewSecret = true;
             }
-            QApplication::setOverrideCursor(Qt::WaitCursor);
-            const int rc = ensureSessionHistory(sessions().isEmpty() ? nullptr : sessions().first());
-            QApplication::restoreOverrideCursor();
-            if (rc != SC_OK) {
-                if (rc == SC_ERR_ARG) {
-                    // No account yet, so there is no history file to create. Keep the
-                    // keychain entry for the backend data and for the next start.
-                    m_historySecret = secret;
-                    settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
-                    settings.sync();
-                    return true;
-                }
-                if (createdNewSecret) HistoryKeychain::clear(error);
-                QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(rc));
-                return false;
-            }
-            m_historySecret = secret;
+            // A partial setup can already have created a file or a backend keyring.
+            // Keep its key available on failure and use it for every registered account.
+            if (!openAll(secret)) return false;
             settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
             settings.sync();
             if (settings.status() != QSettings::NoError) {
@@ -5444,12 +5379,9 @@ bool MainWindow::unlockHistory()
         QApplication::setOverrideCursor(Qt::WaitCursor);
         int rc = SC_OK;
         if (exists) {
-            HistoryStore probe;
-            QJsonArray records;
-            rc = probe.open(firstPath, dlg.passphrase(), &records);
-            probe.close();
+            rc = probeSecret(dlg.passphrase());
         } else if (!sessions().isEmpty()) {
-            rc = ensureSessionHistory(sessions().first());
+            rc = ensureSessionHistory(sessions().first(), dlg.passphrase());
         }
         QApplication::restoreOverrideCursor();
 
@@ -5461,40 +5393,14 @@ bool MainWindow::unlockHistory()
                 QMessageBox::warning(this, tr("Chat history"),
                                      tr("Could not save the history protection setting."));
             }
-            m_historySecret = dlg.passphrase();
-            if (!exists) {
-                // ensureSessionHistory already loaded the ones it created; open the rest.
-                for (AccountSession *s : sessions()) {
-                    if (!s->store->isOpen()) {
-                        const int orc = ensureSessionHistory(s);
-                        if (orc != SC_OK) {
-                            QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(orc));
-                            return false;
-                        }
-                    }
-                }
-                return true;
-            }
-            if (!migrateLegacyHistory(dlg.passphrase())) {
-                QMessageBox::critical(this, tr("Chat history"), tr("The old history file could not be converted."));
-                return false;
-            }
-            for (AccountSession *s : sessions()) {
-                if (s->store->isOpen()) s->store->close();
-                const int orc = ensureSessionHistory(s);
-                if (orc != SC_OK) {
-                    QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(orc));
-                    return false;
-                }
-            }
-            return true;
+            return openAll(dlg.passphrase());
         }
         if (rc == SC_ERR_WRONG_PASSPHRASE) {
             error = HistoryStore::errorText(rc);
             continue;
         }
         QMessageBox::critical(this, tr("Chat history"),
-                              tr("%1\n\nFile: %2\n\nMove or delete the file to start with a new history.")
+                              tr("%1\n\nFile: %2\n\nKeep the original file and its credentials safe until the problem is resolved.")
                                   .arg(HistoryStore::errorText(rc), firstPath));
         return false;
     }
@@ -5687,181 +5593,189 @@ void MainWindow::setNickname(const QString &key, const QString &nickname)
     if (m_current == key || m_convs.value(m_current).isGroup) showConversation(true);
 }
 
+bool MainWindow::finishHistoryRotation()
+{
+    QSettings settings;
+    const QString state = settings.value(QStringLiteral("historyRotation")).toString();
+    if (state.isEmpty()) return true;
+    if ((state == QLatin1String("commit") || state == QLatin1String("rollback")) &&
+        HistoryStore::finishRotation(Accounts::historyDir(), state == QLatin1String("commit")) == SC_OK) {
+        settings.remove(QStringLiteral("historyRotation"));
+        settings.sync();
+        if (settings.status() == QSettings::NoError) return true;
+    }
+    QMessageBox::critical(this, tr("Chat history"),
+                          tr("The protection change is incomplete. Keep the history files and keychain entries. "
+                             "Check storage permissions and restart Corvus to retry."));
+    return false;
+}
+
+void MainWindow::resumeBackendRotation()
+{
+    QSettings settings;
+    m_pendingRekey = settings.value(QStringLiteral("pendingRekey")).toStringList();
+    if (m_pendingRekey.isEmpty()) {
+        if (settings.value(QStringLiteral("retireKeychain")).toBool()) backendRotationComplete(QString());
+        return;
+    }
+    if (settings.value(QStringLiteral("retireKeychain")).toBool()) {
+        const auto previous = HistoryKeychain::load();
+        if (previous.found) m_prevCliSecret = previous.secret;
+    } else {
+        // Never persist a user's passphrase to resume an interrupted transition.
+        m_prevCliSecret = QInputDialog::getText(this, tr("Complete protection change"),
+            tr("Some accounts still need to update their local credentials. Enter the previous history "
+               "passphrase, or cancel to try the current credential alone."), QLineEdit::Password);
+    }
+}
+
+void MainWindow::backendRotationComplete(const QString &accountKey)
+{
+    if (!accountKey.isEmpty() && !m_pendingRekey.removeAll(accountKey)) return;
+    if (AccountSession *s = session(accountKey)) s->cli->setPreviousSecret(QString());
+    QSettings settings;
+    settings.setValue(QStringLiteral("pendingRekey"), m_pendingRekey);
+    settings.sync();
+    if (!m_pendingRekey.isEmpty() || settings.status() != QSettings::NoError) return;
+    m_prevCliSecret.clear();
+    if (settings.value(QStringLiteral("retireKeychain")).toBool() &&
+        m_historyProtectionMode == QLatin1String("passphrase")) {
+        QString error;
+        if (HistoryKeychain::clear(error))
+            settings.remove(QStringLiteral("retireKeychain"));
+        else
+            QMessageBox::warning(this, tr("Chat history"), tr("The previous system key could not be removed. "
+                                                              "Corvus will retry at the next start."));
+    }
+}
+
 void MainWindow::changeHistoryProtection()
 {
-    auto changeAll = [this](const QString &oldSecret, const QString &newSecret) -> int {
-        QList<HistoryStore *> changed;
-        for (AccountSession *s : sessions()) {
-            if (!s->store || !s->store->isOpen()) continue;
-            const int rc = s->store->changePassphrase(oldSecret, newSecret);
-            if (rc != SC_OK) {
-                for (HistoryStore *done : changed) done->changePassphrase(newSecret, oldSecret);
-                return rc;
-            }
-            changed.append(s->store);
-        }
-        if (changed.isEmpty() && m_store.isOpen()) {
-            const int rc = m_store.changePassphrase(oldSecret, newSecret);
-            if (rc != SC_OK) return rc;
-        }
-        return SC_OK;
-    };
-    auto rollbackAll = [this](const QString &newSecret, const QString &oldSecret) {
-        for (AccountSession *s : sessions())
-            if (s->store && s->store->isOpen()) s->store->changePassphrase(newSecret, oldSecret);
-        if (m_store.isOpen()) m_store.changePassphrase(newSecret, oldSecret);
-    };
-
+    QSettings settings;
+    if (!m_pendingRekey.isEmpty() || settings.contains(QStringLiteral("historyRotation")) ||
+        settings.value(QStringLiteral("retireKeychain")).toBool()) {
+        QMessageBox::warning(this, tr("Chat history"), tr("Finish the previous change first. Reconnect all "
+                                                         "accounts, including disabled ones, and restart Corvus."));
+        return;
+    }
     QMessageBox choice(this);
     choice.setWindowTitle(tr("Chat history protection"));
-    choice.setText(tr("Choose how to protect the encrypted chat history."));
+    choice.setText(tr("Choose how to protect the encrypted chat history. Keep your previous credential "
+                      "until all accounts have reconnected."));
     QPushButton *keychain = choice.addButton(tr("System keychain"), QMessageBox::AcceptRole);
     QPushButton *passphrase = choice.addButton(tr("Passphrase"), QMessageBox::ActionRole);
     choice.addButton(QMessageBox::Cancel);
-    choice.setDefaultButton(m_historyProtectionMode == QLatin1String("keychain") ? keychain : passphrase);
+    const bool wasKeychain = m_historyProtectionMode == QLatin1String("keychain");
+    choice.setDefaultButton(wasKeychain ? keychain : passphrase);
     choice.exec();
-
     const bool useKeychain = choice.clickedButton() == keychain;
-    if (!useKeychain && choice.clickedButton() != passphrase) return;
-    if (useKeychain == (m_historyProtectionMode == QLatin1String("keychain"))) return;
-
-    QString error;
-    if (useKeychain) {
-        if (!HistoryKeychain::isAvailable()) {
-            QMessageBox::warning(this, tr("Chat history"),
-                                 tr("No system keychain is available."));
-            return;
-        }
-        for (;;) {
-            PassphraseDialog oldDialog(PassphraseDialog::Unlock, this);
-            if (!error.isEmpty()) oldDialog.setError(error);
-            if (oldDialog.exec() != QDialog::Accepted) return;
-
-            const QString newSecret = HistoryKeychain::generateSecret();
-            if (!HistoryKeychain::save(newSecret, error)) {
-                QMessageBox::critical(this, tr("Chat history"), error);
-                return;
-            }
-            QApplication::setOverrideCursor(Qt::WaitCursor);
-            const int rc = changeAll(oldDialog.passphrase(), newSecret);
-            QApplication::restoreOverrideCursor();
-            if (rc == SC_ERR_WRONG_PASSPHRASE) {
-                HistoryKeychain::clear(error);
-                error = HistoryStore::errorText(rc);
-                continue;
-            }
-            if (rc != SC_OK) {
-                HistoryKeychain::clear(error);
-                QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(rc));
-                return;
-            }
-
-            QSettings settings;
-            settings.setValue(QStringLiteral("historyProtectionMode"), QStringLiteral("keychain"));
-            settings.sync();
-            if (settings.status() != QSettings::NoError) {
-                const int rollbackRc = changeAll(newSecret, oldDialog.passphrase());
-                if (rollbackRc != SC_OK) {
-                    m_historyProtectionMode = QStringLiteral("keychain");
-                    settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
-                    settings.sync();
-                    QMessageBox::critical(this, tr("Chat history"),
-                                          tr("The history key was changed, but the protection setting could not be saved. "
-                                             "The keychain entry was retained so the history remains accessible."));
-                    return;
-                }
-                HistoryKeychain::clear(error);
-                QMessageBox::critical(this, tr("Chat history"),
-                                      tr("Could not save the history protection setting."));
-                return;
-            }
-            m_historyProtectionMode = QStringLiteral("keychain");
-            // The backend's keyring (encrypted sessions, contacts, attachments) is re-wrapped
-            // with the new secret on its next start; until then the old secret is passed along.
-            m_prevCliSecret = oldDialog.passphrase();
-            m_historySecret = newSecret;
-            for (const Backends::Kind kind : Backends::all()) {
-                cliFor(kind).setSecret(m_historySecret);
-                cliFor(kind).setPreviousSecret(m_prevCliSecret);
-            }
-            QMessageBox::information(this, tr("Chat history"),
-                                     tr("The history is now protected by the system keychain."));
-            return;
-        }
-    }
-
-    if (m_historyProtectionMode == QLatin1String("keychain")) {
-        HistoryKeychain::LoadResult loaded = HistoryKeychain::load([this](const QString &secret) {
-            return m_historySecret.isEmpty() || secret == m_historySecret;
-        });
-        if (!loaded.found && !m_historySecret.isEmpty()) {
-            // The open history is the source of truth for its current key.
-            loaded.found = true;
-            loaded.secret = m_historySecret;
-        }
-        if (!loaded.found) {
-            const QString message = loaded.error.isEmpty()
-                ? QStringLiteral("The keychain key did not unlock this history.")
-                : loaded.error;
-            QMessageBox::critical(this, tr("Chat history"), message);
-            return;
-        }
-        const QString oldSecret = loaded.secret;
-        PassphraseDialog newDialog(PassphraseDialog::Create, this);
-        if (newDialog.exec() != QDialog::Accepted) return;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const int rc = changeAll(oldSecret, newDialog.passphrase());
-        QApplication::restoreOverrideCursor();
-        if (rc != SC_OK) {
-            QMessageBox::critical(this, tr("Chat history"), HistoryStore::errorText(rc));
-            return;
-        }
-        QSettings settings;
-        settings.setValue(QStringLiteral("historyProtectionMode"), QStringLiteral("passphrase"));
-        settings.sync();
-        if (settings.status() != QSettings::NoError) {
-            rollbackAll(newDialog.passphrase(), oldSecret);
-            QMessageBox::critical(this, tr("Chat history"),
-                                  tr("Could not save the history protection setting."));
-            return;
-        }
-        m_historyProtectionMode = QStringLiteral("passphrase");
-        if (!HistoryKeychain::clear(error))
-            QMessageBox::warning(this, tr("Chat history"), error);
-        m_prevCliSecret = oldSecret;
-        m_historySecret = newDialog.passphrase();
-        for (const Backends::Kind kind : Backends::all()) {
-            cliFor(kind).setSecret(m_historySecret);
-            cliFor(kind).setPreviousSecret(m_prevCliSecret);
-        }
-        QMessageBox::information(this, tr("Chat history"),
-                                 tr("The history is now protected by your passphrase."));
+    if ((!useKeychain && choice.clickedButton() != passphrase) || (useKeychain && wasKeychain)) return;
+    if (useKeychain && !HistoryKeychain::isAvailable()) {
+        QMessageBox::warning(this, tr("Chat history"), tr("No system keychain is available."));
         return;
     }
 
+    const QString oldSecret = m_historySecret;
+    QString newSecret;
+    PassphraseDialog dialog(wasKeychain ? PassphraseDialog::Create :
+                            (useKeychain ? PassphraseDialog::Unlock : PassphraseDialog::Change), this);
     for (;;) {
-        PassphraseDialog dlg(PassphraseDialog::Change, this);
-        if (!error.isEmpty()) dlg.setError(error);
-        if (dlg.exec() != QDialog::Accepted) return;
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        const int rc = changeAll(dlg.oldPassphrase(), dlg.passphrase());
-        QApplication::restoreOverrideCursor();
-        if (rc == SC_OK) {
-            m_prevCliSecret = dlg.oldPassphrase();
-            m_historySecret = dlg.passphrase();
-            for (const Backends::Kind kind : Backends::all()) {
-                cliFor(kind).setSecret(m_historySecret);
-                cliFor(kind).setPreviousSecret(m_prevCliSecret);
-            }
-            QMessageBox::information(this, tr("Chat history"), tr("The passphrase has been changed."));
-            return;
-        }
-        error = HistoryStore::errorText(rc);
-        if (rc != SC_ERR_WRONG_PASSPHRASE) {
-            QMessageBox::critical(this, tr("Chat history"), error);
-            return;
-        }
+        if (dialog.exec() != QDialog::Accepted || m_wiping || m_locked) return;
+        if (wasKeychain || (useKeychain ? dialog.passphrase() : dialog.oldPassphrase()) == oldSecret) break;
+        dialog.setError(tr("The current passphrase is wrong."));
     }
+    newSecret = useKeychain ? HistoryKeychain::generateSecret() : dialog.passphrase();
+    if (newSecret.isEmpty() || newSecret == oldSecret) return;
+    const QString dir = Accounts::historyDir();
+    if (!QDir(dir).entryList({QStringLiteral("history*.corvus.rollback")}, QDir::AllEntries | QDir::Hidden |
+                             QDir::System).isEmpty()) {
+        QMessageBox::critical(this, tr("Chat history"), tr("A previous rollback file still exists. "
+                                                         "Keep it safe and resolve the previous change first."));
+        return;
+    }
+    QString error;
+    if (wasKeychain && !HistoryKeychain::load([&](const QString &key) { return key == oldSecret; }).found) {
+        QMessageBox::warning(this, tr("Chat history"), tr("The current system key could not be verified."));
+        return;
+    }
+    if (useKeychain && (!HistoryKeychain::save(newSecret, error) ||
+        !HistoryKeychain::load([&](const QString &key) { return key == newSecret; }).found)) {
+        QMessageBox::critical(this, tr("Chat history"), tr("The new system key could not be saved and verified."));
+        return;
+    }
+    if (m_wiping || m_locked) return;
+    flushStaged();
+    settings.setValue(QStringLiteral("historyRotation"), QStringLiteral("rollback"));
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        QMessageBox::critical(this, tr("Chat history"), tr("Could not save the history protection setting."));
+        return;
+    }
+
+    // No nested event loop while writers are closed. QSettings commits mode
+    // and decision together. A restart before that point restores every original.
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QList<QPair<HistoryStore *, QString>> writers;
+    QStringList pending;
+    for (AccountSession *s : sessions()) {
+        pending.append(s->key);
+        if (s->store && s->store->isOpen()) writers.append({s->store, Accounts::historyPathFor(s->key)});
+    }
+    if (m_store.isOpen()) writers.append({&m_store, historyPath()});
+    for (const auto &writer : writers) writer.first->close();
+    const int rc = HistoryStore::rotate(dir, oldSecret, newSecret);
+    const QString mode = useKeychain ? QStringLiteral("keychain") : QStringLiteral("passphrase");
+    if (rc == SC_OK) {
+        settings.setValue(QStringLiteral("historyProtectionMode"), mode);
+        settings.setValue(QStringLiteral("pendingRekey"), pending);
+        settings.setValue(QStringLiteral("retireKeychain"), wasKeychain);
+        settings.setValue(QStringLiteral("historyRotation"), QStringLiteral("commit"));
+        settings.sync();
+    }
+    const bool committed = rc == SC_OK && settings.status() == QSettings::NoError;
+    if (!committed) {
+        settings.setValue(QStringLiteral("historyRotation"), QStringLiteral("rollback"));
+        settings.setValue(QStringLiteral("historyProtectionMode"), m_historyProtectionMode);
+        settings.remove(QStringLiteral("pendingRekey"));
+        settings.remove(QStringLiteral("retireKeychain"));
+        settings.sync();
+    }
+    bool ready = finishHistoryRotation();
+    for (const auto &writer : writers) {
+        if (ready && writer.first->open(writer.second, committed ? newSecret : oldSecret, nullptr) != SC_OK)
+            ready = false;
+    }
+    QApplication::restoreOverrideCursor();
+    if (!ready) {
+        QMessageBox::critical(this, tr("Chat history"), tr("The history could not be reopened. "
+                                                         "Keep both credentials and restart Corvus."));
+        quitApplication();
+        return;
+    }
+    if (!committed) {
+        if (useKeychain) HistoryKeychain::clear(error);
+        QMessageBox::critical(this, tr("Chat history"), tr("The protection change failed. "
+                                                        "The original histories were restored."));
+        return;
+    }
+
+    m_historyProtectionMode = mode;
+    m_historySecret = newSecret;
+    m_pendingRekey = pending;
+    m_prevCliSecret = oldSecret;
+    for (SignalCli *client : {&m_cli, &m_matrixCli, &m_ircCli, &m_xmppCli, &m_telegramCli}) {
+        client->setSecret(newSecret);
+        client->setPreviousSecret(QString());
+    }
+    for (AccountSession *s : sessions()) {
+        s->cli->setSecret(newSecret);
+        s->cli->setPreviousSecret(QString());
+        if (s->enabled) connectSession(s);
+    }
+    if (pending.isEmpty()) backendRotationComplete(QString());
+    QMessageBox::information(this, tr("Chat history"),
+                             tr("History protection changed. Keep your previous credential until all accounts "
+                                "have reconnected with the new one."));
 }
 
 void MainWindow::deleteConversation(const QString &key)
@@ -6850,7 +6764,7 @@ void MainWindow::flagSafetyChange(const QString &convKey, const SafetyChange &ch
     m_safetyChanged.insert(convKey, change);
     if (convKey == m_current)
         updateSafetyBar();
-    refreshList();
+    updateConversationRow(convKey);
 }
 
 void MainWindow::dismissSafetyChange(const QString &convKey)
@@ -6860,7 +6774,7 @@ void MainWindow::dismissSafetyChange(const QString &convKey)
     setKnownSafetyNumber(convKey, it->recipient, it->digits); // accepted: only a further change warns again
     m_safetyChanged.remove(convKey);
     updateSafetyBar();
-    refreshList();
+    updateConversationRow(convKey);
 }
 
 void MainWindow::onSafetyVerified(const QString &convKey, const QString &recipient, const QString &digits)
@@ -6868,7 +6782,7 @@ void MainWindow::onSafetyVerified(const QString &convKey, const QString &recipie
     setKnownSafetyNumber(convKey, recipient, digits);
     if (m_safetyChanged.remove(convKey)) {
         updateSafetyBar();
-        refreshList();
+        updateConversationRow(convKey);
     }
 }
 
@@ -8927,7 +8841,6 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env, const QString &accountKey
     if (m.quote.valid) m.quote.authorKey = resolveKey(m.quote.authorKey);
 
     if (!pe.outgoing) {
-        checkIdentities(srcKey); // a new key becomes known when its first message arrives
         QString display = m_convs.contains(srcKey) ? m_convs.value(srcKey).title : QString();
         if (display.isEmpty()) display = pe.srcName.isEmpty() ? pe.src : pe.srcName;
         m.sender = display;
@@ -9013,7 +8926,11 @@ void MainWindow::onEnvelopeNow(const QJsonObject &env, const QString &accountKey
     // Even if signal-cli replays a message that is already in local history, acknowledging it
     // while its conversation is open is correct and prevents a stale unread state on the sender.
     if (!pe.outgoing) queueReadReceipt(key, m.ts(), m.authorKey, m.viewOnce);
-    if (!addMessage(key, m, title, group)) return;
+    const bool inserted = addMessage(key, m, title, group);
+    // The first incoming message creates the row that the identity check needs.
+    if (!pe.outgoing && Backends::kindOfConversation(key) == Backends::Kind::Signal)
+        checkIdentities(group ? srcKey : key);
+    if (!inserted) return;
     if (!pe.outgoing && !group && !pe.srcName.isEmpty()) learnName(key, pe.srcName);
     if (!pe.outgoing) {
         alertIncoming(key, m);
@@ -11365,6 +11282,7 @@ void MainWindow::openAttachment(int msgIdx, int attIdx)
                                      .arg(viewerName.toHtmlEscaped()));
             return;
         }
+        if (!AttachmentUtil::isSafeToOpen(att, true)) return;
         if (!m_tmp.isValid()) {
             QMessageBox::warning(this, tr("Attachment"), tr("No temporary directory available."));
             return;
@@ -11447,6 +11365,11 @@ void MainWindow::toggleAudioAttachment(int msgIdx, int attIdx)
         m_audioLoading = false;
         m_audioPositionMs = 0;
         m_audioDurationMs = 0;
+        // A missing audio service should not block startup or history unlock.
+        if (!m_audioOutput) {
+            m_audioOutput = new QAudioOutput(this);
+            m_audioPlayer->setAudioOutput(m_audioOutput);
+        }
         m_audioPlayer->setSource(QUrl::fromLocalFile(path));
         m_audioPlayer->play();
         updateAudioPlaybackView();
@@ -11753,14 +11676,20 @@ void MainWindow::enableAccount(const QString &accountKey, bool on)
 void MainWindow::removeAccountKey(const QString &accountKey)
 {
     AccountSession *s = session(accountKey);
-    if (!s) return;
+    if (!s || !s->cli || s->removing || m_wiping) return;
     const auto kind = backendKind(s->backend);
     const QString account = s->accountId;
     const QString program = Backends::resolve(kind);
+    if (QSettings().value(QStringLiteral("accounts/pendingCleanup/") + accountKey).toBool()) {
+        if (QMessageBox::question(this, tr("Remove account"), tr("Retry deleting this account's local history?"),
+                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
+            finishAccountRemoval(kind, account);
+        return;
+    }
     if (program.isEmpty()) {
         const auto answer = QMessageBox::warning(
             this, tr("Remove %1 account").arg(Backends::name(kind)),
-            tr("The %1 program was not found. Remove %2 from the list anyway? Its local chat history on this computer is deleted.")
+            tr("The %1 program was not found. Remove %2 from the list anyway? This deletes its chat history. Backend credentials and attachments may remain on this computer.")
                 .arg(Backends::name(kind), SignalCli::maskNumbers(account)),
             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
         if (answer == QMessageBox::Yes) finishAccountRemoval(kind, account);
@@ -11785,25 +11714,29 @@ void MainWindow::removeAccountKey(const QString &accountKey)
                                             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer != QMessageBox::Yes) return;
 
-    if (s->cli) s->cli->stop();
-    auto *p = new QProcess(this);
-    p->setProgram(program);
+    if (session(accountKey) != s || s->removing || m_wiping) return;
+    flushStaged();
+    s->removing = true;
+    ++s->connectGen;
+    s->cli->stop();
+    s->cli->setExecutable(program);
+    s->cli->setSecret(m_historySecret);
+    s->cli->setPreviousSecret(m_pendingRekey.contains(accountKey) ? m_prevCliSecret : QString());
     const QString method = (matrix || irc || xmpp || telegram) ? QStringLiteral("logout") : QStringLiteral("removeAccount");
-    p->setArguments({method, QStringLiteral("-a"), account});
-    p->setProcessEnvironment(SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret));
-    connect(p, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this, p, kind, program, account](int code, QProcess::ExitStatus status) {
-                const QString out = QString::fromUtf8(p->readAllStandardOutput()).trimmed();
-                const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
-                p->deleteLater();
-                finishAccountRemoval(kind, account);
-            });
-    connect(p, &QProcess::errorOccurred, this, [this, p, kind, account](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart) return;
-        p->deleteLater();
+    s->cli->runAsync({method, QStringLiteral("-a"), account}, 60000,
+                     [this, kind, accountKey, account](const SignalCli::Result &result) {
+        AccountSession *current = session(accountKey);
+        if (!current || !current->removing || m_wiping) return;
+        current->removing = false;
+        if (!result.ok) {
+            QMessageBox::warning(this, tr("Account removal failed"),
+                                 tr("The backend did not confirm removal. Your local history and account entry "
+                                    "were kept. Check the backend and retry."));
+            if (session(accountKey) == current && !m_wiping) connectSession(current);
+            return;
+        }
         finishAccountRemoval(kind, account);
     });
-    p->start();
 }
 
 void MainWindow::addBackendAccount(int kindValue)
@@ -12015,12 +11948,34 @@ void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &accoun
 {
     const QString backend = Backends::id(kind);
     const QString key = Accounts::accountKey(backend, account);
+    AccountSession *current = session(key);
+    if (!current || m_wiping) return;
+    ++current->connectGen;
+    if (current->cli) current->cli->stop();
+    if (current->store) current->store->close();
+    QSettings s;
+    const QString pending = QStringLiteral("accounts/pendingCleanup/") + key;
+    s.setValue(pending, true);
+    s.sync();
+    corvus::core::WipeCore cleanup;
+    if (!cleanup.remove_history(Accounts::historyDir(), Accounts::historyFileName(key))) {
+        current->enabled = false;
+        Accounts::setEnabled(key, false);
+        refreshSessionStatus(current);
+        refreshAccountsMenu();
+        QMessageBox::warning(this, tr("Account removal incomplete"),
+                             tr("The history could not be deleted. The account is disabled. "
+                                "Check file permissions and retry removal."));
+        return;
+    }
+    s.remove(pending);
     QStringList mine;
     for (const QString &chat : m_convs.keys())
         if (Accounts::chatAccountKey(chat) == key) mine << chat;
     if (mine.contains(m_editKey)) cancelEdit();
     for (const QString &chat : mine) {
-        for (const Message &m : m_convs.value(chat).msgs) deleteAttachmentFiles(m.attachments, chat);
+        // Successful logout owns backend attachment cleanup. Its RPC process is already stopped.
+        m_safetyChanged.remove(chat);
         m_convs.remove(chat);
         m_drafts.remove(chat);
         m_groupInfos.remove(chat);
@@ -12041,12 +11996,16 @@ void MainWindow::finishAccountRemoval(Backends::Kind kind, const QString &accoun
     deleteSession(key);
     m_telegramHistoryLoaded.remove(key);
     m_telegramFullyImported.remove(key);
-    const QString hist = Accounts::historyPathFor(key);
-    QFile::remove(hist);
-    QFile::remove(hist + QStringLiteral(".tmp"));
-    QFile::remove(hist + QStringLiteral(".migrate"));
     Accounts::remove(key);
-    QSettings s;
+    backendRotationComplete(key);
+    if (kind == Backends::Kind::Signal) {
+        s.remove(QStringLiteral("knownSafetyNumbers/") + key);
+        s.remove(QStringLiteral("knownSafetyNumbers/") + account);
+        if (m_knownSafetyAccount == key) {
+            m_knownSafety.clear();
+            m_knownSafetyAccount.clear();
+        }
+    }
     if (kind == Backends::Kind::Signal || kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp ||
         kind == Backends::Kind::Telegram) {
         QStringList gone = s.value(Backends::removedAccountsKey(kind)).toStringList();
@@ -12140,7 +12099,7 @@ void MainWindow::runBackendLogin(Backends::Kind kind, const QString &homeserver,
     p->setProgram(program);
     p->setArguments({QStringLiteral("login"), QStringLiteral("--homeserver"), homeserver, QStringLiteral("--user"),
                      user});
-    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
+    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret);
     env.insert(QStringLiteral("CORVUS_MATRIX_PASSWORD"), password);
     // The recovery key is as sensitive as the password and opens the older history.
     if (!recoveryKey.isEmpty()) env.insert(QStringLiteral("CORVUS_MATRIX_RECOVERY_KEY"), recoveryKey);
@@ -12199,7 +12158,7 @@ void MainWindow::runIrcLogin(const QString &server, int port, bool tls, const QS
                           tls ? QStringLiteral("--tls") : QStringLiteral("--no-tls")};
     if (!channels.isEmpty()) arguments << QStringLiteral("--channels") << channels.join(QLatin1Char(','));
     p->setArguments(arguments);
-    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
+    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret);
     if (!saslPassword.isEmpty()) env.insert(QStringLiteral("CORVUS_IRC_SASL_PASSWORD"), saslPassword);
     if (!serverPassword.isEmpty()) env.insert(QStringLiteral("CORVUS_IRC_SERVER_PASSWORD"), serverPassword);
     p->setProcessEnvironment(env);
@@ -12253,7 +12212,7 @@ void MainWindow::runXmppLogin(const QString &jid, const QString &server, const Q
     QStringList arguments{QStringLiteral("login"), QStringLiteral("--jid"), jid};
     if (!server.isEmpty()) arguments << QStringLiteral("--server") << server;
     p->setArguments(arguments);
-    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret);
+    QProcessEnvironment env = SignalCli::environmentWithSecret(m_historySecret);
     env.insert(QStringLiteral("CORVUS_XMPP_PASSWORD"), password);
     p->setProcessEnvironment(env);
 
@@ -12301,7 +12260,7 @@ void MainWindow::runXmppLogin(const QString &jid, const QString &server, const Q
 void MainWindow::runTelegramLogin()
 {
     const QString program = Backends::resolve(Backends::Kind::Telegram);
-    TelegramAccountDialog dlg(program, SignalCli::environmentWithSecret(m_historySecret, m_prevCliSecret), this);
+    TelegramAccountDialog dlg(program, SignalCli::environmentWithSecret(m_historySecret), this);
     if (dlg.exec() != QDialog::Accepted) return;
     finishTelegramLogin(dlg.accountId());
 }
@@ -12584,9 +12543,27 @@ bool MainWindow::promptUnlock()
     return true;
 }
 
+bool MainWindow::confirmLockPassword()
+{
+    if (!m_appLock.hasPassword()) return false;
+    QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
+    QInputDialog prompt(parent);
+    prompt.setWindowTitle(tr("Confirm app lock password"));
+    prompt.setLabelText(tr("Enter your current app lock password to change this setting."));
+    prompt.setTextEchoMode(QLineEdit::Password);
+    if (prompt.exec() != QDialog::Accepted || m_locked || m_wiping) return false;
+    if (m_appLock.checkPassword(prompt.textValue())) return true;
+    QMessageBox::warning(parent, tr("App lock"), tr("The current password is wrong."));
+    return false;
+}
+
 void MainWindow::setAppLockEnabled(bool enabled)
 {
     if (enabled == m_appLock.enabled) return;
+    if (!enabled && !confirmLockPassword()) {
+        syncSettingsDialog();
+        return;
+    }
     if (enabled && !m_appLock.hasPassword()) {
         // Turning the lock on always starts with a password; cancelling leaves it off.
         changeAppLockPassword();
@@ -12607,6 +12584,10 @@ void MainWindow::setAppLockEnabled(bool enabled)
 void MainWindow::setAppLockTimeout(int seconds)
 {
     if (seconds == m_appLock.timeoutSeconds) return;
+    if (m_appLock.enabled && !confirmLockPassword()) {
+        syncSettingsDialog();
+        return;
+    }
     m_appLock.timeoutSeconds = seconds;
     m_appLock.save();
     if (m_locked) return;
@@ -12641,7 +12622,7 @@ void MainWindow::changeAppLockPassword()
 
 void MainWindow::setDuressPassword()
 {
-    if (!m_appLock.enabled) return;
+    if (!m_appLock.enabled || !confirmLockPassword()) return;
     QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
     AppLockPasswordDialog dialog(AppLockPasswordDialog::Duress, parent);
     for (;;) {
@@ -12660,7 +12641,7 @@ void MainWindow::setDuressPassword()
 
 void MainWindow::removeDuressPassword()
 {
-    if (!m_appLock.hasDuressPassword()) return;
+    if (!m_appLock.hasDuressPassword() || !confirmLockPassword()) return;
     QWidget *parent = m_settings ? static_cast<QWidget *>(m_settings.data()) : this;
     if (QMessageBox::question(parent, tr("Duress password"),
                               tr("Remove the duress password? Entering it will then be treated like "
@@ -12708,11 +12689,7 @@ void MainWindow::performDuressWipe()
     if (m_recorder && m_recorder->isRecording()) stopVoiceRecording(false);
 
     m_store.close();
-    for (const QString &path : Accounts::historyPaths()) {
-        wipeCore.wipe_path(path);
-        wipeCore.wipe_path(path + QStringLiteral(".tmp"));
-        wipeCore.wipe_path(path + QStringLiteral(".migrate"));
-    }
+    wipeCore.remove_history(Accounts::historyDir(), QString());
 
     // Remove the key that opens the backend data, and retry so a single transient
     // keychain error does not leave the key behind.
@@ -12739,6 +12716,10 @@ void MainWindow::performDuressWipe()
     settings.remove(QStringLiteral("executable"));
     settings.remove(QStringLiteral("knownSafetyNumbers"));
     settings.remove(QStringLiteral("historyProtectionMode"));
+    settings.remove(QStringLiteral("historyRotation"));
+    settings.remove(QStringLiteral("pendingRekey"));
+    settings.remove(QStringLiteral("retireKeychain"));
+    settings.remove(QStringLiteral("historyKeyProviders"));
     settings.remove(QStringLiteral("appLock"));
     settings.remove(QStringLiteral("giphyApiKey"));
     settings.sync();

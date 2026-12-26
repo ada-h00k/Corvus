@@ -9,7 +9,7 @@ DESKTOP_FILE="$APPLICATIONS_DIR/corvus.desktop"
 ICON_FILE="$ICONS_DIR/corvus.svg"
 
 usage() {
-    printf 'Usage: %s [--install|--uninstall]\n' "$0"
+    printf 'Usage: %s [--install|--uninstall|--test-profile|--version]\n' "$0"
 }
 
 integration_is_disabled() {
@@ -98,6 +98,22 @@ case "${1:-}" in
         exit
         ;;
 esac
+
+# Keep test accounts, backend data and keychain entries separate across restarts.
+unset CORVUS_TEST_PROFILE
+if [[ "${1:-}" == "--test-profile" ]]; then
+    shift
+    umask 077
+    profile="${HOME:?HOME is not set}/.local/share/corvus-security-test"
+    export CORVUS_TEST_PROFILE=1
+    export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config"
+    export XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+    mkdir -p -- "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+    unset CORVUS_CLI_DIR CORVUS_GRAM_DATA_DIR CORVUS_TELEGRAM_DATA_DIR CORVUS_IRC_DATA_DIR CORVUS_XMPP_DATA_DIR
+    unset CORVUS_CLI_SECRET CORVUS_CLI_SECRET_PREVIOUS CORVUS_CLI_LOG
+    unset CORVUS_MATRIX_PASSWORD CORVUS_MATRIX_RECOVERY_KEY CORVUS_XMPP_PASSWORD
+    unset CORVUS_IRC_SASL_PASSWORD CORVUS_IRC_SERVER_PASSWORD
+fi
 
 export APPDIR
 export PATH="$APPDIR/usr/bin:$PATH"

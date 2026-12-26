@@ -54,6 +54,9 @@ pub mod qobject {
 
         /// `Attachment::isGif()`.
         #[qinvokable]
+        fn safe_to_open(self: &ModelCore, kind: &QString, name: &QString, suffix: &QString, external: bool) -> bool;
+
+        #[qinvokable]
         fn is_gif(self: &ModelCore, content_type: &QString, filename: &QString) -> bool;
 
         /// `Message::canEdit()`: own text messages, inside the edit window.
@@ -103,6 +106,16 @@ impl qobject::ModelCore {
     pub fn is_video(&self, content_type: &qobject::QString, filename: &qobject::QString) -> bool {
         let (content_type, filename) = (String::from(content_type), String::from(filename));
         crate::domain::model::is_video(&content_type, &filename)
+    }
+
+    pub fn safe_to_open(
+        &self,
+        kind: &qobject::QString,
+        name: &qobject::QString,
+        suffix: &qobject::QString,
+        external: bool,
+    ) -> bool {
+        crate::domain::model::safe_to_open(&String::from(kind), &String::from(name), &String::from(suffix), external)
     }
 
     pub fn is_gif(&self, content_type: &qobject::QString, filename: &qobject::QString) -> bool {

@@ -19,6 +19,9 @@ pub mod qobject {
         #[qinvokable]
         fn wipe_backend_data(self: &WipeCore);
 
+        #[qinvokable]
+        fn remove_history(self: &WipeCore, dir: &QString, selected: &QString) -> bool;
+
         /// Overwrites and removes one file or directory (for history files).
         #[qinvokable]
         fn wipe_path(self: &WipeCore, path: &QString);
@@ -31,6 +34,10 @@ pub struct WipeCoreRust;
 impl qobject::WipeCore {
     pub fn wipe_backend_data(&self) {
         crate::domain::wipe::wipe_backend_data();
+    }
+
+    pub fn remove_history(&self, dir: &qobject::QString, selected: &qobject::QString) -> bool {
+        crate::domain::wipe::remove_history(std::path::Path::new(&String::from(dir)), &String::from(selected))
     }
 
     pub fn wipe_path(&self, path: &qobject::QString) {

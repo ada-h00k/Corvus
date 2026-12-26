@@ -393,6 +393,7 @@ if(CORVUS_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
 
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/mock-signal-cli.py)
     file(COPY tests/mock-signal-cli.py DESTINATION ${CMAKE_BINARY_DIR}/tests
          FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
                          GROUP_READ GROUP_EXECUTE

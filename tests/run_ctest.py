@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Run the headless Qt test suite and decide whether this build regressed.
-
-ctest's own exit status cannot be the gate: a handful of tests already fail on
-main before the Rust migration, because the runner has no audio device, no
-session portal and few fonts. This script keeps those apart from anything new,
-and fails on a sanitizer report or a crash no matter which test produced it.
+"""Run every selected Qt test and fail on errors, crashes or sanitizer reports.
 
 Usage: tests/run_ctest.py <build-dir> [extra ctest arguments...]
 """
@@ -14,21 +9,6 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
-
-# Failing on main as well (verified against a checkout of the C++ code with
-# these very test files), so they cannot gate a merge yet. They still run, and
-# a crash or sanitizer report in them fails the build.
-KNOWN_FAILURES = {
-    "gui_integration",
-    "chatview",
-    "safety_change",
-    "group_window",
-    "alerts",
-    "media_gallery",
-    "attachment_safety",
-    "receipt_typing",
-    "message_styles",
-}
 
 # Anything a sanitizer or the kernel prints when the process dies. The build
 # under test is compiled with AddressSanitizer in the second CI job.
@@ -83,6 +63,10 @@ def main():
             text=True,
         )
         output = result.stdout + result.stderr
+        if not os.path.isfile(junit):
+            print(output)
+            print("::error::ctest did not write a JUnit report")
+            return 1
         with open(junit, "rb") as handle:
             report = ET.parse(handle).getroot()
 
@@ -96,22 +80,15 @@ def main():
     ]
 
     crashed = [marker for marker in CRASH_MARKERS if marker in output]
-    unexpected = sorted(set(failures) - KNOWN_FAILURES)
-    known = sorted(set(failures) & KNOWN_FAILURES)
-
-    print("--- test summary ---------------------------------------------")
-    print(f"tests: {expected}, failed: {len(failures)}, "
-          f"known failures: {len(known)}, new failures: {len(unexpected)}")
-    if known:
-        print("known failures (also fail on main): " + ", ".join(known))
-    if unexpected:
-        print("::error::tests that must not fail: " + ", ".join(unexpected))
+    print(f"tests: {expected}, failed: {len(failures)}")
+    if failures:
+        print("::error::failed tests: " + ", ".join(sorted(failures)))
     if crashed:
         print("::error::crash or sanitizer report: " + ", ".join(crashed))
     if len(cases) != expected:
         print(f"::error::junit report covers {len(cases)} of {expected} tests")
         return 1
-    return 1 if (unexpected or crashed) else 0
+    return 1 if (result.returncode or failures or crashed) else 0
 
 
 if __name__ == "__main__":

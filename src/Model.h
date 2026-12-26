@@ -13,6 +13,7 @@
 // below can stay inline; defined in src/Model.cpp, which owns the bridge object.
 namespace ModelRules {
 bool isImage(const QString &contentType);
+bool safeToOpen(const QString &type, const QString &name, const QString &suffix, bool external);
 bool isSticker(const QString &filename);
 QString stickerPackId(const QString &filename);
 int stickerId(const QString &filename);

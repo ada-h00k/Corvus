@@ -188,7 +188,9 @@ void LinkDialog::showUri(const QString &uri)
             png.close();
             QProcess q;
             q.start(qrencode, {QStringLiteral("-t"), QStringLiteral("PNG"), QStringLiteral("-s"), QStringLiteral("6"),
-                               QStringLiteral("-m"), QStringLiteral("2"), QStringLiteral("-o"), pngPath, uri});
+                               QStringLiteral("-m"), QStringLiteral("2"), QStringLiteral("-o"), pngPath});
+            q.write(uri.toUtf8());
+            q.closeWriteChannel();
             if (q.waitForFinished(5000) && q.exitCode() == 0) {
                 QPixmap pm;
                 if (pm.load(pngPath, "PNG")) {
@@ -201,7 +203,7 @@ void LinkDialog::showUri(const QString &uri)
         }
     }
     m_qr->setText(tr("To display the QR code, please install “qrencode”\n"
-                     "(e.g. apt/brew install qrencode) or copy the URI into a QR generator."));
+                     "(e.g. apt/brew install qrencode). Keep the linking URI private."));
     m_status->setText(tr("Waiting for confirmation on your phone …"));
     adjustSize();
 }

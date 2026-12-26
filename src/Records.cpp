@@ -193,6 +193,8 @@ void applyMessage(Message &m, const QJsonObject &o)
     m.poll.question = poll.value(QStringLiteral("question")).toString();
     m.poll.allowMultiple = poll.value(QStringLiteral("allowMultiple")).toBool();
     m.poll.terminated = poll.value(QStringLiteral("terminated")).toBool();
+    // Votes are restored from separate records. A deleted poll loses those too.
+    if (!m.hasPoll) m.poll.votes.clear();
     m.poll.options.clear();
     for (const QJsonValue &option : poll.value(QStringLiteral("options")).toArray())
         m.poll.options << option.toString();

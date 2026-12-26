@@ -234,6 +234,10 @@ impl Parsed {
 
         if let Some(typing) = object(env.get("typingMessage")) {
             out.kind = KIND_TYPING;
+            // Some typing notifications carry the number in the legacy source field.
+            if text(env.get("sourceNumber")).is_empty() && text(env.get("source")).starts_with('+') {
+                out.src = text(env.get("source")).to_owned();
+            }
             let action = typing.get("action").or_else(|| typing.get("type"));
             let action = text(action).to_uppercase();
             out.typing_started = action == "STARTED" || action == "START";
@@ -263,7 +267,7 @@ impl Parsed {
             out.destination = first_text(sent, &["destinationNumber", "destination", "destinationUuid"]).to_owned();
             match object(sent.get("editMessage")) {
                 Some(edit) => out.parse_edit(edit, envelope_ts),
-                None => out.parse_body(sent, envelope_ts),
+                None => out.parse_body(object(sent.get("dataMessage")).unwrap_or(sent), envelope_ts),
             }
             out.msg.outgoing = true;
         }
@@ -355,8 +359,10 @@ impl Parsed {
             self.msg.contact_name = text(card.get("name")).to_owned();
             self.msg.contact_number = text(card.get("number")).to_owned();
             self.msg.contact_uuid = text(card.get("uuid")).to_owned();
-            self.msg.contact_avatar_id =
-                object(card.get("avatar")).and_then(|a| object(a.get("avatar"))).map(|a| text(a.get("id"))).unwrap_or("").to_owned();
+            if let Some(avatar) = object(card.get("avatar")) {
+                let attachment = object(avatar.get("avatar")).unwrap_or(avatar);
+                self.msg.contact_avatar_id = text(attachment.get("id")).to_owned();
+            }
         }
 
         self.msg.view_once = boolean(data_message.get("viewOnce"));
@@ -1079,6 +1085,16 @@ mod tests {
         }}));
         assert_eq!(parsed["msg"]["viewOnce"], json!(true));
         assert_eq!(parsed["msg"]["linkPreview"]["url"], json!(""));
+    }
+
+    #[test]
+    fn reads_nested_sync_contacts_and_flat_avatar_ids() {
+        let parsed = parse_value(json!({"syncMessage": {"sentMessage": {"dataMessage": {
+            "contacts": [{"name":"Example", "avatar": {"id":"avatar-2"}}]
+        }}}}));
+        assert_eq!(parsed["msg"]["contactAvatarId"], json!("avatar-2"));
+        let typing = parse_value(json!({"source":"+123", "sourceUuid":"alias", "typingMessage":{"type":"STARTED"}}));
+        assert_eq!(typing["src"], json!("+123"));
     }
 
     #[test]

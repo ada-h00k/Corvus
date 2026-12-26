@@ -11,14 +11,8 @@ use std::path::{Path, PathBuf};
 
 /// Files corvus-cli stores in its data directory. Used only when
 /// `CORVUS_CLI_DIR` points at a folder that may hold unrelated files.
-const SIGNAL_STATE_NAMES: [&str; 6] = [
-    "accounts",
-    "accounts.json",
-    "accounts.json.enc",
-    "trust.json",
-    "trust.json.enc",
-    "keyring.enc",
-];
+const SIGNAL_STATE_NAMES: [&str; 6] =
+    ["accounts.json.tmp", "accounts.json", "accounts.json.enc", "trust.json", "trust.json.enc", "keyring.enc"];
 
 fn env_value<F>(get: &F, name: &str) -> Option<String>
 where
@@ -37,7 +31,95 @@ where
     env_value(get, "HOME").map(|home| PathBuf::from(home).join(".local/share"))
 }
 
-/// Directories of the IRC, XMPP and Telegram backends that must be removed.
+fn is_login_session(name: &str) -> bool {
+    let Some(stem) = [".sqlite", ".sqlite-wal", ".sqlite-shm"].iter().find_map(|ext| name.strip_suffix(ext)) else {
+        return false;
+    };
+    stem.split_once('-').is_some_and(|(pid, time)| {
+        [pid, time].iter().all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+fn is_signal_account(name: &str, dir: &Path) -> bool {
+    let pending =
+        name.strip_prefix(".link-").is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    let aci =
+        name.len() == 36
+            && name.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) {
+                    b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                }
+            });
+    (aci || pending)
+        && ["store.db3", "store.db3.enc", "store.db3.sqlcipher"]
+            .iter()
+            .any(|file| fs::symlink_metadata(dir.join(file)).is_ok_and(|meta| meta.is_file()))
+}
+
+// A custom root can be shared. Only select backend state, never the root
+// itself, arbitrary subdirectories, or unrelated files in accounts/.
+fn custom_targets(root: &Path, backend: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if !fs::symlink_metadata(root).is_ok_and(|meta| meta.is_dir()) {
+        return paths;
+    }
+    let accounts = root.join("accounts");
+    if fs::symlink_metadata(&accounts).is_ok_and(|meta| meta.is_dir()) {
+        if let Ok(entries) = fs::read_dir(&accounts) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let id = name.to_string_lossy();
+                if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    continue;
+                }
+                let owned = if backend == "signal" {
+                    is_signal_account(&id, &entry.path())
+                } else {
+                    (id.len() == 16 || (backend == "irc" && id.len() == 64))
+                        && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        && ["config.json", "account"]
+                            .iter()
+                            .any(|file| fs::symlink_metadata(entry.path().join(file)).is_ok_and(|meta| meta.is_file()))
+                };
+                if owned {
+                    paths.push(entry.path());
+                }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    if backend == "signal" {
+        files.extend(SIGNAL_STATE_NAMES);
+    } else if backend != "irc" {
+        files.push("keyring.enc");
+    }
+    if backend == "telegram" {
+        files.push("api.json");
+        let login = root.join("login");
+        if fs::symlink_metadata(&login).is_ok_and(|meta| meta.is_dir()) {
+            if let Ok(entries) = fs::read_dir(login) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    if entry.file_type().is_ok_and(|kind| kind.is_file()) && is_login_session(&name) {
+                        paths.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    for file in files {
+        let path = root.join(file);
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// State paths of the IRC, XMPP and Telegram backends that must be removed.
 ///
 /// `get` returns an environment variable value; `temp_dir` is used only for
 /// the IRC backend's fallback when neither data directory nor home is set.
@@ -49,7 +131,7 @@ where
 
     // corvus-irc/src/accounts.rs root()
     if let Some(dir) = env_value(&get, "CORVUS_IRC_DATA_DIR") {
-        dirs.push(PathBuf::from(dir));
+        dirs.extend(custom_targets(Path::new(&dir), "irc"));
     } else if let Some(data) = env_value(&get, "XDG_DATA_HOME") {
         dirs.push(PathBuf::from(data).join("corvus-irc"));
     } else if let Some(home) = env_value(&get, "HOME") {
@@ -60,7 +142,7 @@ where
 
     // corvus-xmpp/src/accounts.rs root()
     if let Some(dir) = env_value(&get, "CORVUS_XMPP_DATA_DIR") {
-        dirs.push(PathBuf::from(dir));
+        dirs.extend(custom_targets(Path::new(&dir), "xmpp"));
     } else if let Some(data) = env_value(&get, "XDG_DATA_HOME") {
         dirs.push(PathBuf::from(data).join("corvus-xmpp"));
     } else if let Some(home) = env_value(&get, "HOME") {
@@ -73,7 +155,7 @@ where
     if let Some(dir) = env_value(&get, "CORVUS_GRAM_DATA_DIR")
         .or_else(|| env_value(&get, "CORVUS_TELEGRAM_DATA_DIR"))
     {
-        dirs.push(PathBuf::from(dir));
+        dirs.extend(custom_targets(Path::new(&dir), "telegram"));
     } else if let Some(base) = xdg_data_base(&get) {
         dirs.push(base.join("corvus-gram"));
         dirs.push(base.join("corvus-telegram"));
@@ -89,8 +171,7 @@ where
     F: Fn(&str) -> Option<String>,
 {
     if let Some(dir) = env_value(get, "CORVUS_CLI_DIR") {
-        let base = PathBuf::from(dir);
-        return SIGNAL_STATE_NAMES.iter().map(|name| base.join(name)).collect();
+        return custom_targets(Path::new(&dir), "signal");
     }
     let mut target = xdg_data_base(get).map(|base| base.join("corvus-cli"));
     if target.is_none() {
@@ -114,9 +195,16 @@ fn overwrite_file(path: &Path) {
     let Ok(mut file) = OpenOptions::new().read(true).write(true).open(path) else {
         return;
     };
-    let Ok(len) = file.metadata().map(|meta| meta.len()) else {
-        return;
-    };
+    let Ok(meta) = file.metadata() else { return };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Never overwrite unrelated names for the same inode.
+        if meta.nlink() != 1 {
+            return;
+        }
+    }
+    let len = meta.len();
     let zeros = [0u8; 64 * 1024];
     let mut left = len;
     if file.seek(SeekFrom::Start(0)).is_err() {
@@ -150,6 +238,64 @@ fn remove_path(path: &Path) {
         overwrite_file(path);
         let _ = fs::remove_file(path);
     }
+}
+
+// Only the app's exact history filenames and known in-progress variants
+// qualify. Hidden writer files can outlive their final file after a crash.
+fn history_base(name: &str) -> Option<&str> {
+    let base = if let Some(hidden) = name.strip_prefix('.') {
+        let mut parts = hidden.strip_suffix(".tmp")?.rsplitn(3, '.');
+        for _ in 0..2 {
+            let part = parts.next()?;
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+        }
+        parts.next()?
+    } else {
+        name.strip_suffix(".tmp").unwrap_or(name)
+    };
+    let base = base.strip_suffix(".migrate").or_else(|| base.strip_suffix(".rollback")).unwrap_or(base);
+    if base == "history.corvus" {
+        return Some(base);
+    }
+    let id = base.strip_prefix("history-")?.strip_suffix(".corvus")?;
+    (id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())).then_some(base)
+}
+
+/// An empty selection means duress. Ordinary account removal only unlinks
+/// matching files and leaves the main file until cleanup of temporary files succeeds.
+pub fn remove_history(dir: &Path, selected: &str) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    let mut files = Vec::new();
+    let mut ok = true;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            ok = false;
+            continue;
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(base) = history_base(name) else { continue };
+        if !selected.is_empty() && base != selected {
+            continue;
+        }
+        if !entry.file_type().is_ok_and(|kind| kind.is_file() || kind.is_symlink()) {
+            ok = false;
+            continue;
+        }
+        files.push(entry.path());
+    }
+    files.sort_by_key(|path| path.file_name().is_some_and(|name| name == selected));
+    for path in files {
+        if selected.is_empty() {
+            remove_path(&path);
+            ok &= fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        } else if !ok || fs::remove_file(path).is_err() {
+            return false;
+        }
+    }
+    ok
 }
 
 /// Removes every path returned by [`backend_data_dirs`] and other callers.
@@ -240,32 +386,48 @@ mod tests {
     }
 
     #[test]
-    fn explicit_data_directories_win() {
-        let env = lookup(&[
-            ("CORVUS_IRC_DATA_DIR", "/custom/irc"),
-            ("CORVUS_XMPP_DATA_DIR", "/custom/xmpp"),
-            ("CORVUS_TELEGRAM_DATA_DIR", "/custom/telegram"),
-            ("XDG_DATA_HOME", "/data"),
-        ]);
-        let temp = Path::new("/tmp");
-        assert_eq!(
-            backend_data_dirs(env, temp),
-            vec![
-                PathBuf::from("/custom/irc"),
-                PathBuf::from("/custom/xmpp"),
-                PathBuf::from("/custom/telegram"),
-            ]
-        );
+    fn custom_roots_preserve_unrelated_files() {
+        let root = temp_path("shared");
+        let account = root.join("accounts/0123456789abcdef");
+        fs::create_dir_all(&account).unwrap();
+        for file in ["notes", "accounts/notes", "api.json", "keyring.enc", "accounts/0123456789abcdef/config.json"] {
+            fs::write(root.join(file), b"data").unwrap();
+        }
+        fs::create_dir_all(root.join("login")).unwrap();
+        fs::write(root.join("login/other.sqlite"), b"keep").unwrap();
+        fs::write(root.join("login/123-456.sqlite-wal"), b"test").unwrap();
+        let vars = [("CORVUS_GRAM_DATA_DIR", root.to_str().unwrap()), ("CORVUS_TELEGRAM_DATA_DIR", "/unused")];
+        let env = lookup(&vars);
+        let targets = backend_data_dirs(env, Path::new("/tmp"));
+        assert!(!targets.contains(&root));
+        assert!(targets.contains(&account));
+        assert!(targets.contains(&root.join("api.json")));
+        wipe_paths(&targets);
+        assert!(root.join("notes").exists() && root.join("accounts/notes").exists());
+        assert!(root.join("login/other.sqlite").is_file());
+        assert!(!root.join("login/123-456.sqlite-wal").exists());
+        assert!(!account.exists() && !root.join("keyring.enc").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
-        let env = lookup(&[
-            ("CORVUS_GRAM_DATA_DIR", "/custom/gram"),
-            ("CORVUS_TELEGRAM_DATA_DIR", "/custom/telegram"),
-            ("XDG_DATA_HOME", "/data"),
-        ]);
-        let dirs = backend_data_dirs(env, temp);
-        assert!(dirs.contains(&PathBuf::from("/custom/gram")));
-        assert!(!dirs.contains(&PathBuf::from("/custom/telegram")));
-        assert!(!dirs.contains(&PathBuf::from("/data/corvus-gram")));
+    #[test]
+    fn history_cleanup_handles_orphans_and_respects_account_scope() {
+        let root = temp_path("history");
+        fs::create_dir_all(&root).unwrap();
+        let target = "history-0123456789abcdef.corvus";
+        let other = "history-fedcba9876543210.corvus";
+        let scratch = format!(".{target}.42.5.tmp");
+        let orphan = ".history.corvus.migrate.123.4.tmp";
+        for name in [target, other, &scratch, orphan, "history-notes.corvus", ".history.corvus.a.4.tmp"] {
+            fs::write(root.join(name), b"data").unwrap();
+        }
+        assert!(remove_history(&root, target));
+        assert!(!root.join(target).exists() && !root.join(scratch).exists());
+        assert!(root.join(other).exists() && root.join(orphan).exists());
+        assert!(remove_history(&root, ""));
+        assert!(!root.join(other).exists() && !root.join(orphan).exists());
+        assert!(root.join("history-notes.corvus").exists() && root.join(".history.corvus.a.4.tmp").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -280,11 +442,21 @@ mod tests {
             PathBuf::from("/data/corvus-matrix")
         );
 
-        let configured = lookup(&[("CORVUS_CLI_DIR", "/custom")]);
-        let targets = signal_targets(&configured);
-        assert!(targets.contains(&PathBuf::from("/custom/accounts")));
-        assert!(targets.contains(&PathBuf::from("/custom/keyring.enc")));
-        assert!(!targets.contains(&PathBuf::from("/custom")));
+        let root = temp_path("signal");
+        let account = root.join("accounts/00000000-1111-2222-3333-444444444444");
+        fs::create_dir_all(&account).unwrap();
+        fs::write(account.join("store.db3"), b"test").unwrap();
+        fs::write(root.join("accounts/notes"), b"keep").unwrap();
+        fs::write(root.join("keyring.enc"), b"test").unwrap();
+        let vars = [("CORVUS_CLI_DIR", root.to_str().unwrap())];
+        let targets = signal_targets(&lookup(&vars));
+        assert!(targets.contains(&account));
+        assert!(targets.contains(&root.join("keyring.enc")));
+        assert!(!targets.contains(&root));
+        wipe_paths(&targets);
+        assert!(root.join("accounts/notes").is_file());
+        assert!(!account.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

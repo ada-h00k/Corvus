@@ -1,8 +1,12 @@
 // Several accounts of one protocol at the same time.
 #include "Accounts.h"
 #include "AccountsDialog.h"
+#include "AppLockSettings.h"
+#include "LockDialog.h"
+#include "SettingsDialog.h"
 #include "Backends.h"
 #include "GroupDialog.h"
+#include "HistoryStore.h"
 #include "MainWindow.h"
 #include "MessageInput.h"
 #include "PassphraseDialog.h"
@@ -37,6 +41,10 @@
 
 static int g_failed = 0;
 static QString g_inputText;
+static bool g_removalFailed = false;
+static bool g_changing = false;
+static const QString kNewPassphrase = QStringLiteral("second-test-passphrase");
+static const QString kTestPassphrase = QStringLiteral("test-passphrase-1");
 #define CHECK(cond)                                                                    \
     do {                                                                               \
         if (!(cond)) {                                                                 \
@@ -49,10 +57,26 @@ static void autoDialogs()
 {
     QWidget *w = QApplication::activeModalWidget();
     if (!w) return;
-    if (auto *pd = qobject_cast<PassphraseDialog *>(w)) {
-        for (QLineEdit *e : pd->findChildren<QLineEdit *>()) e->setText(QStringLiteral("test-passphrase-1"));
+    if (auto *lock = qobject_cast<LockDialog *>(w)) {
+        auto *field = lock->findChild<QLineEdit *>();
+        CHECK(field);
+        if (field) field->setText(kTestPassphrase);
+        lock->accept();
+    } else if (auto *pd = qobject_cast<PassphraseDialog *>(w)) {
+        const auto fields = pd->findChildren<QLineEdit *>();
+        for (QLineEdit *e : fields)
+            e->setText(g_changing && e != fields.first() ? kNewPassphrase : kTestPassphrase);
         pd->accept();
     } else if (auto *mb = qobject_cast<QMessageBox *>(w)) {
+        if (mb->windowTitle() == QStringLiteral("Account removal failed")) g_removalFailed = true;
+        if (g_changing && mb->windowTitle() == QStringLiteral("Chat history protection")) {
+            for (QAbstractButton *button : mb->buttons()) {
+                if (button->text() == QStringLiteral("Passphrase")) {
+                    static_cast<QPushButton *>(button)->click();
+                    return;
+                }
+            }
+        }
         if (mb->windowTitle() == QStringLiteral("Protect chat history")) {
             for (QAbstractButton *button : mb->buttons()) {
                 if (button->text() == QStringLiteral("Use a passphrase")) {
@@ -475,6 +499,103 @@ int main(int argc, char **argv)
         CHECK(QSettings().contains(QStringLiteral("accounts/registry")));
         auto *filter = w->findChild<QComboBox *>(QStringLiteral("accountFilter"));
         CHECK(filter && filter->count() == 2);
+
+        // A registered account can precede its first history file.
+        w.reset();
+        if (entries.size() == 1) {
+            HistoryStore reopened;
+            QJsonArray rows;
+            CHECK(reopened.open(Accounts::historyPathFor(entries.first().key), kTestPassphrase, &rows) == SC_OK);
+        }
+    }
+
+    std::printf("privacy changes require the current normal lock password\n");
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid());
+        setupTemp(tmp, "+491234567");
+        AppLockSettings lock;
+        lock.enabled = true;
+        lock.setPassword(kTestPassphrase);
+        lock.setDuressPassword(kNewPassphrase);
+        lock.save();
+        auto w = std::make_unique<MainWindow>();
+        w->showAndActivate();
+        CHECK(waitFor([&] { return composerEnabled(*w); }));
+        bool exercised = false;
+        QTimer::singleShot(100, w.get(), [&] {
+            auto *dialog = w->findChild<SettingsDialog *>();
+            CHECK(dialog);
+            if (!dialog) return;
+            PrivacyPage *page = dialog->privacyPage();
+            g_inputText = QStringLiteral("incorrect");
+            page->appLockEnabledChanged(false);
+            CHECK(AppLockSettings::load() == lock);
+            page->appLockTimeoutChanged(AppLockSettings::Never);
+            CHECK(AppLockSettings::load() == lock);
+            page->duressPasswordRemoveRequested();
+            CHECK(AppLockSettings::load() == lock);
+            g_inputText = kTestPassphrase;
+            page->appLockTimeoutChanged(AppLockSettings::Never);
+            CHECK(AppLockSettings::load().timeoutSeconds == AppLockSettings::Never);
+            page->appLockEnabledChanged(false);
+            CHECK(!AppLockSettings::load().enabled);
+            g_inputText.clear();
+            exercised = true;
+            dialog->reject();
+        });
+        CHECK(QMetaObject::invokeMethod(w.get(), "openSettings", Qt::DirectConnection,
+                                        Q_ARG(int, int(SettingsDialog::Privacy))));
+        CHECK(exercised);
+    }
+
+    std::printf("partial migrations preserve the original and allow a safe retry\n");
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid());
+        setupTemp(tmp, "+491234567", "+491234567");
+        const QString path = Accounts::legacyHistoryPath();
+        HistoryStore legacy;
+        CHECK(legacy.create(path, kTestPassphrase) == SC_OK);
+        const QJsonObject a{{"t", "p"}, {"c", "peer"}, {"n", "first"}};
+        const QJsonObject b{{"t", "p"}, {"c", "@peer:example.org"}, {"n", "second"}};
+        const QJsonArray rows{a, b};
+        CHECK(legacy.rewrite(rows) == SC_OK);
+        legacy.close();
+        QByteArray chats;
+        CHECK(HistoryStore::legacyChats(path, kTestPassphrase, chats) == SC_OK);
+        CHECK(HistoryStore::migrate(path, kTestPassphrase, Accounts::legacyRoutes(chats)) != SC_OK);
+        CHECK(Accounts::historyPaths() == QStringList{path});
+        CHECK(QSettings().contains(QStringLiteral("backend/signal/account")));
+        QJsonArray check;
+        CHECK(legacy.open(path, kTestPassphrase, &check) == SC_OK && check == rows);
+        legacy.close();
+        const QString matrix = Accounts::add(QStringLiteral("matrix"), QStringLiteral("@me:example.org"));
+        CHECK(HistoryStore::migrate(path, kTestPassphrase, Accounts::legacyRoutes(chats)) == SC_OK);
+        CHECK(!QFileInfo::exists(path));
+        CHECK(legacy.open(Accounts::historyPathFor(matrix), kTestPassphrase, &check) == SC_OK);
+        CHECK(check == QJsonArray{b});
+    }
+
+    std::printf("rotate two histories and reconnect using the new secret\n");
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid());
+        setupTemp(tmp, "+491234567,+491234568");
+        auto w = std::make_unique<MainWindow>();
+        w->show();
+        CHECK(waitFor([&] { return composerEnabled(*w) && Accounts::load().size() == 2; }));
+        g_changing = true;
+        CHECK(QMetaObject::invokeMethod(w.get(), "changeHistoryProtection", Qt::DirectConnection));
+        g_changing = false;
+        CHECK(waitFor([] { return QSettings().value(QStringLiteral("pendingRekey")).toStringList().isEmpty(); }));
+        w.reset();
+        CHECK(!QSettings().contains(QStringLiteral("historyRotation")));
+        CHECK(Accounts::historyPaths().size() == 2);
+        for (const QString &path : Accounts::historyPaths()) {
+            HistoryStore reopened;
+            CHECK(reopened.open(path, kNewPassphrase, nullptr) == SC_OK);
+        }
     }
 
     std::printf("removing one account leaves the other running\n");
@@ -491,6 +612,15 @@ int main(int argc, char **argv)
             const QString removedKey = entries.at(0).key;
             const QString keptKey = entries.at(1).key;
             QAction *remove = findMenuAction(accountsMenu(*w), QStringLiteral("removeAccount-") + removedKey);
+            CHECK(remove != nullptr);
+            qputenv("MOCK_REMOVE_FAIL", "1");
+            if (remove) remove->trigger();
+            CHECK(waitFor([] { return g_removalFailed; }));
+            qunsetenv("MOCK_REMOVE_FAIL");
+            CHECK(Accounts::load().size() == 2);
+            CHECK(QFileInfo::exists(Accounts::historyPathFor(removedKey)));
+            CHECK(QFileInfo::exists(Accounts::historyPathFor(keptKey)));
+            remove = findMenuAction(accountsMenu(*w), QStringLiteral("removeAccount-") + removedKey);
             CHECK(remove != nullptr);
             if (remove) remove->trigger();
             CHECK(waitFor([&] {

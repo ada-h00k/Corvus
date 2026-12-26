@@ -355,6 +355,35 @@ fn parse_registry(registry: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// A legacy file contains local conversations only. Resolve all owners before
+/// the writer creates any files. An empty map rejects the entire migration.
+pub fn legacy_routes(registry: &Value, remembered: &Value, chats: &Value) -> Value {
+    let rows = parse_registry(registry);
+    let mut routes = serde_json::Map::new();
+    let Some(keys) = chats.as_array() else { return Value::Null };
+    for key in keys {
+        let Some(chat) = key.as_str() else { return Value::Null };
+        if chat.is_empty() || is_chat_key(chat) {
+            return Value::Null;
+        }
+        if routes.contains_key(chat) {
+            continue;
+        }
+        let backend = legacy_backend(chat);
+        let id = remembered[backend].as_str().unwrap_or_default();
+        let mut candidates =
+            rows.iter().filter(|row| row["backend"] == backend && (id.is_empty() || row["accountId"] == id));
+        let Some(owner) = candidates.next() else { return Value::Null };
+        let account = owner["accountId"].as_str().unwrap_or_default();
+        let expected = account_key(backend, account);
+        if candidates.next().is_some() || expected.is_empty() || owner["key"] != expected {
+            return Value::Null;
+        }
+        routes.insert(chat.to_owned(), Value::String(history_file_name(&expected)));
+    }
+    Value::Object(routes)
+}
+
 fn registry_json(rows: Vec<Value>) -> Value {
     Value::Array(rows)
 }
@@ -478,6 +507,22 @@ mod tests {
         // A record of another account is not rewritten.
         let other = account_key("signal", "+49999");
         assert_eq!(localize_record(&qualified, &other), qualified);
+    }
+
+    #[test]
+    fn legacy_migration_requires_one_known_owner_per_chat() {
+        let one = registry_add(&json!([]), "signal", "one", true);
+        let both = registry_add(&one, "signal", "two", false);
+        let mixed = json!(["local", "@peer:example.org"]);
+        for chats in [mixed.clone(), json!([""]), json!([chat_key(&account_key("signal", "one"), "peer")])] {
+            assert!(legacy_routes(&one, &json!({}), &chats).is_null());
+        }
+        assert!(legacy_routes(&both, &json!({}), &json!(["local"])).is_null());
+        assert!(legacy_routes(&one, &json!({"signal":"absent"}), &json!(["local"])).is_null());
+        let registry = registry_add(&both, "matrix", "three", true);
+        let routes = legacy_routes(&registry, &json!({"signal":"two"}), &mixed);
+        assert_eq!(routes["local"], history_file_name(&account_key("signal", "two")));
+        assert_eq!(routes["@peer:example.org"], history_file_name(&account_key("matrix", "three")));
     }
 
     #[test]

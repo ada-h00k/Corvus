@@ -74,7 +74,7 @@ QString registryJson()
         for (Entry &e : entries) normalized = core()->registry_add(normalized, e.backend, e.accountId, e.enabled);
         settings.setValue(kRegistryKey, QString::fromUtf8(normalized));
         settings.sync();
-        clearLegacySettings();
+        if (settings.status() == QSettings::NoError && !QFileInfo::exists(legacyHistoryPath())) clearLegacySettings();
         return QString::fromUtf8(normalized);
     }
     return settings.value(kRegistryKey).toString();
@@ -231,6 +231,20 @@ QJsonObject localizeRecord(const QJsonObject &record, const QString &accountKeyV
     const QByteArray answer =
         core()->localize_record(QJsonDocument(record).toJson(QJsonDocument::Compact), accountKeyValue);
     return QJsonDocument::fromJson(answer).object();
+}
+
+QByteArray legacyRoutes(const QByteArray &chats)
+{
+    QSettings settings;
+    QJsonObject remembered;
+    const auto entries = load();
+    for (const Entry &entry : entries) {
+        QString id = settings.value(QStringLiteral("backend/") + entry.backend + QStringLiteral("/account")).toString();
+        if (id.isEmpty() && entry.backend == QLatin1String("signal"))
+            id = settings.value(QStringLiteral("account")).toString();
+        if (!id.isEmpty()) remembered.insert(entry.backend, id);
+    }
+    return core()->legacy_routes(toJson(entries), QJsonDocument(remembered).toJson(QJsonDocument::Compact), chats);
 }
 
 void clearLegacySettings()

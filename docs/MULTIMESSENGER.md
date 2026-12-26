@@ -26,7 +26,8 @@ Examples: `signal:f32c9fa119d5e612`, `matrix:...`, `irc:...`, `xmpp:...`,
 * `src/Accounts.{h,cpp}` is the Qt adapter. It stores the account registry in
   QSettings under `accounts/registry`. On first start it migrates the old single
   account settings (`account`, `backend/signal/account`,
-  `backend/matrix/account`) into the registry and removes those flat keys.
+  `backend/matrix/account`) into the registry. It retains those settings while
+  the original single history file is awaiting migration.
 * Each registry entry stores `key`, `backend`, `accountId` and `enabled`.
   Turning an account off is separate from removing it.
 
@@ -78,9 +79,10 @@ a Matrix user id, `tg:<user id>` or `g:tg:<chat id>` for Telegram, or
 * In memory the conversation store holds qualified keys, so two accounts can
   have the same contact number or group id without collisions.
 * Existing `history.corvus` is split once at startup into one
-  `history-<hash>.corvus` per account. The old file is kept until migration
-  succeeds.
-* `HistoryStore` and the Rust record format stay unchanged.
+  `history-<hash>.corvus` per account. Every record must map to exactly one registered
+  owner. The Rust store reopens the staged results and compares all records
+  before retiring the original. A retry accepts identical destinations and
+  stops on conflicts. The encrypted record format is unchanged.
 
 ## 4. User interface
 
@@ -115,29 +117,26 @@ grouping and backend-specific login/verification dialogs.
 
 ## 5. Removing an account
 
-Removing an account:
-
-1. asks for confirmation;
-2. stops that account's backend process;
-3. calls `corvus-cli removeAccount -a <account>`, `corvus-matrix logout -a <account>`,
-   `corvus-irc logout -a <account>`, `corvus-xmpp logout -a <account>` or
-   `corvus-gram logout -a <account>`;
-4. removes only that account's chats, attachments, history file and registry
-   entry;
-5. remembers Signal accounts removed locally in
-   `backend/<id>/removedAccounts`, so a backend that still lists them does not
-   add them back automatically.
-
-Other accounts keep running.
+After confirmation, Corvus stops that account's backend process and waits
+for `removeAccount` (Signal) or `logout` (other backends). A failure or
+timeout keeps the history and registry entry for a retry. If the executable
+is unavailable, removing only the local Corvus data requires separate
+confirmation. Other accounts keep running. Signal remains linked on the
+phone until the user unlinks it.
 
 ## 6. Security properties
 
-* App lock, duress password, keychain handling and history encryption are
-  unchanged.
-* All account history files use the same unlock secret and encryption format.
-* The duress wipe removes every `history-*.corvus` file, stops all account
-  processes and deletes the private data directories of every backend.
-* Phone numbers are masked in diagnostics and accounts overview rows.
+* Changing the lock timeout, disabling the app lock and changing duress
+  settings require the normal password while the lock is enabled.
+* All account histories use the same unlock secret. Rotation closes writers
+  and retains encrypted rollback files until a decision is stored. The
+  settings track outstanding backend confirmations by account key. A restart
+  may require the previous passphrase until these accounts reconnect.
+* Version checks receive neither the current nor the previous history secret.
+  Corvus asks for a replacement if a manually selected executable disappears.
+* Duress cleanup covers all five backends and staged history files. At custom
+  backend locations, it targets recognized backend state and preserves the
+  shared root and unrelated files. Deletion is best effort.
 
 ## 7. Tests
 

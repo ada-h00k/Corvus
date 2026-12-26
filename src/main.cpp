@@ -40,6 +40,13 @@ static void bringToFront(MainWindow &w)
 
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
+        std::printf("Corvus %s\n", APP_VERSION);
+        return 0;
+    }
+    // Helpers must not inherit credentials from the launching shell.
+    qunsetenv("CORVUS_CLI_SECRET");
+    qunsetenv("CORVUS_CLI_SECRET_PREVIOUS");
 #if defined(Q_OS_LINUX)
     if (argc >= 2 && std::strcmp(argv[1], "--keychain-helper") == 0)
         return HistoryKeychain::runHelper(argc, argv);

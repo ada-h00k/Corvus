@@ -67,6 +67,7 @@ impl Default for KdfParams {
 
 #[derive(Debug)]
 pub enum StoreError {
+    EmptyPassphrase,
     WrongPassphrase,
     Corrupt(String),
     AlreadyExists,
@@ -81,6 +82,7 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            StoreError::EmptyPassphrase => write!(f, "a nonempty history secret is required"),
             StoreError::WrongPassphrase => write!(f, "wrong passphrase"),
             StoreError::Corrupt(m) => write!(f, "history file is corrupt: {m}"),
             StoreError::AlreadyExists => write!(f, "history file already exists"),
@@ -212,6 +214,24 @@ fn f_i64_arr(o: &Fields, k: &str) -> Result<Vec<i64>, json::Error> {
 }
 
 impl Record {
+    fn conversation(&self) -> &str {
+        match self {
+            Self::Msg { c, .. }
+            | Self::Name { c, .. }
+            | Self::Nickname { c, .. }
+            | Self::Del { c }
+            | Self::Upd { c, .. }
+            | Self::React { c, .. }
+            | Self::Archive { c, .. }
+            | Self::Mute { c, .. }
+            | Self::Expiration { c, .. }
+            | Self::PollVote { c, .. }
+            | Self::Pin { c, .. }
+            | Self::Blocked { c, .. }
+            | Self::Declined { c } => c,
+        }
+    }
+
     /// Compact JSON object; the tag `t` comes first.
     pub fn to_json(&self) -> String {
         match self {
@@ -399,6 +419,9 @@ impl Header {
 
     /// Create a fresh header that wraps `dek` under a key derived from `pass`.
     fn wrap_new(pass: &str, dek: &[u8; KEY_LEN], params: KdfParams) -> Result<Header, StoreError> {
+        if pass.is_empty() {
+            return Err(StoreError::EmptyPassphrase);
+        }
         let mut salt = [0u8; SALT_LEN];
         rng::fill(&mut salt).map_err(|e| StoreError::Crypto(e.to_string()))?;
         let mut nonce = [0u8; NONCE_LEN];
@@ -489,6 +512,14 @@ fn encrypt_with(cipher: &XChaCha20Poly1305, seq: u64, rec: &Record) -> Result<Ve
 fn encrypt_record(dek: &[u8; KEY_LEN], seq: u64, rec: &Record) -> Result<Vec<u8>, StoreError> {
     let cipher = XChaCha20Poly1305::new(key_ref(&dek[..])?);
     encrypt_with(&cipher, seq, rec)
+}
+
+fn is_history_name(name: &str) -> bool {
+    name == "history.corvus"
+        || name
+            .strip_prefix("history-")
+            .and_then(|s| s.strip_suffix(".corvus"))
+            .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
 }
 
 fn open_new(path: &Path) -> io::Result<File> {
@@ -599,7 +630,15 @@ impl Store {
     /// Open and fully decrypt the log. A partially written trailing record
     /// (crash during append) is dropped; any authentication failure is an error.
     pub fn open(path: &Path, pass: &str) -> Result<(Store, Vec<Record>), StoreError> {
-        restrict_file_permissions(path);
+        Self::open_checked(path, pass, true)
+    }
+
+    fn open_checked(path: &Path, pass: &str, repair_tail: bool) -> Result<(Store, Vec<Record>), StoreError> {
+        if repair_tail {
+            restrict_file_permissions(path);
+        } else if !fs::symlink_metadata(path)?.is_file() {
+            return Err(StoreError::AlreadyExists);
+        }
         let file = File::open(path)?;
         let file_len = file.metadata()?.len();
         if file_len < HEADER_LEN as u64 {
@@ -644,11 +683,159 @@ impl Store {
             seq += 1;
         }
         if pos < file_len {
+            if !repair_tail {
+                return Err(StoreError::Corrupt("incomplete migration input".into()));
+            }
             OpenOptions::new().write(true).open(path)?.set_len(pos as u64)?;
         }
         let file = open_append(path)?;
         let store = Store { path: path.to_path_buf(), file, dek, header, seq, len: pos as u64 };
         Ok((store, records))
+    }
+
+    /// The caller drains and closes the writers before entering this transaction.
+    /// Keep a link to each original ciphertext until Qt commits the mode setting.
+    /// A failed change or interrupted process can restore it without another KDF,
+    /// another copy of the user's secret, or space for a second rewrite.
+    pub(crate) fn rotate(dir: &Path, old: &str, new: &str, params: KdfParams) -> Result<(), StoreError> {
+        if old.is_empty() || new.is_empty() {
+            return Err(StoreError::EmptyPassphrase);
+        }
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if !path.file_name().and_then(|s| s.to_str()).is_some_and(is_history_name) {
+                continue;
+            }
+            if !fs::symlink_metadata(&path)?.is_file() {
+                return Err(StoreError::AlreadyExists);
+            }
+            paths.push(path);
+        }
+        paths.sort();
+        if paths.is_empty() {
+            return Err(StoreError::Io(io::Error::from(io::ErrorKind::NotFound)));
+        }
+        for path in &paths {
+            fs::hard_link(path, path.with_extension("corvus.rollback"))?;
+        }
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+        for path in &paths {
+            let (mut store, records) = Self::open_checked(path, old, false)?;
+            store.change_passphrase(old, new, params)?;
+            drop(store);
+            if Self::open_checked(path, new, false)?.1 != records {
+                return Err(StoreError::Corrupt("rotation verification failed".into()));
+            }
+        }
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+        Ok(())
+    }
+
+    /// The settings transaction decides whether to keep or restore the new files.
+    /// Repeating either action after interruption is safe.
+    pub(crate) fn finish_rotation(dir: &Path, commit: bool) -> Result<(), StoreError> {
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()).and_then(|s| s.strip_suffix(".rollback")) else {
+                continue;
+            };
+            if !is_history_name(name) {
+                continue;
+            }
+            if !fs::symlink_metadata(&path)?.is_file() {
+                return Err(StoreError::AlreadyExists);
+            }
+            if !commit {
+                fs::rename(&path, dir.join(name))?;
+                // POSIX rename is a no-op if both hard links still point at the same file.
+                if !path.try_exists()? {
+                    continue;
+                }
+            }
+            fs::remove_file(path)?;
+        }
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+        Ok(())
+    }
+
+    /// Discover every conversation without giving the normal writer a chance
+    /// to repair a torn tail or sending message bodies through the UI.
+    pub(crate) fn legacy_chats(path: &Path, pass: &str) -> Result<String, StoreError> {
+        let (_, rows) = Self::open_checked(path, pass, false)?;
+        let chats: std::collections::BTreeSet<_> = rows.iter().map(Record::conversation).collect();
+        Ok(Value::Arr(chats.into_iter().map(|chat| Value::Str(chat.to_owned())).collect()).to_json())
+    }
+
+    /// Every output must be a complete, verified partition of the input. Existing
+    /// identical files are accepted on restart, but never replaced or truncated.
+    pub(crate) fn migrate(path: &Path, pass: &str, routes: &Fields, params: KdfParams) -> Result<(), StoreError> {
+        let parent = path.parent().ok_or_else(|| StoreError::Corrupt("missing directory".into()))?;
+        let (source, rows) = Self::open_checked(path, pass, false)?;
+        let mut files: BTreeMap<PathBuf, Vec<Record>> = BTreeMap::new();
+        for row in rows {
+            let chat = row.conversation();
+            let name = routes.get(chat).and_then(Value::as_str).unwrap_or_default();
+            if chat.is_empty() || !is_history_name(name) || name == "history.corvus" {
+                return Err(StoreError::Corrupt("unassigned legacy conversation".into()));
+            }
+            files.entry(parent.join(name)).or_default().push(row);
+        }
+        if files.is_empty() {
+            // An empty legacy file can still be the only credential verifier.
+            return Ok(());
+        }
+
+        let verify = |file: &Path, expected: &[Record]| -> Result<(), StoreError> {
+            let (_, actual) = Self::open_checked(file, pass, false)?;
+            if actual != expected {
+                return Err(StoreError::AlreadyExists);
+            }
+            Ok(())
+        };
+        let mut pending = Vec::new();
+        for (dest, records) in &files {
+            if dest.try_exists()? {
+                verify(dest, records)?;
+            } else {
+                let staged = dest.with_extension("corvus.migrate");
+                if staged.try_exists()? {
+                    verify(&staged, records)?;
+                }
+                pending.push((dest, staged, records));
+            }
+        }
+        for (_, staged, records) in &pending {
+            if !staged.try_exists()? {
+                let mut writer = Self::create(staged, pass, params)?;
+                if let Err(e) = writer.append_batch(records) {
+                    drop(writer);
+                    let _ = fs::remove_file(staged);
+                    return Err(e);
+                }
+            }
+            verify(staged, records)?;
+        }
+        // Linking within the same private directory publishes without clobbering
+        // a destination that appeared since preflight. The source survives errors.
+        for (dest, staged, _) in &pending {
+            fs::hard_link(staged, dest)?;
+            fs::remove_file(staged)?;
+        }
+        for (dest, records) in &files {
+            verify(dest, records)?;
+        }
+        #[cfg(unix)]
+        File::open(parent)?.sync_all()?;
+        if fs::metadata(path)?.len() != source.len {
+            return Err(StoreError::AlreadyExists);
+        }
+        drop(source);
+        fs::remove_file(path)?;
+        Ok(())
     }
 
     pub fn append(&mut self, rec: &Record) -> Result<(), StoreError> {
@@ -817,6 +1004,95 @@ mod tests {
         let p = tmp();
         Store::create(&p, "pw", FAST).unwrap();
         assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o077, 0);
+    }
+
+    #[test]
+    fn interrupted_rotation_restores_original_ciphertext_and_completed_rotation_survives_restart() {
+        let path = tmp().with_file_name("history-0000000000000001.corvus");
+        let dir = path.parent().unwrap();
+        let other = dir.join("history-0000000000000002.corvus");
+        Store::create(&path, "old", FAST).unwrap().append(&msg(1)).unwrap();
+        Store::create(&other, "different", FAST).unwrap().append(&msg(2)).unwrap();
+        let before = fs::read(&path).unwrap();
+        let second = fs::read(&other).unwrap();
+        assert!(Store::rotate(dir, "old", "new", FAST).is_err());
+        Store::finish_rotation(dir, false).unwrap();
+        Store::finish_rotation(dir, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read(&other).unwrap(), second);
+        Store::open(&other, "different").unwrap().0.change_passphrase("different", "old", FAST).unwrap();
+        Store::rotate(dir, "old", "new", FAST).unwrap();
+        Store::finish_rotation(dir, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+        Store::rotate(dir, "old", "new", FAST).unwrap();
+        Store::finish_rotation(dir, true).unwrap();
+        Store::finish_rotation(dir, true).unwrap();
+        assert_eq!(Store::open(&path, "new").unwrap().1, vec![msg(1)]);
+        assert_eq!(Store::open(&other, "new").unwrap().1, vec![msg(2)]);
+        assert!(!path.with_extension("corvus.rollback").exists());
+    }
+
+    #[test]
+    fn legacy_inventory_does_not_repair_a_torn_source() {
+        let path = tmp();
+        Store::create(&path, "test", FAST).unwrap().append_batch(&[msg(1), msg(2)]).unwrap();
+        assert_eq!(Store::legacy_chats(&path, "test").unwrap(), r#"["+491"]"#);
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.pop();
+        fs::write(&path, &bytes).unwrap();
+        assert!(Store::legacy_chats(&path, "test").is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn migration_preserves_unassigned_records_and_never_clobbers_a_destination() {
+        fn write_rows(path: &Path, rows: &[Record]) {
+            Store::create(path, "test", FAST).unwrap().append_batch(rows).unwrap();
+        }
+        let path = tmp();
+        let first = "history-0000000000000001.corvus";
+        let second = "history-0000000000000002.corvus";
+        let a = path.with_file_name(first);
+        let b = path.with_file_name(second);
+        let rows = [msg(1), Record::Nickname { c: "other".into(), n: "local".into() }, msg(2)];
+        write_rows(&path, &rows);
+        let original = fs::read(&path).unwrap();
+        let mut routes = Fields::from([("+491".into(), Value::Str(first.into()))]);
+        for invalid in [None, Some("../other"), Some("history.corvus")] {
+            if let Some(name) = invalid {
+                routes.insert("other".into(), Value::Str(name.into()));
+            }
+            assert!(Store::migrate(&path, "test", &routes, FAST).is_err());
+            assert_eq!(fs::read(&path).unwrap(), original);
+            assert!(!a.exists());
+        }
+        routes.insert("other".into(), Value::Str(second.into()));
+        write_rows(&b, &[msg(9)]);
+        let unrelated = fs::read(&b).unwrap();
+        assert!(Store::migrate(&path, "test", &routes, FAST).is_err());
+        assert_eq!(fs::read(&b).unwrap(), unrelated);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert!(!a.exists());
+        fs::remove_file(&b).unwrap();
+        // Simulate a restart after one file was published.
+        write_rows(&a, &[msg(1), msg(2)]);
+        let published = fs::read(&a).unwrap();
+        Store::migrate(&path, "test", &routes, FAST).unwrap();
+        assert!(!path.exists());
+        assert_eq!(fs::read(&a).unwrap(), published);
+        assert_eq!(Store::open(&b, "test").unwrap().1, rows[1..2]);
+    }
+
+    #[test]
+    fn new_history_headers_require_a_secret() {
+        let p = tmp();
+        assert!(matches!(Store::create(&p, "", FAST), Err(StoreError::EmptyPassphrase)));
+        assert!(!p.exists());
+
+        let mut store = Store::create(&p, "test", FAST).unwrap();
+        let before = fs::read(&p).unwrap();
+        assert!(matches!(store.change_passphrase("test", "", FAST), Err(StoreError::EmptyPassphrase)));
+        assert_eq!(fs::read(&p).unwrap(), before);
     }
 
     #[test]

@@ -35,9 +35,9 @@ env:
   CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
-  # AppImage downloads the pinned corvus-cli, corvus-matrix, corvus-irc,
-  # corvus-xmpp and corvus-gram Linux release archives and checks their SHA-256
-  # values; Flatpak builds all five tags from source; Windows downloads the
+  # AppImage builds corvus-cli from its pinned source and checks the Linux
+  # archive digests for the other four backends.
+  # Flatpak builds all five tags from source. Windows downloads the
   # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
   # Windows archives and checks their SHA-256 values.
   CORVUS_CLI_VERSION: "2.1.1"
@@ -102,6 +102,11 @@ jobs:
           sudo apt-get install -y \
             build-essential \
             cmake \
+            clang \
+            libclang-dev \
+            libssl-dev \
+            libsqlite3-dev \
+            protobuf-compiler \
             desktop-file-utils \
             ninja-build \
             pkg-config \
@@ -303,8 +308,6 @@ jobs:
       # --------------------------------------------------
       - name: Build AppImage
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
 
@@ -336,61 +339,16 @@ jobs:
           install -m 644 /usr/share/doc/fonts-noto-color-emoji/copyright \
             "$APPDIR/usr/share/licenses/fonts-noto-color-emoji/copyright"
 
-          # The CLI is released separately. Resolve the pinned release by tag
-          # (releases/latest skips pre-releases) and verify the API-published SHA-256.
-          python3 - <<'PY' > "$RUNNER_TEMP/corvus-cli-asset.txt"
-          import json
-          import os
-          import re
-          import urllib.request
-
-          version = os.environ["CORVUS_CLI_VERSION"]
-          tag = "v" + version
-          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
-              raise SystemExit(f"Unexpected pinned corvus-cli version {version!r}")
-          request = urllib.request.Request(
-              f"https://api.github.com/repos/ada-h00k/corvus-cli/releases/tags/{tag}",
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "Corvus-AppImage-build",
-              },
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              release = json.load(response)
-
-          if release.get("tag_name") != tag:
-              raise SystemExit(
-                  f"Unexpected corvus-cli release tag {release.get('tag_name')!r}, "
-                  f"expected {tag!r}"
-              )
-
-          asset = next(
-              (item for item in release.get("assets", [])
-               if item.get("name") == "corvus-cli-linux-x86_64.tar.gz"),
-              None,
-          )
-          if asset is None:
-              raise SystemExit(f"corvus-cli release {tag} has no Linux x86_64 archive")
-
-          digest = asset.get("digest", "")
-          if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-              raise SystemExit("GitHub did not provide a valid SHA-256 for corvus-cli")
-
-          print(asset["browser_download_url"])
-          print(digest.removeprefix("sha256:"))
-          PY
-
-          mapfile -t CLI_ASSET < "$RUNNER_TEMP/corvus-cli-asset.txt"
-          test "${#CLI_ASSET[@]}" -eq 2
-          CLI_ARCHIVE="$RUNNER_TEMP/corvus-cli-linux-x86_64.tar.gz"
-          curl --fail --location --retry 3 "${CLI_ASSET[0]}" -o "$CLI_ARCHIVE"
-          printf '%s  %s\n' "${CLI_ASSET[1]}" "$CLI_ARCHIVE" | sha256sum --check
-          rm -rf "$RUNNER_TEMP/corvus-cli-extract"
-          mkdir -p "$RUNNER_TEMP/corvus-cli-extract"
-          tar -xzf "$CLI_ARCHIVE" -C "$RUNNER_TEMP/corvus-cli-extract" corvus-cli
-          install -m 755 "$RUNNER_TEMP/corvus-cli-extract/corvus-cli" "$APPDIR/usr/bin/corvus-cli"
+          # Verify the source revision before running any build scripts. Keep the
+          # trust anchor here, independent of the upstream release assets.
+          CLI_SRC="$RUNNER_TEMP/corvus-cli-src"
+          git clone --depth 1 --branch "v$CORVUS_CLI_VERSION" \
+            https://github.com/ada-h00k/corvus-cli.git "$CLI_SRC"
+          test "$(git -C "$CLI_SRC" rev-parse HEAD)" = "$CORVUS_CLI_COMMIT"
+          cargo build --release --locked --manifest-path "$CLI_SRC/Cargo.toml" \
+            --target-dir "$RUNNER_TEMP/corvus-cli-target"
+          install -m 755 "$RUNNER_TEMP/corvus-cli-target/release/corvus-cli" "$APPDIR/usr/bin/corvus-cli"
+          install -Dm644 "$CLI_SRC/LICENSE" "$APPDIR/usr/share/licenses/corvus-cli/LICENSE"
 
           # corvus-matrix is the optional Matrix backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
@@ -887,6 +845,8 @@ jobs:
           )
           if not re.fullmatch(r"[0-9a-f]{40}", commit):
               raise SystemExit(f"Could not resolve the commit for tag {tag!r}")
+          if commit != os.environ["CORVUS_CLI_COMMIT"]:
+              raise SystemExit(f"The corvus-cli tag {tag!r} no longer matches the pinned commit")
 
           # Guard: the Flatpak build runs `cargo build --offline --locked`, so the
           # Cargo.lock committed at the release tag must already match Cargo.toml.

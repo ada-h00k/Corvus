@@ -4,6 +4,7 @@
 
 #include <QEventLoop>
 #include <QRandomGenerator>
+#include <QSettings>
 
 #if defined(Q_OS_LINUX)
 #include <QCoreApplication>
@@ -18,7 +19,8 @@
 
 namespace
 {
-const QString kService = QStringLiteral("corvus-history");
+const QString kService = qEnvironmentVariableIsSet("CORVUS_TEST_PROFILE")
+    ? QStringLiteral("corvus-history-test") : QStringLiteral("corvus-history");
 const QString kKey = QStringLiteral("history-encryption-key");
 
 void waitForJob(QKeychain::Job &job)
@@ -109,7 +111,9 @@ bool readFromBackend(const QString &backend, QString &secret, QString &error, bo
     const HelperResult result = runHelperProcess(QStringLiteral("read"), backend);
     if (result.exitCode == 0) {
         secret = QString::fromUtf8(QByteArray::fromBase64(result.out.trimmed()));
-        return true;
+        if (!secret.isEmpty()) return true;
+        error = QObject::tr("The stored history key is empty.");
+        return false;
     }
     entryNotFound = result.exitCode == 2;
     error = helperError(result);
@@ -119,7 +123,10 @@ bool readFromBackend(const QString &backend, QString &secret, QString &error, bo
 bool writeToBackend(const QString &backend, const QString &secret, QString &error)
 {
     const HelperResult result = runHelperProcess(QStringLiteral("write"), backend, secret.toUtf8());
-    if (result.exitCode == 0) return true;
+    if (result.exitCode == 0) {
+        QSettings().setValue(QStringLiteral("historyKeyProviders/") + backend, true);
+        return true;
+    }
     error = helperError(result);
     return false;
 }
@@ -174,6 +181,7 @@ HistoryKeychain::LoadResult HistoryKeychain::load(const std::function<bool(const
             if (firstError.isEmpty()) firstError = error;
             continue;
         }
+        QSettings().setValue(QStringLiteral("historyKeyProviders/") + candidates.at(i), true);
         result.gotSecret = true;
         if (accept && !accept(secret)) continue;
 
@@ -201,6 +209,10 @@ HistoryKeychain::LoadResult HistoryKeychain::load(const std::function<bool(const
     if (job.error() != QKeychain::NoError) {
         result.error = job.errorString();
         result.entryMissing = job.error() == QKeychain::EntryNotFound;
+        return result;
+    }
+    if (job.textData().isEmpty()) {
+        result.error = QObject::tr("The stored history key is empty.");
         return result;
     }
     result.gotSecret = true;
@@ -243,14 +255,24 @@ bool HistoryKeychain::clear(QString &error)
     // Only report success when every candidate is gone, not just one of them.
     bool allOk = true;
     QString firstError;
-    const QStringList candidates = backendCandidates();
+    QSettings providers;
+    providers.beginGroup(QStringLiteral("historyKeyProviders"));
+    QStringList candidates = backendCandidates();
+    candidates.append(providers.childKeys());
+    candidates.removeDuplicates();
+    bool checked = false;
     for (const QString &backend : candidates) {
         const HelperResult result = runHelperProcess(QStringLiteral("clear"), backend);
-        if (result.exitCode == 0 || result.exitCode == 2 || result.exitCode == 3) continue;
+        if (result.exitCode == 0 || result.exitCode == 2) {
+            checked = true;
+            providers.remove(backend);
+            continue;
+        }
+        if (result.exitCode == 3 && !providers.contains(backend)) continue;
         allOk = false;
         if (firstError.isEmpty()) firstError = helperError(result);
     }
-    if (allOk && !candidates.isEmpty()) return true;
+    if (allOk && checked) return true;
     error = firstError.isEmpty() ? QStringLiteral("Could not remove the history key from the keychain.") : firstError;
     return false;
 #else

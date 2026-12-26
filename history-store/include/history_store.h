@@ -38,6 +38,11 @@ enum {
 
 typedef struct ScStore ScStore;
 
+int sc_store_rotate(const char *dir, const char *old_secret, const char *new_secret);
+int sc_store_finish_rotation(const char *dir, int commit);
+/* Inspect without repairing. Free the returned conversation list with sc_string_free. */
+int sc_store_legacy_chats(const char *path, const char *passphrase, char **chats_json);
+int sc_store_migrate(const char *path, const char *passphrase, const char *routes_json);
 int sc_store_exists(const char *path);
 ScStore *sc_store_create(const char *path, const char *passphrase, int *err);
 /* On success *records_json = JSON array of all records; free with sc_string_free. */

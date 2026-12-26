@@ -30,10 +30,6 @@ QString displayFileName(const Attachment &att, const QDateTime &time);
 QString normalizedFileName(const QString &name);
 // Lower-case suffix of the normalized name ("" when there is none).
 QString normalizedSuffix(const QString &name);
-// Allowlist instead of a blocklist: only attachments that Corvus renders or plays
-// itself (images in the image viewer, audio/video in the media players) or plain
-// documents without executable semantics (PDF, text) may reach the system "open"
-// handler. Everything else — whatever the sender claims the content type to be —
-// is save-only.
-bool isSafeToOpen(const Attachment &att);
+// External viewers only receive allowlisted documents. Corvus renders media internally.
+bool isSafeToOpen(const Attachment &att, bool external = false);
 } // namespace AttachmentUtil

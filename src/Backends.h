@@ -31,8 +31,8 @@ QString id(Kind kind);
 QString name(Kind kind);
 QString program(Kind kind);
 
-// The program that would run for this backend: the chosen one, else one on PATH.
-// Empty means the backend is not installed.
+// A missing explicit selection stays unavailable until the user chooses a new program.
+// Only auto-detect a program when the user has not selected one.
 QString resolve(Kind kind);
 QString storedPath(Kind kind);
 void setPath(Kind kind, const QString &path);

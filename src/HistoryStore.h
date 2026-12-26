@@ -34,6 +34,10 @@ public:
     HistoryStore(const HistoryStore &) = delete;
     HistoryStore &operator=(const HistoryStore &) = delete;
 
+    static int rotate(const QString &dir, const QString &oldSecret, const QString &newSecret);
+    static int finishRotation(const QString &dir, bool commit);
+    static int legacyChats(const QString &path, const QString &passphrase, QByteArray &chats);
+    static int migrate(const QString &path, const QString &passphrase, const QByteArray &routes);
     static bool exists(const QString &path);
     static QString errorText(int code);
 

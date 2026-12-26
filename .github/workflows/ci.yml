@@ -66,6 +66,14 @@ jobs:
             libfreetype6 \
             libdbus-1-3
 
+      - name: Check both Rust dependency trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --file history-store/Cargo.lock
+          cargo audit --file crates/corvus-core/Cargo.lock
+
       - name: Encrypted history store
         shell: bash
         run: |
@@ -183,7 +191,9 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         # Serial on purpose: some tests measure responsiveness and ordering,
         # which parallel neighbours on a shared runner would skew.
-        run: python3 tests/run_ctest.py build
+        run: |
+          bash tests/appimage_theme_test.sh "$GITHUB_WORKSPACE"
+          python3 tests/run_ctest.py build
 
       - name: Upload test logs
         if: failure()

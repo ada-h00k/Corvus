@@ -20,6 +20,33 @@ struct Secret {
 };
 } // namespace
 
+int HistoryStore::rotate(const QString &dir, const QString &oldSecret, const QString &newSecret)
+{
+    Secret oldPass(oldSecret), newPass(newSecret);
+    return sc_store_rotate(dir.toUtf8().constData(), oldPass.c(), newPass.c());
+}
+
+int HistoryStore::finishRotation(const QString &dir, bool commit)
+{
+    return sc_store_finish_rotation(dir.toUtf8().constData(), commit);
+}
+
+int HistoryStore::legacyChats(const QString &path, const QString &passphrase, QByteArray &chats)
+{
+    Secret pw(passphrase);
+    char *json = nullptr;
+    const int rc = sc_store_legacy_chats(path.toUtf8().constData(), pw.c(), &json);
+    chats = QByteArray(json);
+    sc_string_free(json);
+    return rc;
+}
+
+int HistoryStore::migrate(const QString &path, const QString &passphrase, const QByteArray &routes)
+{
+    Secret pw(passphrase);
+    return sc_store_migrate(path.toUtf8().constData(), pw.c(), routes.constData());
+}
+
 bool HistoryStore::exists(const QString &path)
 {
     return sc_store_exists(path.toUtf8().constData()) == 1;
@@ -62,7 +89,16 @@ int HistoryStore::open(const QString &path, const QString &passphrase, QJsonArra
     m_writer = sc_writer_start(path.toUtf8().constData(), pw.c(), 0, &json, &err, &HistoryStore::writerEvent, this);
     if (!m_writer) return err;
     // Parse straight from the C string: no extra copy of what can be a very large history.
-    if (records && json) *records = QJsonDocument::fromJson(QByteArray::fromRawData(json, qsizetype(std::strlen(json)))).array();
+    if (records) {
+        const auto doc = json ? QJsonDocument::fromJson(QByteArray::fromRawData(json, qsizetype(std::strlen(json))))
+                              : QJsonDocument();
+        if (!doc.isArray()) {
+            sc_string_free(json);
+            close();
+            return SC_ERR_CORRUPT;
+        }
+        *records = doc.array();
+    }
     sc_string_free(json);
     return SC_OK;
 }

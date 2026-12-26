@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out tap repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ada-h00k/homebrew-corvus
           token: ${{ secrets.CASKS_TOKEN }}
@@ -31,35 +31,39 @@ jobs:
         run: |
           set -euo pipefail
           TAG="$(gh api repos/ada-h00k/corvus/releases/latest --jq .tag_name)"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Latest release: ${TAG}"
 
       - name: Download macOS assets and compute SHA256
         id: sha
         env:
+          TAG: ${{ steps.release.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TMP="$(mktemp -d)"
-          gh release download "${{ steps.release.outputs.tag }}" \
+          gh release download "$TAG" \
             --repo ada-h00k/corvus \
             --dir "$TMP" \
             --pattern 'corvus-qt-macos-arm64.zip'
           echo "qt=$(sha256sum "$TMP/corvus-qt-macos-arm64.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Update cask files
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.release.outputs.tag }}"
           sed -i "s|^  version .*|  version \"${TAG}\"|" \
             Casks/corvus-qt.rb
           sed -i "s|^  sha256 .*|  sha256 \"${{ steps.sha.outputs.qt }}\"|" \
             Casks/corvus-qt.rb
 
       - name: Verify result
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.release.outputs.tag }}"
           for f in Casks/corvus-qt.rb; do
             grep -F "version \"${TAG}\"" "$f" > /dev/null \
               || { echo "ERROR: version not set in $f"; exit 1; }
@@ -73,9 +77,10 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit and push
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.release.outputs.tag }}"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/corvus-qt.rb

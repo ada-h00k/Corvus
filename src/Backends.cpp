@@ -141,10 +141,11 @@ void setPath(Kind kind, const QString &path)
 QString resolve(Kind kind)
 {
     const QString stored = storedPath(kind);
-    if (!stored.isEmpty() && QFileInfo(stored).isExecutable())
-        return stored;
-    // No choice, or the chosen file is gone: look on PATH. For Signal this is
-    // the same lookup the first start always did, including the bundled build.
+    if (!stored.isEmpty()) {
+        // A missing user-selected program must not silently redirect secrets to PATH.
+        const QFileInfo chosen(stored);
+        return chosen.isAbsolute() && chosen.isFile() && chosen.isExecutable() ? stored : QString();
+    }
     if (kind == Kind::Signal)
         return SignalCli::autodetect();
     return findOnPath(program(kind));

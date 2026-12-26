@@ -158,6 +158,8 @@ if xmpp_backend and mode in ("ok", "empty", "fail", "okexit1"):
     ACCOUNT_LIST = ["alice@example.org"]
 
 if "--version" in args:
+    if "CORVUS_CLI_SECRET" in os.environ or "CORVUS_CLI_SECRET_PREVIOUS" in os.environ:
+        sys.exit(8)
     time.sleep(nap)
     # MOCK_VERSION overrides the reported backend, e.g. for the screenshots: a
     # "corvus-cli <version> compatible with signal-cli <version>" line (without a
@@ -198,6 +200,8 @@ if "describe" in args and "jsonRpc" not in args:
     sys.exit(0)
 
 if "removeAccount" in args and "jsonRpc" not in args:
+    if os.environ.get("MOCK_REMOVE_FAIL"):
+        sys.exit(9)
     i = args.index("-a") + 1 if "-a" in args else -1
     target = args[i] if 0 < i < len(args) else ""
     if target not in ACCOUNT_LIST:

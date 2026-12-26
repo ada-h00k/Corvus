@@ -55,5 +55,6 @@ QJsonObject localizeRecord(const QJsonObject &record, const QString &accountKey)
 
 // Removes the old flat account settings after migration.
 void clearLegacySettings();
+QByteArray legacyRoutes(const QByteArray &chats);
 
 } // namespace Accounts

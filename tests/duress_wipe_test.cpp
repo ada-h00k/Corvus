@@ -37,9 +37,10 @@ static bool writeFile(const QString &path)
 int main(int argc, char **argv)
 {
 #if defined(Q_OS_LINUX)
-    // The app spawns itself as the keychain helper; the test binary stands in for it.
+    // Never access the developer's desktop keychain from a destructive test.
     if (argc >= 2 && std::strcmp(argv[1], "--keychain-helper") == 0)
-        return HistoryKeychain::runHelper(argc, argv);
+        return qgetenv("QTKEYCHAIN_BACKEND") == "absent" ? 2 : 3;
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/corvus-test-bus");
 #endif
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("corvus"));
@@ -73,6 +74,16 @@ int main(int argc, char **argv)
 
     QSettings settings;
     settings.clear();
+#if defined(Q_OS_LINUX)
+    QString error;
+    qputenv("QTKEYCHAIN_BACKEND", "unavailable");
+    CHECK(!HistoryKeychain::clear(error));
+    settings.setValue(QStringLiteral("historyKeyProviders/unavailable"), true);
+    qputenv("QTKEYCHAIN_BACKEND", "absent");
+    CHECK(!HistoryKeychain::clear(error));
+    settings.remove(QStringLiteral("historyKeyProviders/unavailable"));
+    CHECK(HistoryKeychain::clear(error));
+#endif
     settings.setValue(QStringLiteral("accounts/registry"), QStringLiteral("[]"));
     settings.setValue(QStringLiteral("backend/irc/account"), QStringLiteral("alice@irc.example.org"));
     settings.setValue(QStringLiteral("backend/xmpp/account"), QStringLiteral("alice@example.org"));

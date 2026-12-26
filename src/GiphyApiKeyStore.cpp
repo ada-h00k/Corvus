@@ -7,7 +7,8 @@
 
 namespace
 {
-const QString kService = QStringLiteral("corvus");
+const QString kService = qEnvironmentVariableIsSet("CORVUS_TEST_PROFILE")
+    ? QStringLiteral("corvus-test") : QStringLiteral("corvus");
 const QString kKey = QStringLiteral("giphy-api-key");
 const QString kLegacySetting = QStringLiteral("giphyApiKey");
 

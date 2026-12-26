@@ -46,6 +46,15 @@ int main(int argc, char **argv)
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
     QSettings().clear();
 
+    QProcessEnvironment inherited;
+    inherited.insert(QStringLiteral("CORVUS_CLI_SECRET"), QStringLiteral("present"));
+    inherited.insert(QStringLiteral("CORVUS_CLI_SECRET_PREVIOUS"), QStringLiteral("present"));
+    const auto probe = SignalCli::childEnvironment(inherited);
+    CHECK(!probe.contains(QStringLiteral("CORVUS_CLI_SECRET")));
+    CHECK(!probe.contains(QStringLiteral("CORVUS_CLI_SECRET_PREVIOUS")));
+    const auto ordinary = SignalCli::environmentWithSecret(QStringLiteral("current"), {}, inherited);
+    CHECK(!ordinary.contains(QStringLiteral("CORVUS_CLI_SECRET_PREVIOUS")));
+
     // The names the rest of the program and the settings file rely on.
     CHECK(Backends::all().size() == 5);
     CHECK(Backends::id(Kind::Signal) == "signal");
@@ -95,10 +104,14 @@ int main(int argc, char **argv)
     // The Signal path also stays in the old key, so an update keeps the choice.
     CHECK(QSettings().value(QStringLiteral("executable")).toString() == signal);
 
-    // A chosen file that is gone falls back to the lookup on PATH instead of
-    // running something that does not exist.
+    // A missing selection must not silently switch to another executable on PATH.
+    QTemporaryDir other;
+    CHECK(!fakeProgram(QDir(other.path()), QStringLiteral("corvus-matrix")).isEmpty());
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", other.path().toUtf8());
     QFile::remove(matrix);
-    CHECK(Backends::resolve(Kind::Matrix) != matrix);
+    CHECK(Backends::resolve(Kind::Matrix).isEmpty());
+    qputenv("PATH", oldPath);
     CHECK(Backends::storedPath(Kind::Matrix) == matrix);
 
     // Which backend is connected right now.

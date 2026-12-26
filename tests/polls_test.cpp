@@ -2,6 +2,7 @@
 // also inside syncMessage.sentMessage), history records and the ChatView poll bubble
 // (rendering, vote counting, click-to-vote hit-testing).
 #include "ChatView.h"
+#include "Conversations.h"
 #include "Envelope.h"
 #include "Records.h"
 
@@ -14,14 +15,7 @@
 #include <QThread>
 #include <cstdio>
 
-static int g_failed = 0;
-#define CHECK(cond)                                                                    \
-    do {                                                                               \
-        if (!(cond)) {                                                                 \
-            std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);              \
-            ++g_failed;                                                                \
-        }                                                                              \
-    } while (0)
+#define CHECK(cond) QVERIFY(cond)
 
 static void pump()
 {
@@ -216,8 +210,18 @@ private slots:
         CHECK(restored.poll.question == QStringLiteral("Where to eat?"));
         CHECK(restored.poll.options.size() == 3);
         CHECK(restored.poll.allowMultiple);
-        CHECK((restored.poll.optionCounts() == QList<int>{1, 1, 1}));
-        CHECK(restored.poll.topCount() == 1);
+        CHECK(restored.poll.votes.isEmpty());
+        Conversations replay;
+        replay.setAccount(QStringLiteral("+49"));
+        replay.loadRecord(record, {}, {}, {});
+        for (auto it = poll.poll.votes.cbegin(); it != poll.poll.votes.cend(); ++it) {
+            replay.loadRecord(Records::pollVote(QStringLiteral("+49111"), poll.ts(), poll.authorKey, it.key(),
+                                                it->optionIndexes, it->voteCount, it->voteTs), {}, {}, {});
+        }
+        const Conversation chat = replay.value(QStringLiteral("+49111"));
+        CHECK(chat.msgs.size() == 1);
+        CHECK((chat.msgs.first().poll.optionCounts() == QList<int>{1, 1, 1}));
+        CHECK(chat.msgs.first().poll.topCount() == 1);
 
         // The vote records are restored exactly like the live ones (they were written
         // while loading the history).

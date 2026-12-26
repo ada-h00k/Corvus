@@ -98,6 +98,8 @@ int SignalCli::pendingBacklog() const { return m_stream ? int(m_stream->backlog_
 QProcessEnvironment SignalCli::childEnvironment(const QProcessEnvironment &base)
 {
     QProcessEnvironment env = base;
+    env.remove(QStringLiteral("CORVUS_CLI_SECRET"));
+    env.remove(QStringLiteral("CORVUS_CLI_SECRET_PREVIOUS"));
     // corvus-cli sweeps attachment files that nothing asked for after 30 days — a file whose
     // message is still in the history cannot be fetched again afterwards (F1 follow-up). The
     // client removes attachments itself with deleteAttachment (expired, deleted for me,
@@ -177,27 +179,17 @@ QStringList SignalCli::stageFiles(const QStringList &paths, const QString &dir)
 #endif
 }
 
-static void logResult(const QString &exe, const QStringList &args, const SignalCli::Result &r)
+// Do not log account lists, command arguments or backend diagnostics.
+static void logResult(const SignalCli::Result &r)
 {
-    auto show = [](QString t) {
-        t = SignalCli::maskNumbers(t.trimmed());
-        t.replace(QLatin1Char('\n'), QStringLiteral(" ⏎ "));
-        return t.size() > 300 ? t.left(300) + QStringLiteral("…") : t;
-    };
-    QString status = r.ok ? QStringLiteral("ok")
-                   : !r.startError.isEmpty() ? QStringLiteral("START FAILED: ") + r.startError
-                   : r.timedOut ? QStringLiteral("TIMEOUT")
-                   : QStringLiteral("exit code %1").arg(r.exitCode);
-    qInfo().noquote() << "corvus-cli:" << QFileInfo(exe).fileName() << args.join(QLatin1Char(' ')) << "->" << status
-                      << QStringLiteral("(%1 ms)").arg(r.ms)
-                      << (r.out.trimmed().isEmpty() ? QString() : QStringLiteral("| stdout: ") + show(r.out))
-                      << (r.err.trimmed().isEmpty() ? QString() : QStringLiteral("| stderr: ") + show(r.err));
+    qInfo() << "Corvus backend finished" << r.exitCode << "in" << r.ms << "ms"
+            << "timed out" << r.timedOut << "start failed" << !r.startError.isEmpty();
 }
 
 void SignalCli::runAsync(const QStringList &args, int timeoutMs, ResultCallback cb)
 {
     auto *p = new QProcess(this);
-    p->setProcessEnvironment(backendEnvironment());
+    p->setProcessEnvironment(args.contains(QStringLiteral("--version")) ? childEnvironment() : backendEnvironment());
     auto *timer = new QTimer(p);
     timer->setSingleShot(true);
     auto clock = std::make_shared<QElapsedTimer>();
@@ -220,7 +212,7 @@ void SignalCli::runAsync(const QStringList &args, int timeoutMs, ResultCallback 
             r.exitCode = p->exitCode();
             r.ok = p->exitStatus() == QProcess::NormalExit && r.exitCode == 0;
         }
-        logResult(exe, args, r);
+        logResult(r);
         p->deleteLater();
         if (cb) cb(r);
     };
@@ -231,8 +223,8 @@ void SignalCli::runAsync(const QStringList &args, int timeoutMs, ResultCallback 
         if (e == QProcess::FailedToStart) finish(false, p->errorString());
     });
     connect(timer, &QTimer::timeout, this, [finish, p] {
+        // Mark the timeout before waitForFinished can synchronously deliver finished().
         killTree(p);
-        p->waitForFinished(1000);
         finish(true, QString());
     });
     startProcess(p, m_exe, args);
