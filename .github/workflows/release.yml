@@ -35,7 +35,7 @@ env:
   CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
-  # AppImage builds corvus-cli from its pinned source and checks the Linux
+  # Linux builds corvus-cli from its pinned source and checks the Linux
   # archive digests for the other four backends.
   # Flatpak builds all five tags from source. Windows downloads the
   # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
@@ -284,7 +284,25 @@ jobs:
           file "$BINARY"
 
       # --------------------------------------------------
-      # Plain Linux binary
+      # One verified source build for the CLI archive, Linux installer and AppImage.
+      - name: Build Linux Signal backend
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CLI_SRC="$RUNNER_TEMP/corvus-cli-src"
+          git clone --depth 1 --branch "v$CORVUS_CLI_VERSION" \
+            https://github.com/ada-h00k/corvus-cli.git "$CLI_SRC"
+          test "$(git -C "$CLI_SRC" rev-parse HEAD)" = "$CORVUS_CLI_COMMIT"
+          cargo build --release --locked --manifest-path "$CLI_SRC/Cargo.toml" \
+            --target-dir "$RUNNER_TEMP/corvus-cli-target"
+
+          CLI_DIR="$RUNNER_TEMP/corvus-cli-linux"
+          install -Dm755 "$RUNNER_TEMP/corvus-cli-target/release/corvus-cli" "$CLI_DIR/corvus-cli"
+          install -m644 "$CLI_SRC/LICENSE" "$CLI_DIR/LICENSE.corvus-cli"
+          [[ "$("$CLI_DIR/corvus-cli" --version)" == "corvus-cli $CORVUS_CLI_VERSION "* ]]
+
+      # Plain Linux binary, standalone CLI and per-user installer
       # --------------------------------------------------
       - name: Package binary
         shell: bash
@@ -296,8 +314,13 @@ jobs:
           cp "$BINARY" dist/corvus-linux-x86_64
           chmod +x dist/corvus-linux-x86_64
 
+          CLI_DIR="$RUNNER_TEMP/corvus-cli-linux"
+          tar -czf "dist/corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" \
+            -C "$CLI_DIR" corvus-cli LICENSE.corvus-cli
+
           mkdir -p "$RUNNER_TEMP/corvus-installer"
           cp dist/corvus-linux-x86_64 "$RUNNER_TEMP/corvus-installer/"
+          cp "$CLI_DIR/corvus-cli" "$CLI_DIR/LICENSE.corvus-cli" "$RUNNER_TEMP/corvus-installer/"
           cp packaging/install.sh packaging/corvus.desktop packaging/corvus.svg \
             "$RUNNER_TEMP/corvus-installer/"
           chmod +x "$RUNNER_TEMP/corvus-installer/install.sh"
@@ -339,16 +362,9 @@ jobs:
           install -m 644 /usr/share/doc/fonts-noto-color-emoji/copyright \
             "$APPDIR/usr/share/licenses/fonts-noto-color-emoji/copyright"
 
-          # Verify the source revision before running any build scripts. Keep the
-          # trust anchor here, independent of the upstream release assets.
-          CLI_SRC="$RUNNER_TEMP/corvus-cli-src"
-          git clone --depth 1 --branch "v$CORVUS_CLI_VERSION" \
-            https://github.com/ada-h00k/corvus-cli.git "$CLI_SRC"
-          test "$(git -C "$CLI_SRC" rev-parse HEAD)" = "$CORVUS_CLI_COMMIT"
-          cargo build --release --locked --manifest-path "$CLI_SRC/Cargo.toml" \
-            --target-dir "$RUNNER_TEMP/corvus-cli-target"
-          install -m 755 "$RUNNER_TEMP/corvus-cli-target/release/corvus-cli" "$APPDIR/usr/bin/corvus-cli"
-          install -Dm644 "$CLI_SRC/LICENSE" "$APPDIR/usr/share/licenses/corvus-cli/LICENSE"
+          CLI_DIR="$RUNNER_TEMP/corvus-cli-linux"
+          install -m 755 "$CLI_DIR/corvus-cli" "$APPDIR/usr/bin/corvus-cli"
+          install -Dm644 "$CLI_DIR/LICENSE.corvus-cli" "$APPDIR/usr/share/licenses/corvus-cli/LICENSE"
 
           # corvus-matrix is the optional Matrix backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
@@ -584,8 +600,8 @@ jobs:
           test -s dist/corvus-linux-x86_64
           test -s dist/corvus-linux-x86_64-installer.tar.gz
           test -s dist/corvus-linux-x86_64.AppImage
-
-          tar -tzf dist/corvus-linux-x86_64-installer.tar.gz
+          tests/linux_installer_test.sh dist/corvus-linux-x86_64-installer.tar.gz \
+            "dist/corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" "$CORVUS_CLI_VERSION"
 
           file dist/corvus-linux-x86_64
           file dist/corvus-linux-x86_64.AppImage
@@ -594,6 +610,7 @@ jobs:
             cd dist
             sha256sum \
               corvus-linux-x86_64 \
+              "corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" \
               corvus-linux-x86_64-installer.tar.gz \
               corvus-linux-x86_64.AppImage \
               > SHA256SUMS
@@ -612,6 +629,7 @@ jobs:
           name: corvus-linux-${{ github.sha }}
           path: |
             dist/corvus-linux-x86_64
+            dist/corvus-cli-*-linux-x86_64.tar.gz
             dist/corvus-linux-x86_64-installer.tar.gz
             dist/SHA256SUMS
           if-no-files-found: warn
@@ -2536,6 +2554,8 @@ jobs:
 
             ### Changes in this beta
 
+            - The Linux installer now includes `corvus-cli` for Signal. The same build is available as a standalone Linux archive below.
+            - The AppImage finds the bundled backend again when an older version saved a temporary mount path. Corvus also remembers a program chosen at startup.
             - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change.
             - If a backend fails to confirm account removal, you can retry with the local history intact.
             - Changes to app lock and duress settings require the current lock password when the lock is enabled.
@@ -2551,7 +2571,8 @@ jobs:
 
             Files:
             - `corvus-linux-x86_64` — plain executable
-            - `corvus-linux-x86_64-installer.tar.gz` — executable, per-user installer, and menu resources
+            - `corvus-cli-${{ env.CORVUS_CLI_VERSION }}-linux-x86_64.tar.gz` — standalone Signal backend for Linux, with its license
+            - `corvus-linux-x86_64-installer.tar.gz` — executable, corvus-cli, per-user installer, and menu resources
             - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode, Hunspell dictionaries, desktop integration and system-theme support
             - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
             - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
@@ -2561,7 +2582,9 @@ jobs:
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            `corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram` must be installed separately on Linux (plain executable, installer, Arch) and with the macOS zip/Homebrew package. The Flatpak, the AppImage, the macOS DMG and the Windows setup include corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode and need nothing else.
+            The AppImage, Flatpak, FlatPark archive, macOS DMG and Windows setup include all five backends and qrencode. The Linux installer includes the Signal backend. Install any other backends you need separately.
+
+            For the plain Linux executable, extract `corvus-cli` beside Corvus. The Arch package and macOS ZIP use separate backends. Get the [Arch Linux package](https://github.com/ada-h00k/corvus-cli/releases/download/v${{ env.CORVUS_CLI_VERSION }}/corvus-cli-${{ env.CORVUS_CLI_VERSION }}-1-x86_64.pkg.tar.zst) or the [macOS CLI](https://github.com/ada-h00k/corvus-cli/releases/download/v${{ env.CORVUS_CLI_VERSION }}/corvus-cli-macos-aarch64.tar.gz) from the [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/tag/v${{ env.CORVUS_CLI_VERSION }}).
           # Published only after the assets are uploaded (see "Publish release"):
           # an immutable release rejects asset uploads once it is published.
           draft: true
@@ -2570,6 +2593,7 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/corvus-linux-x86_64
+            dist/corvus-cli-*-linux-x86_64.tar.gz
             dist/corvus-linux-x86_64-installer.tar.gz
             dist/corvus-linux-x86_64.AppImage
             dist/*.pkg.tar.zst

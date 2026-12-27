@@ -72,6 +72,12 @@ Qt and all backends are bundled. Run with `--test-profile` to try this build wit
 
 Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
+#### Linux installer and standalone Signal backend
+
+The 2.5.2 beta 3 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
+
+For the plain Linux executable, extract the standalone `corvus-cli-<version>-linux-x86_64.tar.gz` from the same release beside Corvus, or select the extracted program in **Settings → Advanced → Signal → Choose …**. Arch Linux users can install the separate [corvus-cli package](https://github.com/ada-h00k/corvus-cli/releases).
+
 ### Windows 11 or newer (x86_64)
 
 - **Setup:** download the latest [`corvus-windows-x64-setup.exe`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-windows-x64-setup.exe) and run it.
@@ -121,7 +127,7 @@ Setup details per messenger: [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 
 Check for backend updates under **Help → Check for backend update**. Bundled backends are updated along with Corvus.
 
-Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available (AppImage, Flatpak, Windows setup, and the macOS DMG or `corvus` Cask), otherwise it looks for `corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram` on your `PATH`. If you chose an executable manually and it goes missing, select its replacement in **Settings → Advanced**. A backend that is not installed is simply not offered.
+Corvus starts each backend as a separate program. On a first start it uses the bundled backend where available, then looks for `corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram` on your `PATH`. If an older version saved a temporary AppImage path, the AppImage uses its current bundled copy. If you chose an executable manually and it goes missing, select its replacement in **Settings → Advanced**. A backend that is not installed is simply not offered.
 
 ## Data and encryption
 
