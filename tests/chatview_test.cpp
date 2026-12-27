@@ -375,6 +375,9 @@ int main(int argc, char **argv)
         const QList<Message> firstChat = sample(false);
         view.showMessages(firstChat, false, "cache-chat-a", false, {});
         pump();
+        // Layout and painting only read the model. The first write to the
+        // view must detach without changing the caller's snapshot.
+        CHECK(!firstChat.isDetached());
         const QRect originalBubble = view.bubbleRect(0);
 
         Message other;
@@ -406,6 +409,7 @@ int main(int argc, char **argv)
         pending.authorKey = "+491234567";
         pending.text = "pending local echo";
         view.appendMessage(pending);
+        CHECK(firstChat.isDetached());
         CHECK(view.messageCount() == firstChat.size() + 1);
         CHECK(view.plainText().contains("pending local echo"));
 

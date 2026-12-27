@@ -12,9 +12,8 @@
 // `crates/corvus-core/src/domain/conversations.rs`.
 //
 // A chat crosses the bridge as JSON because `QList<Message>` and
-// `QHash<QString, Vote>` have no CXX-Qt mapping. Parsing happens once per read
-// per conversation and the result is cached until the key changes again, so a
-// list refresh or a repaint never parses the same chat twice.
+// `QHash<QString, Vote>` have no CXX-Qt mapping. Assemble the snapshot a page
+// at a time and cache it until the key changes again.
 
 namespace {
 
@@ -119,14 +118,19 @@ void applyHeader(Conversation &c, const QJsonObject &object)
     c.expirationSeconds = object.value(QStringLiteral("expirationSeconds")).toInt();
 }
 
+void appendMessages(Conversation &c, const QJsonArray &messages)
+{
+    for (const QJsonValue &value : messages)
+        c.msgs.append(messageFromJson(value.toObject()));
+}
+
 Conversation conversationFromJson(const QJsonObject &object)
 {
     Conversation c;
     applyHeader(c, object);
-    c.msgs.clear();
-    for (const QJsonValue &value : object.value(QStringLiteral("msgs")).toArray())
-        c.msgs.append(messageFromJson(value.toObject()));
-    c.pins.clear();
+    const QJsonArray messages = object.value(QStringLiteral("msgs")).toArray();
+    c.msgs.reserve(object.value(QStringLiteral("messageCount")).toInteger(messages.size()));
+    appendMessages(c, messages);
     for (const QJsonValue &value : object.value(QStringLiteral("pins")).toArray()) {
         const QJsonObject pin = value.toObject();
         PinInfo info;
@@ -174,17 +178,17 @@ bool Conversations::patchMessage(const QString &key, const QByteArray &answer) c
         forget(key); // a change the cache does not model: read the chat back
         return changed;
     }
-    const Message message = messageFromJson(stored.toObject());
-    Conversation &conversation = m_cache[key];
-    for (int i = 0; i < conversation.msgs.size(); ++i) {
-        if (conversation.msgs[i].ts() != message.ts()) continue;
-        conversation.msgs[i] = message;
-        // The timestamp may have moved (a send got its real one, an edit its revision).
-        std::stable_sort(conversation.msgs.begin(), conversation.msgs.end(),
-                         [](const Message &a, const Message &b) { return a.sortTs() < b.sortTs(); });
+    QList<Message> &messages = m_cache[key].msgs;
+    const int index = object.value(QStringLiteral("index")).toInt(-1);
+    const int previous = object.value(QStringLiteral("previousIndex")).toInt(index);
+    if (index < 0 || index >= messages.size() || previous < 0 || previous >= messages.size()) {
+        forget(key);
         return changed;
     }
-    forget(key);
+    // The core resolves the author and timeline position. A replacement can
+    // change the timestamp as well as the position of a pending send.
+    if (previous != index) messages.move(previous, index);
+    messages[index] = messageFromJson(stored.toObject());
     return changed;
 }
 
@@ -196,12 +200,8 @@ void Conversations::forget(const QString &key) const
 
 void Conversations::warm() const
 {
-    for (const QString &key : core()->keys()) {
-        if (!m_loaded.contains(key)) {
-            m_cache.insert(key, conversationFromJson(decodeObject(core()->json(key))));
-            m_loaded.insert(key);
-        }
-    }
+    for (const QString &key : core()->keys())
+        if (!m_loaded.contains(key)) value(key);
 }
 
 void Conversations::setAccount(const QString &account)
@@ -233,9 +233,19 @@ Conversation Conversations::value(const QString &key) const
 {
     if (key.isEmpty()) return Conversation();
     if (!m_loaded.contains(key)) {
-        const QByteArray json = core()->json(key);
-        Conversation c = conversationFromJson(decodeObject(json));
-        if (c.key.isEmpty() && json == QByteArray("[]")) return Conversation();
+        const QByteArray json = core()->snapshot_page(key, 0);
+        if (json == QByteArray("[]")) return Conversation();
+        const QJsonObject first = decodeObject(json);
+        Conversation c = conversationFromJson(first);
+        const qint64 count = first.value(QStringLiteral("messageCount")).toInteger(-1);
+        while (c.msgs.size() < count) {
+            const QJsonObject page = decodeObject(core()->snapshot_page(key, c.msgs.size()));
+            const QJsonArray messages = page.value(QStringLiteral("msgs")).toArray();
+            if (messages.isEmpty()) break;
+            appendMessages(c, messages);
+        }
+        // Never publish a partial snapshot if a page could not be decoded.
+        if (c.msgs.size() != count) c = conversationFromJson(decodeObject(core()->json(key)));
         if (c.key.isEmpty()) c.key = key;
         m_cache.insert(key, c);
         m_loaded.insert(key);

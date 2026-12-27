@@ -100,6 +100,13 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.2-beta.5" type="development" date="2026-12-27">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.5</url>
+      <description>
+        <p>Corvus uses less memory when loading long histories and displays large chats sooner. Reactions and read receipts update without sorting the entire chat again.</p>
+        <p>When two people send messages at the same time, moving or editing one of those messages now updates the correct row.</p>
+      </description>
+    </release>
     <release version="2.5.2-beta.4" type="development" date="2026-12-27">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.4</url>
       <description>

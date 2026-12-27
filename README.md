@@ -76,7 +76,7 @@ Add `--install` to create an application menu entry, or `--uninstall` to remove 
 
 #### Linux installer and standalone Signal backend
 
-The 2.5.2 beta 4 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
+The 2.5.2 beta 5 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
 
 For the plain Linux executable, extract the standalone `corvus-cli-<version>-linux-x86_64.tar.gz` from the same release beside Corvus, or select the extracted program in **Settings → Advanced → Signal → Choose …**. Arch Linux users can install the separate [corvus-cli package](https://github.com/ada-h00k/corvus-cli/releases).
 

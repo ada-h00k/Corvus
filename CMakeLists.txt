@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # Keep the beta label in builds without the GitHub environment, including
 # Flatpak. Tagged release builds take both parts from the tag below.
 set(CORVUS_VERSION "2.5.2")
-set(CORVUS_VERSION_SUFFIX "-beta.4")
+set(CORVUS_VERSION_SUFFIX "-beta.5")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
     if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.]+)?$")

@@ -2558,7 +2558,15 @@ jobs:
 
             **Back up your encrypted history, account settings and credentials before upgrading.** This beta prevents new history setup errors. It cannot automatically repair histories affected by earlier builds.
 
-            ### Changes in this beta
+            ### Changes in beta 5
+
+            - Corvus uses less memory when loading large encrypted histories. In six paired Linux tests with 20,000 synthetic messages, median peak memory for the main process fell from 283 MiB in beta 4 to 149 MiB in beta 5. Results will vary by system and chat history.
+            - Long chats appear sooner. Reactions and read receipts update without sorting the entire conversation again.
+            - When two people send messages with the same timestamp, editing or moving one of them now updates the correct row.
+
+            If you have long chats, please check the order of your messages, reactions and read receipts after restarting Corvus. The encrypted history format is unchanged from beta 4.
+
+            ### Earlier changes in the 2.5.2 beta series
 
             - Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable. Corvus uses `/app/bin/corvus-cli` in that case and preserves working custom selections.
             - The Linux installer now includes `corvus-cli` for Signal. The same build is available as a standalone Linux archive below.

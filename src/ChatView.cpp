@@ -628,8 +628,8 @@ void ChatView::cacheCurrentConversation()
         cancelRelayout();
         disposeItemResources(m_items);
         discardCachedConversation(m_conversationKey);
-        m_msgs.clear();
-        m_items.clear();
+        m_msgs = QList<Message>();
+        m_items = QList<Item>();
         m_renderFirst = m_renderLast = -1;
         m_layoutWidth = -1;
         return;
@@ -638,7 +638,7 @@ void ChatView::cacheCurrentConversation()
     cached.items = std::move(m_items);
     cached.pins = m_pins;
     cached.messageCount = m_msgs.size();
-    cached.lastSortTs = m_msgs.isEmpty() ? 0 : m_msgs.last().sortTs();
+    cached.lastSortTs = m_msgs.isEmpty() ? 0 : m_msgs.constLast().sortTs();
     cached.group = m_group;
     cached.bannerCycle = m_bannerCycle;
     cached.missed = m_missed;
@@ -661,8 +661,8 @@ void ChatView::cacheCurrentConversation()
         discardCachedConversation(m_conversationCacheOrder.first());
     }
 
-    m_msgs.clear();
-    m_items.clear();
+    m_msgs = QList<Message>();
+    m_items = QList<Item>();
     m_renderFirst = m_renderLast = -1;
     m_layoutWidth = -1;
 }
@@ -716,7 +716,7 @@ void ChatView::setReadReceiptsEnabled(bool enabled)
     invalidateAllCachedConversations();
     m_showReadReceipts = enabled;
     for (int i = 0; i < m_items.size() && i < m_msgs.size(); ++i)
-        m_items[i].statusRead = m_showReadReceipts && m_msgs[i].receiptStatus >= 2;
+        m_items[i].statusRead = m_showReadReceipts && m_msgs.at(i).receiptStatus >= 2;
     viewport()->update();
 }
 
@@ -729,8 +729,8 @@ void ChatView::setDeliveryStatusVisible(bool visible)
     // intact so enabling the indicators again immediately restores each message's current state.
     for (int i = 0; i < m_items.size() && i < m_msgs.size(); ++i) {
         m_items[i].statusText.clear();
-        if (m_showDeliveryStatus && m_msgs[i].outgoing)
-            m_items[i].statusText = m_msgs[i].receiptStatus >= 1 ? QStringLiteral("✓✓") : QStringLiteral("✓");
+        if (m_showDeliveryStatus && m_msgs.at(i).outgoing)
+            m_items[i].statusText = m_msgs.at(i).receiptStatus >= 1 ? QStringLiteral("✓✓") : QStringLiteral("✓");
     }
     relayoutAll();
 }
@@ -784,8 +784,8 @@ void ChatView::clearView()
     disposeItemResources(m_items);
     invalidateAllCachedConversations();
     m_conversationKey.clear();
-    m_msgs.clear();
-    m_items.clear();
+    m_msgs = QList<Message>();
+    m_items = QList<Item>();
     m_pins.clear();
     m_bannerCycle = 0;
     m_bannerOffset = 0;
@@ -870,7 +870,12 @@ void ChatView::showMessages(const QList<Message> &msgs, bool keepScroll, const Q
     clearSelection();
     disposeItemResources(m_items);
     m_msgs = msgs;
-    m_items = QList<Item>(msgs.size());
+    // Drop the old rows before constructing the new ones. A refresh with
+    // the same row count can reuse the allocation, but never the old state.
+    if (m_items.size() != msgs.size()) m_items = QList<Item>();
+    m_items.clear();
+    m_items.reserve(msgs.size());
+    m_items.resize(msgs.size());
     m_conversationKey = conversationKey;
     m_renderFirst = m_renderLast = -1;
     m_layoutWidth = -1;
@@ -984,11 +989,11 @@ void ChatView::setAudioPlayback(int messageIndex, int attachmentIndex, bool load
 void ChatView::setVideoLoading(int messageIndex, int attachmentIndex, bool loading)
 {
     if (messageIndex < 0 || messageIndex >= m_msgs.size() || attachmentIndex < 0 ||
-        attachmentIndex >= m_msgs[messageIndex].attachments.size()) return;
+        attachmentIndex >= m_msgs.at(messageIndex).attachments.size()) return;
     if (loading) {
-        m_videoLoadingTs = m_msgs[messageIndex].ts();
+        m_videoLoadingTs = m_msgs.at(messageIndex).ts();
         m_videoLoadingAttachment = attachmentIndex;
-    } else if (m_videoLoadingTs == m_msgs[messageIndex].ts() && m_videoLoadingAttachment == attachmentIndex) {
+    } else if (m_videoLoadingTs == m_msgs.at(messageIndex).ts() && m_videoLoadingAttachment == attachmentIndex) {
         m_videoLoadingTs = 0;
         m_videoLoadingAttachment = -1;
     }
@@ -1006,10 +1011,10 @@ bool ChatView::isVideoLoading(int messageIndex, int attachmentIndex) const
 void ChatView::openVideoAttachment(int messageIndex, int attachmentIndex, const QString &path)
 {
     if (messageIndex < 0 || messageIndex >= m_msgs.size() || attachmentIndex < 0 ||
-        attachmentIndex >= m_msgs[messageIndex].attachments.size()) return;
+        attachmentIndex >= m_msgs.at(messageIndex).attachments.size()) return;
 
-    const Attachment &attachment = m_msgs[messageIndex].attachments[attachmentIndex];
-    const QString title = AttachmentUtil::displayFileName(attachment, m_msgs[messageIndex].time);
+    const Attachment &attachment = m_msgs.at(messageIndex).attachments[attachmentIndex];
+    const QString title = AttachmentUtil::displayFileName(attachment, m_msgs.at(messageIndex).time);
     auto *viewer = new ChatVideoViewer(path, title, this);
     viewer->show();
     viewer->raise();
@@ -1019,9 +1024,9 @@ void ChatView::openVideoAttachment(int messageIndex, int attachmentIndex, const 
 void ChatView::setAnimatedAttachment(int messageIndex, int attachmentIndex, const QByteArray &data)
 {
     if (messageIndex < 0 || messageIndex >= m_items.size() || attachmentIndex < 0 ||
-        attachmentIndex >= m_msgs[messageIndex].attachments.size() ||
-        !(m_msgs[messageIndex].attachments[attachmentIndex].isGif() ||
-          m_msgs[messageIndex].attachments[attachmentIndex].isSticker()))
+        attachmentIndex >= m_msgs.at(messageIndex).attachments.size() ||
+        !(m_msgs.at(messageIndex).attachments[attachmentIndex].isGif() ||
+          m_msgs.at(messageIndex).attachments[attachmentIndex].isSticker()))
         return;
 
     Item &item = m_items[messageIndex];
@@ -1134,7 +1139,7 @@ void ChatView::buildItem(int i)
     it.apngMovies.clear();
     it.animationRequested.clear();
     it.built = true;
-    const Message &m = m_msgs[i];
+    const Message &m = m_msgs.at(i);
 
     it.timeText = QLocale().toString(m.time.time(), QLocale::ShortFormat);
     if (m.isEdited() && !m.deleted) it.timeText = tr("edited") + QStringLiteral(" · ") + it.timeText;
@@ -1168,7 +1173,7 @@ void ChatView::ensureItemRenderResources(int i, bool includePixmaps)
     Item &it = m_items[i];
     if (it.renderResourcesBuilt) return;
 
-    const Message &m = m_msgs[i];
+    const Message &m = m_msgs.at(i);
     // A resize measurement document may already contain the parsed HTML. Reuse it
     // when painting instead of parsing the same message a second time.
     if (!it.doc && it.measureDoc) {
@@ -1255,7 +1260,7 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
     buildItem(i);
     // The text document is only built when the size is not cached (see below).
     Item &it = m_items[i];
-    const Message &m = m_msgs[i];
+    const Message &m = m_msgs.at(i);
     const int W = viewport()->width();
     it.resizePreviewShiftX = 0;
     it.layoutW = W;
@@ -1282,7 +1287,7 @@ void ChatView::layoutItem(int i, int y, bool cacheMeasureDoc)
     it.dateLabel.clear();
 
     int cy = 0;
-    const bool newDay = i == 0 || m_msgs[i - 1].time.date() != m.time.date();
+    const bool newDay = i == 0 || m_msgs.at(i - 1).time.date() != m.time.date();
     if (newDay) {
         const QDate d = m.time.date();
         if (d == QDate::currentDate()) it.dateLabel = tr("Today");
@@ -1630,7 +1635,7 @@ void ChatView::previewResizeItems(int first, int last)
         if (it.layoutW <= 0) continue;
         const int targetShift = m_resizePreviewWidth - it.layoutW;
         const int dx = targetShift - it.resizePreviewShiftX;
-        if (dx != 0 && i < m_msgs.size() && m_msgs[i].outgoing) {
+        if (dx != 0 && i < m_msgs.size() && m_msgs.at(i).outgoing) {
             shift(it.bubble, dx);
             shift(it.senderRect, dx);
             shift(it.quoteBox, dx);
@@ -1998,7 +2003,7 @@ bool ChatView::showsAvatar(int i) const
 void ChatView::paintAvatar(QPainter &p, int i)
 {
     const Item &it = m_items[i];
-    const Message &m = m_msgs[i];
+    const Message &m = m_msgs.at(i);
     QPixmap pm = m_avatarOf ? m_avatarOf(m.authorKey, m.sender) : QPixmap();
     if (!pm.isNull()) {
         p.drawPixmap(it.avatarRect, pm);
@@ -2024,7 +2029,7 @@ void ChatView::paintAvatar(QPainter &p, int i)
 void ChatView::paintItem(QPainter &p, int i)
 {
     const Item &it = m_items[i];
-    const Message &m = m_msgs[i];
+    const Message &m = m_msgs.at(i);
     const QColor bg = m.outgoing ? m_ap.outBg : m_ap.inBg;
     const QColor fg = m.outgoing ? m_ap.outText : m_ap.inText;
     const QFont base = font();
@@ -2485,7 +2490,7 @@ void ChatView::drawPinBanner(QPainter &p)
                tr("Pinned message %1/%2").arg(shown + 1).arg(m_pins.size()));
 
     QString text = mi >= 0 ? pinSnippet(mi) : tr("Message not available");
-    const QString author = mi >= 0 && !m_msgs[mi].authorKey.isEmpty() ? nameOf(m_msgs[mi].authorKey) : QString();
+    const QString author = mi >= 0 && !m_msgs.at(mi).authorKey.isEmpty() ? nameOf(m_msgs.at(mi).authorKey) : QString();
     if (!author.isEmpty()) text = author + QStringLiteral(": ") + text;
     const int textLeft = r.left() + 40;
     const int textRight = pinBannerMenuRect().left() - 8;
@@ -2706,15 +2711,15 @@ void ChatView::mouseReleaseEvent(QMouseEvent *e)
     case Hit::Avatar:
         // like Signal Desktop: the avatar of a group member opens a small menu for that person
         clearSelection();
-        emit avatarClicked(m_msgs[h.msg].authorKey, e->globalPosition().toPoint());
+        emit avatarClicked(m_msgs.at(h.msg).authorKey, e->globalPosition().toPoint());
         break;
     case Hit::Attachment:
         emit attachmentActivated(h.msg, h.index);
         break;
     case Hit::Quote: {
-        const qint64 id = m_msgs[h.msg].quote.id;
+        const qint64 id = m_msgs.at(h.msg).quote.id;
         for (int i = 0; i < m_msgs.size(); ++i)
-            if (m_msgs[i].ts() == id || (id > 0 && m_msgs[i].editTs == id)) {
+            if (m_msgs.at(i).ts() == id || (id > 0 && m_msgs.at(i).editTs == id)) {
                 scrollToMessage(i);
                 break;
             }
@@ -2801,7 +2806,7 @@ void ChatView::contextMenuEvent(QContextMenuEvent *e)
         if (!menu.isEmpty()) menu.exec(e->globalPos());
         return;
     }
-    const Message m = m_msgs[idx];
+    const Message m = m_msgs.at(idx);
     if (!menu.isEmpty()) menu.addSeparator();
     if (!m.deleted)
         menu.addAction(tr("Message details…"), this, [this, idx] { emit messageDetailsRequested(idx); });

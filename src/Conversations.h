@@ -133,7 +133,7 @@ public:
                           const QString &noteToSelfTitle);
 
 private:
-    // Applies a `{changed, message}` answer to the cached snapshot of `key`.
+    // A replacement also supplies the old index if it can change position.
     bool patchMessage(const QString &key, const QByteArray &answer) const;
     void forget(const QString &key) const;
     void warm() const;

@@ -386,15 +386,35 @@ impl Store {
     ///
     /// The local timeline position is kept unless the replacement carries one, and
     /// the chat is re-sorted, because the timestamp may have moved.
-    pub fn replace_message(&mut self, key: &str, ts: i64, authors: &[String], mut message: Message) -> bool {
-        let Some(at) = self.find_message(key, ts, authors) else { return false };
-        let Some(conversation) = self.conversation_mut(key) else { return false };
+    pub fn replace_message(&mut self, key: &str, ts: i64, authors: &[String], message: Message) -> bool {
+        self.replace_with_positions(key, ts, authors, message).is_some()
+    }
+
+    /// Return the original and final positions for the widget snapshot. A
+    /// timestamp alone cannot identify the original row after a send or move.
+    pub(crate) fn replace_with_positions(
+        &mut self,
+        key: &str,
+        ts: i64,
+        authors: &[String],
+        mut message: Message,
+    ) -> Option<(usize, usize)> {
+        let at = self.find_message(key, ts, authors)?;
+        let messages = &mut self.conversation_mut(key)?.msgs;
         if message.fields.order_ts <= 0 {
-            message.fields.order_ts = conversation.msgs[at].fields.order_ts;
+            message.fields.order_ts = messages[at].fields.order_ts;
         }
-        conversation.msgs[at] = message;
-        conversation.msgs.sort_by_key(|m| m.sort_ts());
-        true
+        let old_order = messages[at].sort_ts();
+        let new_order = message.sort_ts();
+        messages[at] = message;
+        if old_order == new_order {
+            return Some((at, at));
+        }
+        // A stable sort keeps exactly the preceding ties ahead of this row.
+        let preceding_ties = messages[..at].iter().filter(|m| m.sort_ts() == new_order).count();
+        messages.sort_by_key(Message::sort_ts);
+        let first = messages.partition_point(|m| m.sort_ts() < new_order);
+        Some((at, first + preceding_ties))
     }
 
     /// Drops one message (a preview that failed, history the user deleted).
@@ -867,17 +887,32 @@ pub fn header_to_json(conversation: &Conversation) -> Value {
     })
 }
 
-pub fn conversation_to_json(conversation: &Conversation) -> Value {
+fn header_with_pins(conversation: &Conversation) -> Value {
     let mut value = header_to_json(conversation);
-    let object = value.as_object_mut().expect("a conversation is an object");
-    object.insert(
-        "msgs".into(),
-        Value::Array(conversation.msgs.iter().map(message_to_json).collect()),
-    );
-    object.insert(
-        "pins".into(),
-        Value::Array(conversation.pins.iter().map(pin_to_json).collect()),
-    );
+    value["pins"] = Value::Array(conversation.pins.iter().map(pin_to_json).collect());
+    value
+}
+
+pub fn conversation_to_json(conversation: &Conversation) -> Value {
+    let mut value = header_with_pins(conversation);
+    value["msgs"] = Value::Array(conversation.msgs.iter().map(message_to_json).collect());
+    value
+}
+
+// Bound the temporary JSON trees on both sides of the bridge. The caller
+// consumes the pages synchronously, without yielding to the event loop.
+const SNAPSHOT_PAGE_SIZE: usize = 128;
+
+pub fn snapshot_page(conversation: &Conversation, offset: usize) -> Value {
+    let mut value = if offset == 0 {
+        let mut header = header_with_pins(conversation);
+        header["messageCount"] = json!(conversation.msgs.len());
+        header
+    } else {
+        Value::Object(Map::new())
+    };
+    let remaining = conversation.msgs.get(offset..).unwrap_or_default();
+    value["msgs"] = Value::Array(remaining.iter().take(SNAPSHOT_PAGE_SIZE).map(message_to_json).collect());
     value
 }
 
@@ -918,7 +953,7 @@ pub fn message_to_json(message: &Message) -> Value {
 }
 
 pub fn conversation_from_json(value: &Value) -> Conversation {
-    let o = value.as_object().cloned().unwrap_or_default();
+    let o = super::records::object(value);
     Conversation {
         key: text(o.get("key")),
         title: text(o.get("title")),
@@ -935,7 +970,7 @@ pub fn conversation_from_json(value: &Value) -> Conversation {
         pins: array(o.get("pins"))
             .iter()
             .map(|value| {
-                let pin = value.as_object().cloned().unwrap_or_default();
+                let pin = super::records::object(value);
                 PinInfo {
                     ts: long(pin.get("ts")),
                     author_key: text(pin.get("authorKey")),
@@ -950,13 +985,13 @@ pub fn conversation_from_json(value: &Value) -> Conversation {
 
 pub fn message_from_json(value: &Value) -> Message {
     let mut message = Message { fields: super::records::Message::from_json(value), ..Message::default() };
-    let o = value.as_object().cloned().unwrap_or_default();
+    let o = super::records::object(value);
     for value in array(o.get("reactions")) {
-        let reaction = value.as_object().cloned().unwrap_or_default();
+        let reaction = super::records::object(value);
         message.reactions.push((text(reaction.get("reactor")), text(reaction.get("emoji"))));
     }
     for value in array(o.get("votes")) {
-        let vote = value.as_object().cloned().unwrap_or_default();
+        let vote = super::records::object(value);
         message.votes.push((
             text(vote.get("voter")),
             PollVote {
@@ -1294,6 +1329,32 @@ mod tests {
     }
 
     #[test]
+    fn replacement_positions_match_a_stable_sort_even_with_ties() {
+        for from in 0..6 {
+            for new_order in 9..=13 {
+                let mut store = store("me");
+                for i in 0..6 {
+                    store.insert_message("c", 10 + i / 2, text_message(100 + i, "original"));
+                }
+                let mut expected = store.conversation("c").unwrap().msgs.clone();
+                let ts = expected[from].ts();
+                let mut replacement = text_message(ts, "edited");
+                replacement.fields.order_ts = new_order;
+                expected[from] = replacement.clone();
+                expected.sort_by_key(Message::sort_ts);
+                let target = expected.iter().position(|m| m.ts() == ts).unwrap();
+                assert_eq!(
+                    store.replace_with_positions("c", ts, &[], replacement),
+                    Some((from, target))
+                );
+                let actual = &store.conversation("c").unwrap().msgs;
+                assert!(actual.iter().map(Message::ts).eq(expected.iter().map(Message::ts)));
+                assert_eq!(actual[target].fields.text, "edited");
+            }
+        }
+    }
+
+    #[test]
     fn the_sweep_removes_expiring_messages_and_empties_old_view_once_items() {
         let mut store = store("+49111");
         let mut once = text_message(1, "photo");
@@ -1409,6 +1470,47 @@ mod tests {
         // Our own number is the author of outgoing messages.
         store.set_account("+49222");
         assert_eq!(store.account, "+49222");
+    }
+
+    #[test]
+    fn snapshot_pages_preserve_the_entire_conversation_in_order() {
+        let mut chat = Conversation {
+            key: "c".into(),
+            title: "Conversation".into(),
+            unread: 2,
+            pins: vec![PinInfo {
+                ts: 1,
+                duration_seconds: -1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(snapshot_page(&chat, 0)["messageCount"], 0);
+        assert_eq!(snapshot_page(&chat, 0)["msgs"], json!([]));
+        for i in 0..=SNAPSHOT_PAGE_SIZE * 2 {
+            let mut message = text_message(i as i64 + 1, &format!("message {i}"));
+            if i == SNAPSHOT_PAGE_SIZE {
+                message.reactions.push(("Alice".into(), "👍".into()));
+                message.fields.attachments.push(Attachment {
+                    thumb: "YWJj".into(),
+                    ..Default::default()
+                });
+            }
+            chat.msgs.push(message);
+        }
+        let mut first = snapshot_page(&chat, 0);
+        assert_eq!(first["messageCount"], chat.msgs.len());
+        first.as_object_mut().unwrap().remove("messageCount");
+        let messages = first["msgs"].as_array_mut().unwrap();
+        assert_eq!(messages.len(), SNAPSHOT_PAGE_SIZE);
+        for expected in [SNAPSHOT_PAGE_SIZE, 1, 0] {
+            let mut next = snapshot_page(&chat, messages.len());
+            let page = next["msgs"].as_array_mut().unwrap();
+            assert_eq!(page.len(), expected);
+            messages.append(page);
+        }
+        assert_eq!(first, conversation_to_json(&chat));
+        assert_eq!(snapshot_page(&chat, usize::MAX)["msgs"], json!([]));
     }
 
     #[test]

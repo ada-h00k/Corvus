@@ -8,9 +8,8 @@
 //! one owner.
 //!
 //! A `Conversation` and its `QList<Message>` have no CXX-Qt mapping, so a chat
-//! crosses as the JSON of [`super::super::domain::conversations::conversation_to_json`]
-//! — one serialisation per read and one parse, which is the same adapter cost
-//! the records already pay per message.
+//! crosses as JSON. The widget adapter reads large snapshots in pages to
+//! bound temporary allocations on both sides.
 //!
 //! Facts the store cannot know by itself arrive as arguments: the translated
 //! group and "Note to Self" titles, the saved contact name, whether the user is
@@ -58,6 +57,10 @@ pub mod qobject {
         /// One conversation as JSON; an empty array when it is unknown.
         #[qinvokable]
         fn json(self: &ConversationsCore, key: &QString) -> QByteArray;
+
+        /// A synchronous slice of a chat, with header and total count on the first page.
+        #[qinvokable]
+        fn snapshot_page(self: &ConversationsCore, key: &QString, offset: i64) -> QByteArray;
 
         /// All conversations as a JSON array (what a save and the list read).
         #[qinvokable]
@@ -304,18 +307,32 @@ fn mentions_of(value: &qobject::QByteArray) -> Vec<crate::domain::records::Menti
     out
 }
 
+/// Give the adapter the position the store resolved, including for edits or
+/// two authors whose messages have the same timestamp.
+fn changed_message(
+    store: &crate::domain::conversations::Store,
+    key: &str,
+    ts: i64,
+    authors: &[String],
+    changed: bool,
+) -> qobject::QByteArray {
+    let mut answer = serde_json::json!({ "changed": changed, "message": null });
+    if !changed {
+        return bytes(answer);
+    }
+    if let Some(at) = store.find_message(key, ts, authors) {
+        answer["index"] = serde_json::json!(at);
+        answer["message"] = stored_message(store, key, at);
+    }
+    bytes(answer)
+}
 
-/// The answer of a mutation that changes one message: `{changed, message}`.
-fn changed_message(store: &crate::domain::conversations::Store, key: &str, ts: i64, authors: &[String], changed: bool) -> qobject::QByteArray {
-    let message = if changed {
-        store
-            .conversation(key)
-            .and_then(|c| store.find_message(key, ts, authors).map(|at| c.msgs[at].clone()))
-            .map(|m| crate::domain::conversations::message_to_json(&m))
-    } else {
-        None
-    };
-    bytes(serde_json::json!({ "changed": changed, "message": message }))
+fn stored_message(store: &crate::domain::conversations::Store, key: &str, at: usize) -> serde_json::Value {
+    store
+        .conversation(key)
+        .and_then(|chat| chat.msgs.get(at))
+        .map(crate::domain::conversations::message_to_json)
+        .unwrap_or_default()
 }
 
 fn message(value: &qobject::QByteArray) -> crate::domain::conversations::Message {
@@ -345,6 +362,13 @@ impl qobject::ConversationsCore {
         match self.store.conversation(&key) {
             Some(conversation) => bytes(crate::domain::conversations::conversation_to_json(conversation)),
             None => qobject::QByteArray::from(b"[]" as &[u8]),
+        }
+    }
+
+    pub fn snapshot_page(&self, key: &qobject::QString, offset: i64) -> qobject::QByteArray {
+        match (self.store.conversation(&text(key)), usize::try_from(offset)) {
+            (Some(chat), Ok(start)) => bytes(crate::domain::conversations::snapshot_page(chat, start)),
+            _ => qobject::QByteArray::from(b"[]" as &[u8]),
         }
     }
 
@@ -419,9 +443,10 @@ impl qobject::ConversationsCore {
         note_to_self: bool,
         note_to_self_title: &qobject::QString,
     ) -> qobject::QByteArray {
+        let key = text(key);
         let store = &mut state(self).store;
         let added = store.add_message(
-            &text(key),
+            &key,
             &text(title),
             group,
             message(payload),
@@ -434,17 +459,14 @@ impl qobject::ConversationsCore {
         );
         // The message as stored (the core may have placed it on the local
         // timeline), so the caller's render cache stays an exact copy.
-        let stored = store
-            .conversation(&text(key))
-            .and_then(|c| c.msgs.get(added.index))
-            .map(crate::domain::conversations::message_to_json);
-        bytes(serde_json::json!({
+        let mut answer = serde_json::json!({
             "inserted": added.inserted,
             "index": added.index,
             "unarchived": added.unarchived,
             "unread": added.unread,
-            "message": stored,
-        }))
+        });
+        answer["message"] = stored_message(store, &key, added.index);
+        bytes(answer)
     }
 
     pub fn insert_message(
@@ -456,11 +478,9 @@ impl qobject::ConversationsCore {
         let key = text(key);
         let store = &mut state(self).store;
         let at = store.insert_message(&key, order_ts, message(payload));
-        let stored = store
-            .conversation(&key)
-            .and_then(|c| c.msgs.get(at as usize))
-            .map(crate::domain::conversations::message_to_json);
-        bytes(serde_json::json!({ "index": at, "message": stored }))
+        let mut answer = serde_json::json!({ "index": at });
+        answer["message"] = stored_message(store, &key, at as usize);
+        bytes(answer)
     }
 
     pub fn replace_message(
@@ -473,8 +493,12 @@ impl qobject::ConversationsCore {
         let key = text(key);
         let authors = author_list(authors);
         let store = &mut state(self).store;
-        let changed = store.replace_message(&key, ts, &authors, message(payload));
-        changed_message(store, &key, ts, &authors, changed)
+        let Some((from, at)) = store.replace_with_positions(&key, ts, &authors, message(payload)) else {
+            return bytes(serde_json::json!({ "changed": false, "message": null }));
+        };
+        let mut answer = serde_json::json!({ "changed": true, "previousIndex": from, "index": at });
+        answer["message"] = stored_message(store, &key, at);
+        bytes(answer)
     }
 
     pub fn remove_message(

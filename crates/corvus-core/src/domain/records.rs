@@ -902,7 +902,7 @@ pub fn apply_extras(message: &mut Message, extras: &Value) {
 
 // ---- JSON accessors -------------------------------------------------------
 
-fn object(value: &Value) -> &Map<String, Value> {
+pub(super) fn object(value: &Value) -> &Map<String, Value> {
     match value {
         Value::Object(o) => o,
         _ => empty_object(),

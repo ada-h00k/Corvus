@@ -1,12 +1,16 @@
 // Cost of opening a chat, measured on the adapter (not part of ctest).
-//   ./conversations_bench [messages] [switches]
+//   ./conversations_bench [messages] [switches] [history]
+// "history" replays records before the first read, as on startup.
 // A switch is what MainWindow::openConversation does on the store: one field
 // write, then a read of the whole conversation for the view.
 #include "Conversations.h"
+#include "Records.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QDateTime>
+#include <QJsonDocument>
 #include <cstdio>
 
 static QList<Message> makeMessages(int n)
@@ -49,16 +53,33 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     const int n = argc > 1 ? QString(argv[1]).toInt() : 5000;
     const int switches = argc > 2 ? QString(argv[2]).toInt() : 20;
+    const bool history = argc > 3 && QString(argv[3]) == QStringLiteral("history");
+    if (n <= 0 || switches <= 0) return 1;
     const QString key = QStringLiteral("+491234567");
 
     Conversations convs;
     convs.setAccount(key);
-    convs.ensure(key, QStringLiteral("Alice"), false, QString(), false, QString());
-    for (const Message &m : makeMessages(n)) convs.insertMessage(key, m, 0);
+    if (history) {
+        for (const Message &m : makeMessages(n))
+            convs.loadRecord(Records::message(key, m), {}, {}, QStringLiteral("Note to Self"));
+    } else {
+        convs.ensure(key, QStringLiteral("Alice"), false, QString(), false, QString());
+        for (const Message &m : makeMessages(n)) convs.insertMessage(key, m, 0);
+    }
 
-    // Prime the cache the way a running app has it: the chat is loaded, the user
-    // comes back to it later.
+    QElapsedTimer timer;
+    timer.start();
     if (convs.value(key).msgs.size() != n) return 1;
+    const double firstMs = double(timer.nsecsElapsed()) / 1e6;
+
+    // Check the whole snapshot outside the timed section, without keeping it
+    // alive for the updates below.
+    QCryptographicHash checksum(QCryptographicHash::Sha256);
+    {
+        const Conversation c = convs.value(key);
+        for (const Message &m : c.msgs)
+            checksum.addData(QJsonDocument(Records::messageToJson(m)).toJson(QJsonDocument::Compact));
+    }
 
     // A field write must reach the snapshot without dropping the messages.
     if (!convs.setField(key, QStringLiteral("unread"), 3)) return 4;
@@ -72,7 +93,6 @@ int main(int argc, char **argv)
     if (convs.setField(QStringLiteral("+490000"), QStringLiteral("unread"), 0)) return 9;
     if (convs.value(key).msgs.size() != n) return 10;
 
-    QElapsedTimer timer;
     // A switch: the field write the chat list does, then the read the view needs.
     timer.start();
     for (int i = 0; i < switches; ++i) {
@@ -90,6 +110,21 @@ int main(int argc, char **argv)
     }
     const double cachedMs = double(timer.nsecsElapsed()) / 1e6 / switches;
 
-    std::printf("messages %d  switch %.3f ms  cached read %.4f ms\n", n, switchMs, cachedMs);
+    const int updates = qMin(n, 50);
+    timer.restart();
+    for (int i = 0; i < updates; ++i) {
+        // MainWindow holds the previous snapshot while applying a reaction.
+        const Conversation before = convs.value(key);
+        const Message &m = before.msgs.at(n - 1 - i);
+        if (!convs.applyReaction(key, m.ts(), {}, key, QStringLiteral("👍"))) return 11;
+        if (m.reactions.contains(key)) return 12;
+    }
+    const double updateMs = double(timer.nsecsElapsed()) / 1e6 / updates;
+    const Conversation c = convs.value(key);
+    for (int i = 0; i < updates; ++i)
+        if (c.msgs.at(n - 1 - i).reactions.value(key) != QStringLiteral("👍")) return 13;
+
+    std::printf("messages %d  first %.3f ms  switch %.4f ms  cached read %.4f ms  reaction %.4f ms  checksum %s\n",
+                n, firstMs, switchMs, cachedMs, updateMs, checksum.result().toHex().constData());
     return 0;
 }
