@@ -1506,6 +1506,12 @@ jobs:
           # effective permissions of the installed app
           flatpak info --user --show-permissions "$FLATPAK_APP_ID"
 
+          flatpak run --command=sh "$FLATPAK_APP_ID" -ec '
+            test "$FLATPAK_ID" = "io.github.ada_h00k.Corvus"
+            test "$(command -v corvus-cli)" = /app/bin/corvus-cli
+            test -x /app/bin/corvus-cli
+            test ! -e /app/bin/flatpak_backend_test
+          '
           flatpak run --command=corvus-cli "$FLATPAK_APP_ID" --version
           flatpak run --command=corvus-matrix "$FLATPAK_APP_ID" --version
           flatpak run --command=corvus-irc "$FLATPAK_APP_ID" --version
@@ -2554,6 +2560,7 @@ jobs:
 
             ### Changes in this beta
 
+            - Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable. Corvus uses `/app/bin/corvus-cli` in that case and preserves working custom selections.
             - The Linux installer now includes `corvus-cli` for Signal. The same build is available as a standalone Linux archive below.
             - The AppImage finds the bundled backend again when an older version saved a temporary mount path. Corvus also remembers a program chosen at startup.
             - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change.

@@ -59,6 +59,8 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus
 
 All backends (`corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram`) and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
 
+If a saved program path is unavailable inside the Flatpak, Corvus uses the matching backend from `/app/bin`. For Signal, **Settings → Advanced** shows `/app/bin/corvus-cli`. A working custom selection still takes precedence.
+
 #### AppImage
 
 Download the latest [`corvus-linux-x86_64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage), then run:
@@ -74,7 +76,7 @@ Add `--install` to create an application menu entry, or `--uninstall` to remove 
 
 #### Linux installer and standalone Signal backend
 
-The 2.5.2 beta 3 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
+The 2.5.2 beta 4 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
 
 For the plain Linux executable, extract the standalone `corvus-cli-<version>-linux-x86_64.tar.gz` from the same release beside Corvus, or select the extracted program in **Settings → Advanced → Signal → Choose …**. Arch Linux users can install the separate [corvus-cli package](https://github.com/ada-h00k/corvus-cli/releases).
 

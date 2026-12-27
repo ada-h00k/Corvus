@@ -141,25 +141,28 @@ void setPath(Kind kind, const QString &path)
 QString resolve(Kind kind)
 {
     const QString stored = storedPath(kind);
-    if (!stored.isEmpty()) {
+    const QFileInfo chosen(stored);
+    const bool usable = !stored.isEmpty() && chosen.isAbsolute() && chosen.isFile() && chosen.isExecutable();
 #ifdef Q_OS_LINUX
-        // Old releases saved the auto-detected AppImage path. Its temporary
-        // directory changes on every launch. Only use this running bundle.
-        const QString name = program(kind);
-        if (SignalCli::isAppImageBackend(stored, name)) {
+    const QString name = program(kind);
+    const QDir bin(QCoreApplication::applicationDirPath());
+    const bool flatpak = bin.path() == QLatin1String("/app/bin")
+        && qEnvironmentVariable("FLATPAK_ID") == QLatin1String("io.github.ada_h00k.Corvus");
+    // Older versions saved relative names, host paths and temporary mounts.
+    // In the Flatpak, only the packaged executable can replace a stale choice.
+    if ((flatpak && !usable) || (!stored.isEmpty() && SignalCli::isAppImageBackend(stored, name))) {
+        if (!flatpak) {
             const QString root = qEnvironmentVariable("APPDIR");
-            const QDir bin(QCoreApplication::applicationDirPath());
             if (root.isEmpty() || QDir(root + QStringLiteral("/usr/bin")).canonicalPath() != bin.canonicalPath())
                 return {};
-            const QFileInfo bundled(bin.filePath(name));
-            if (bundled.isSymLink() || !bundled.isFile() || !bundled.isExecutable()) return {};
-            return bundled.absoluteFilePath();
         }
-#endif
-        // A missing user-selected program must not silently redirect secrets to PATH.
-        const QFileInfo chosen(stored);
-        return chosen.isAbsolute() && chosen.isFile() && chosen.isExecutable() ? stored : QString();
+        const QFileInfo bundled(bin.filePath(name));
+        if (bundled.isSymLink() || !bundled.isFile() || !bundled.isExecutable()) return {};
+        return bundled.absoluteFilePath();
     }
+#endif
+    // A missing user-selected program must not silently redirect secrets to PATH.
+    if (!stored.isEmpty()) return usable ? stored : QString();
     if (kind == Kind::Signal)
         return SignalCli::autodetect();
     return findOnPath(program(kind));

@@ -100,9 +100,10 @@
   </content_rating>
 
   <releases>
-    <release version="2.5.2-beta.3" type="development" date="2026-12-27">
-      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.3</url>
+    <release version="2.5.2-beta.4" type="development" date="2026-12-27">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.4</url>
       <description>
+        <p>Signal stays visible in the Accounts menu when a saved backend path is unavailable in the Flatpak. Corvus uses its bundled corvus-cli and keeps working custom paths.</p>
         <p>Corvus remembers a backend selected at startup. This release also fixes Signal detection after an AppImage upgrade and includes corvus-cli in the Linux installer.</p>
       </description>
     </release>

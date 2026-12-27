@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # Keep the beta label in builds without the GitHub environment, including
 # Flatpak. Tagged release builds take both parts from the tag below.
 set(CORVUS_VERSION "2.5.2")
-set(CORVUS_VERSION_SUFFIX "-beta.3")
+set(CORVUS_VERSION_SUFFIX "-beta.4")
 if(DEFINED ENV{GITHUB_REF_TYPE} AND "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
     set(CORVUS_TAG "$ENV{GITHUB_REF_NAME}")
     if(NOT CORVUS_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)(-[0-9A-Za-z.]+)?$")
@@ -384,6 +384,14 @@ endif()
 # available even when the regular (larger) CORVUS_TESTS suite is disabled.
 add_executable(emoji_font_test EXCLUDE_FROM_ALL tests/emoji_font_test.cpp)
 target_link_libraries(emoji_font_test PRIVATE app_core)
+
+# The Flatpak runs this from /app/bin before removing it from the finished bundle.
+option(CORVUS_FLATPAK_TEST "Check backend discovery inside the Flatpak" OFF)
+if(CORVUS_FLATPAK_TEST)
+    add_executable(flatpak_backend_test tests/flatpak_backend_test.cpp)
+    target_link_libraries(flatpak_backend_test PRIVATE app_core)
+    install(TARGETS flatpak_backend_test RUNTIME DESTINATION bin)
+endif()
 
 # ---- Tests (headless): cmake -DCORVUS_TESTS=ON, then ctest ------------------
 option(CORVUS_TESTS "Build the GUI integration test" OFF)
