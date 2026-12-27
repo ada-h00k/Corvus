@@ -2557,6 +2557,12 @@ bool MainWindow::ensureExecutable()
             QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/ada-h00k/corvus-cli/releases/latest")));
         } else if (box.clickedButton() == pick) {
             exe = QFileDialog::getOpenFileName(this, tr("Select the %1 program").arg(Backends::name(m_backend)));
+            if (!exe.isEmpty() && QFileInfo(exe).isExecutable()) {
+                Backends::setPath(m_backend, exe);
+                exe = Backends::resolve(m_backend);
+            } else {
+                exe.clear();
+            }
         } else {
             return false;
         }

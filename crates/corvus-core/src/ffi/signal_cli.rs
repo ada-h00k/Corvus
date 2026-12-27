@@ -35,6 +35,9 @@ pub mod qobject {
         #[qobject]
         type SignalCliCore = super::SignalCliCoreRust;
 
+        #[qinvokable]
+        fn is_appimage_backend(self: &SignalCliCore, path: &QString, program: &QString) -> bool;
+
         /// Normalizes a `receive` / `receiveTyping` JSON-RPC notification into the
         /// envelope shape the rest of the application parses. An empty object
         /// means the notification carries no envelope.
@@ -65,6 +68,10 @@ pub mod qobject {
 pub struct SignalCliCoreRust;
 
 impl qobject::SignalCliCore {
+    pub fn is_appimage_backend(&self, path: &qobject::QString, program: &qobject::QString) -> bool {
+        crate::domain::signal_cli::is_appimage_backend(&String::from(path), &String::from(program))
+    }
+
     pub fn normalize_notification(&self, notification: &qobject::QByteArray) -> qobject::QByteArray {
         let text = String::from_utf8_lossy(notification.as_slice()).into_owned();
         let normalized = crate::domain::signal_cli::normalize_notification(&text);

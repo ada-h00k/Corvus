@@ -142,6 +142,20 @@ QString resolve(Kind kind)
 {
     const QString stored = storedPath(kind);
     if (!stored.isEmpty()) {
+#ifdef Q_OS_LINUX
+        // Old releases saved the auto-detected AppImage path. Its temporary
+        // directory changes on every launch. Only use this running bundle.
+        const QString name = program(kind);
+        if (SignalCli::isAppImageBackend(stored, name)) {
+            const QString root = qEnvironmentVariable("APPDIR");
+            const QDir bin(QCoreApplication::applicationDirPath());
+            if (root.isEmpty() || QDir(root + QStringLiteral("/usr/bin")).canonicalPath() != bin.canonicalPath())
+                return {};
+            const QFileInfo bundled(bin.filePath(name));
+            if (bundled.isSymLink() || !bundled.isFile() || !bundled.isExecutable()) return {};
+            return bundled.absoluteFilePath();
+        }
+#endif
         // A missing user-selected program must not silently redirect secrets to PATH.
         const QFileInfo chosen(stored);
         return chosen.isAbsolute() && chosen.isFile() && chosen.isExecutable() ? stored : QString();

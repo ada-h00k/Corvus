@@ -31,7 +31,8 @@ QString id(Kind kind);
 QString name(Kind kind);
 QString program(Kind kind);
 
-// A missing explicit selection stays unavailable until the user chooses a new program.
+// Temporary AppImage paths refer to the current bundle's copy of that backend.
+// A missing custom selection stays unavailable until the user chooses a new program.
 // Only auto-detect a program when the user has not selected one.
 QString resolve(Kind kind);
 QString storedPath(Kind kind);

@@ -38,6 +38,11 @@ SignalCli::~SignalCli()
     stop();
 }
 
+bool SignalCli::isAppImageBackend(const QString &path, const QString &program)
+{
+    return core()->is_appimage_backend(path, program);
+}
+
 QString SignalCli::autodetect()
 {
     // Only decides for a first start: an executable chosen in the settings always wins

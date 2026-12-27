@@ -21,6 +21,21 @@
 
 use serde_json::{Map, Value};
 
+/// Older clients saved the detected executable, including the temporary
+/// mount directory. A later launch must never run a file from that old mount.
+pub fn is_appimage_backend(path: &str, program: &str) -> bool {
+    let Some((root, name)) = path.rsplit_once("/usr/bin/") else {
+        return false;
+    };
+    if !path.starts_with('/') || name != program || path.split('/').any(|p| p == ".." || p == ".") {
+        return false;
+    }
+    let mount = root.rsplit('/').next().unwrap_or_default();
+    [".mount_", "appimage_extracted_"]
+        .iter()
+        .any(|prefix| mount.strip_prefix(prefix).is_some_and(|id| !id.is_empty()))
+}
+
 /// One JSON object, as the JSON-RPC layer uses it.
 type Obj = Map<String, Value>;
 
@@ -345,6 +360,27 @@ fn digit_count(bytes: &[u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_relocate_the_same_backend_from_a_temporary_appimage() {
+        for mount in ["/tmp/.mount_corvusAb1234", "/run/user/1000/appimage_extracted_x7"] {
+            for name in ["corvus-cli", "corvus-matrix", "corvus-irc", "corvus-xmpp", "corvus-gram"] {
+                assert!(is_appimage_backend(&format!("{mount}/usr/bin/{name}"), name));
+            }
+        }
+        for path in [
+            "/usr/bin/corvus-cli",
+            "/opt/Custom/usr/bin/corvus-cli",
+            "/tmp/.mount_example/usr/bin/corvus-irc",
+            "/tmp/.mount_example/usr/bin/corvus-cli-other",
+            "/tmp/.mount_example/other/usr/bin/corvus-cli",
+            "/tmp/../.mount_example/usr/bin/corvus-cli",
+            ".mount_example/usr/bin/corvus-cli",
+            "/tmp/.mount_/usr/bin/corvus-cli",
+        ] {
+            assert!(!is_appimage_backend(path, "corvus-cli"), "{path}");
+        }
+    }
     use serde_json::json;
 
     fn normalize_value(notification: Value) -> Value {

@@ -46,6 +46,40 @@ int main(int argc, char **argv)
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
     QSettings().clear();
 
+#ifdef Q_OS_LINUX
+    // Run a copy of this test in an AppImage layout without changing the build directory.
+    if (app.arguments().contains(QStringLiteral("--appimage-check"))) {
+        const QString bin = QCoreApplication::applicationDirPath();
+        const QString old = QStringLiteral("/tmp/.mount_corvus123456/usr/bin/corvus-cli");
+        QSettings().setValue(QStringLiteral("executable"), old);
+        CHECK(Backends::resolve(Kind::Signal) == bin + QStringLiteral("/corvus-cli"));
+        CHECK(Backends::storedPath(Kind::Signal) == old);
+        Backends::setPath(Kind::Signal, QStringLiteral("/missing/custom/usr/bin/corvus-cli"));
+        CHECK(Backends::resolve(Kind::Signal).isEmpty());
+        Backends::setPath(Kind::Signal, old);
+        qputenv("APPDIR", config.path().toUtf8());
+        CHECK(Backends::resolve(Kind::Signal).isEmpty());
+        qunsetenv("APPDIR");
+        CHECK(Backends::resolve(Kind::Signal).isEmpty());
+        return g_failed ? 1 : 0;
+    }
+    QTemporaryDir image;
+    if (!image.isValid()) return 1;
+    const QDir bin(image.filePath(QStringLiteral("usr/bin")));
+    CHECK(bin.mkpath(QStringLiteral(".")));
+    CHECK(!fakeProgram(bin, QStringLiteral("corvus-cli")).isEmpty());
+    const QString child = bin.filePath(QStringLiteral("backends_test"));
+    CHECK(QFile::copy(QCoreApplication::applicationFilePath(), child));
+    QProcess check;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("APPDIR"), image.path());
+    env.insert(QStringLiteral("PATH"), bin.path());
+    check.setProcessEnvironment(env);
+    check.setProcessChannelMode(QProcess::ForwardedChannels);
+    check.start(child, {QStringLiteral("--appimage-check")});
+    CHECK(check.waitForFinished() && check.exitStatus() == QProcess::NormalExit && check.exitCode() == 0);
+#endif
+
     QProcessEnvironment inherited;
     inherited.insert(QStringLiteral("CORVUS_CLI_SECRET"), QStringLiteral("present"));
     inherited.insert(QStringLiteral("CORVUS_CLI_SECRET_PREVIOUS"), QStringLiteral("present"));

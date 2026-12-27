@@ -29,6 +29,7 @@ public:
     ~SignalCli() override;
 
     static QString autodetect();
+    static bool isAppImageBackend(const QString &path, const QString &program);
 
     QString executable() const { return m_exe; }
     void setExecutable(const QString &path) { m_exe = path; }
