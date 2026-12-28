@@ -319,6 +319,7 @@ int main(int argc, char **argv)
     CHECK(!listMenuHas(list, QStringLiteral("Note to Self"), QStringLiteral("View profile")));
 
     std::printf("Member list: profile entry for another member\n");
+    CHECK(waitFor([&] { return rowOfKey(list, QStringLiteral("g:R1JPVVA=")) >= 0; }, 5000));
     list->setCurrentRow(rowOfKey(list, QStringLiteral("g:R1JPVVA=")));
     auto *toggle = w.findChild<QToolButton *>(QStringLiteral("toggleMemberList"));
     auto *members = w.findChild<QListWidget *>(QStringLiteral("memberList"));

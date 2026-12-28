@@ -10,6 +10,10 @@
 
 class QJsonObject;
 
+namespace corvus::core {
+class ConversationsCore;
+}
+
 // The conversations of the application, owned by the Rust core
 // (crates/corvus-core/src/domain/conversations.rs) and reached through
 // `corvus::core::ConversationsCore`.
@@ -48,6 +52,9 @@ public:
     };
 
     Conversations();
+    ~Conversations();
+    Conversations(const Conversations &) = delete;
+    Conversations &operator=(const Conversations &) = delete;
 
     // ---- reads -----------------------------------------------------------
 
@@ -140,4 +147,6 @@ private:
 
     mutable QHash<QString, Conversation> m_cache;
     mutable QSet<QString> m_loaded;
+    // Each wrapper owns its own Rust store: two main windows (or two tests) never share chats.
+    corvus::core::ConversationsCore *m_core = nullptr;
 };

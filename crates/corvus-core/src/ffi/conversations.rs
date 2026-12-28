@@ -1,9 +1,11 @@
 //! CXX-Qt bridge for the conversation store
 //! ([`crate::domain::conversations`]).
 //!
-//! The generated C++ class is `corvus::core::ConversationsCore`; `src/Conversations.cpp`
-//! owns the single instance. The Qt Widgets front end keeps no copy of the
-//! conversations: `MainWindow` asks this object for a snapshot (JSON text) and
+//! The generated C++ class is `corvus::core::ConversationsCore`; every
+//! `Conversations` wrapper in `src/Conversations.cpp` owns its own instance,
+//! so separate main windows never share conversations. The Qt Widgets front
+//! end keeps no copy of the conversations: `MainWindow` asks this object for a
+//! snapshot (JSON text) and
 //! hands every change back through the invokables below, so the messages have
 //! one owner.
 //!
