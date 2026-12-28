@@ -32,7 +32,7 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "true"
+  CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # Linux builds corvus-cli from its pinned source and checks the Linux
@@ -2556,38 +2556,22 @@ jobs:
           body: |
             Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
 
-            **Back up your encrypted history, account settings and credentials before upgrading.** This beta prevents new history setup errors. It cannot automatically repair histories affected by earlier builds.
+            **Back up your encrypted history, account settings and credentials before upgrading.**
 
-            ### Changes in beta 6
-
-            - Corvus no longer pauses when the desktop notification portal is not available. The pop notification sound now uses the pop waveform.
-            - A new chat keeps its message field usable when its backend connects while another chat is open. New chats also stay in the chat list when the contact is archived on the phone, even if the contact list arrives later.
-            - The CXX-Qt bridge libraries are updated to version 0.10.
-
-            The encrypted history format is unchanged from beta 5.
-
-            ### Changes in beta 5
-
-            - Corvus uses less memory when loading large encrypted histories. In six paired Linux tests with 20,000 synthetic messages, median peak memory for the main process fell from 283 MiB in beta 4 to 149 MiB in beta 5. Results will vary by system and chat history.
-            - Long chats appear sooner. Reactions and read receipts update without sorting the entire conversation again.
-            - When two people send messages with the same timestamp, editing or moving one of them now updates the correct row.
-
-            If you have long chats, please check the order of your messages, reactions and read receipts after restarting Corvus. The encrypted history format is unchanged from beta 4.
-
-            ### Earlier changes in the 2.5.2 beta series
-
-            - Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable. Corvus uses `/app/bin/corvus-cli` in that case and preserves working custom selections.
+            Changes:
+            - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change. A failed backend removal keeps the account and local history available for a retry.
+            - Changes to app lock and duress settings require the current lock password when the lock is enabled. Corvus limits credential sharing with helper processes and checks attachments before opening them in external applications.
             - The Linux installer now includes `corvus-cli` for Signal. The same build is available as a standalone Linux archive below.
             - The AppImage finds the bundled backend again when an older version saved a temporary mount path. Corvus also remembers a program chosen at startup.
-            - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change.
-            - If a backend fails to confirm account removal, you can retry with the local history intact.
-            - Changes to app lock and duress settings require the current lock password when the lock is enabled.
-            - Corvus limits credential sharing with helper processes and checks attachments before opening them in external applications.
+            - Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable. Corvus uses `/app/bin/corvus-cli` in that case and keeps working custom selections.
+            - Corvus uses less memory when loading large encrypted histories and displays long chats sooner. Reactions and read receipts update without sorting the entire conversation again. When two people send messages with the same timestamp, editing or moving one now updates the correct row.
+            - Corvus no longer pauses when the desktop notification portal is not available, and the pop notification sound uses the pop waveform.
+            - A new chat keeps its message field usable when its backend connects while another chat is open. New chats also stay in the chat list when the contact is archived on the phone, even if the contact list arrives later.
             - The AppImage accepts `--test-profile` for separate local data and keychain entries. Use disposable accounts and include the flag on every test launch.
 
             Keep the previous passphrase until all accounts have reconnected. Migration and protection changes require a filesystem that supports hard links.
 
-            The Flatpak uses KDE runtime 6.12. Bundled backend versions are corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.
+            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`

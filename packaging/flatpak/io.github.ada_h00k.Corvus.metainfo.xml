@@ -100,6 +100,18 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.3" date="2026-12-28">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.3</url>
+      <description>
+        <p>Release 2.5.3.</p>
+        <p>Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change. A failed backend removal keeps the account and local history available for a retry.</p>
+        <p>Changes to app lock and duress settings require the current lock password when the lock is enabled. Corvus limits credential sharing with helper processes and checks attachments before opening them in external applications.</p>
+        <p>The Linux installer now includes corvus-cli for Signal. The AppImage finds the bundled backend again after an update and remembers a program chosen at startup. Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable, and working custom selections are kept.</p>
+        <p>Corvus uses less memory when loading large encrypted histories and displays long chats sooner. Reactions and read receipts update without sorting the entire conversation again, and editing or moving a message updates the correct row when two messages have the same timestamp.</p>
+        <p>Corvus no longer pauses when the desktop notification portal is not available, and the pop notification sound uses the pop waveform. New chats keep their message field usable when the backend connects fast and stay in the chat list when the contact is archived on the phone.</p>
+        <p>The AppImage accepts --test-profile for separate local data and keychain entries. The Flatpak uses the KDE runtime 6.12. Corvus includes corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.</p>
+      </description>
+    </release>
     <release version="2.5.2-beta.6" type="development" date="2026-12-28">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.6</url>
       <description>
