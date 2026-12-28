@@ -2976,6 +2976,7 @@ bool MainWindow::resetForFreshStart()
     m_contactNames.clear();
     m_profileNames.clear();
     m_contacts.clear();
+    m_phoneArchived.clear();
     m_hiddenContacts.clear();
     m_declined.clear(); // persisted as history records; the fresh store starts without any
     m_leftGroups.clear();
@@ -3239,6 +3240,7 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
                 m_contacts.insert(key, title.isEmpty() ? key : title);
 
             const bool sig = c.value(QStringLiteral("isArchived")).toBool();
+            m_phoneArchived.insert(key, sig); // a chat created later records the phone state in sigArchived
             if (!m_convs.contains(key)) continue;
 
             const Conversation cv2 = conv(key, key);
@@ -5926,8 +5928,17 @@ Conversation MainWindow::conv(const QString &key, const QString &title, bool gro
     // The core keeps the chat; the title rules (the saved contact name, "Note to
     // Self" instead of our own number) live there too. What only the widget side
     // knows — the address book and the translation — arrives as arguments.
-    return m_convs.ensure(key, title, group, m_contactNames.value(key), !group && isNoteToSelf(key),
-                          tr("Note to Self"));
+    const bool existed = m_convs.contains(key);
+    Conversation c = m_convs.ensure(key, title, group, m_contactNames.value(key), !group && isNoteToSelf(key),
+                                    tr("Note to Self"));
+    // A new chat starts out of the archive (activity brings chats back). Remember the
+    // phone's archive flag as the synced state, so the next contact sync does not move
+    // the chat into the archive folder just because the phone still has it archived.
+    if (!existed && !group && !c.sigArchived && m_phoneArchived.value(key, false)) {
+        m_convs.setField(key, QStringLiteral("sigArchived"), true);
+        c.sigArchived = true;
+    }
+    return c;
 }
 
 QString MainWindow::effectiveAuthor(const Conversation &c, const Message &m) const

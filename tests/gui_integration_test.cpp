@@ -125,6 +125,13 @@ static void autoDialogs()
             if (passphrase) passphrase->click();
             return;
         }
+        if (mb->windowTitle() == QStringLiteral("Block contact")) {
+            for (QAbstractButton *button : mb->buttons())
+                if (button->text().contains(QStringLiteral("Yes"))) {
+                    button->click();
+                    return;
+                }
+        }
         if (mb->windowTitle() == QStringLiteral("Delete message") && !g_deleteChoice.isEmpty()) {
             for (QAbstractButton *button : mb->buttons()) {
                 if (button->text() == g_deleteChoice) {
@@ -669,8 +676,9 @@ int main(int argc, char **argv)
         if (emojiBtn) CHECK(!emojiBtn->icon().pixmap(QSize(24, 24)).isNull());
         if (voiceBtn) CHECK(!voiceBtn->icon().pixmap(QSize(24, 24)).isNull());
 
-        CHECK(waitFor([&] { return listHas(list, "Archived chats") && listHas(list, "Team"); }));
-        CHECK(listHas(list, "Archived chats (2)")); // Bob + Carol archived on the "phone"
+        CHECK(waitFor([&] { return listHas(list, "Note to Self") && listHas(list, "Team"); }));
+        // The phone's archive flag alone creates no chat: Bob and Carol have no history here.
+        CHECK(!listHas(list, "Archived chats"));
         CHECK(!listHas(list, "Alice")); // active contacts appear when a chat exists
         CHECK(!listHas(list, "Bob"));
         CHECK(!listHas(list, "Carol"));
@@ -771,6 +779,10 @@ int main(int argc, char **argv)
                 {"attachments", QJsonArray{QJsonObject{{"contentType", "image/png"}, {"filename", "pic.png"},
                                                        {"id", "att1"}, {"size", 6321}}}}}}});
         CHECK(waitFor([&] { return listHas(list, "Alice (1)"); }));
+        // The app marks a chat read only while its window is active: reactivate it like a
+        // user returning to it, then open the chat.
+        w.activateWindow();
+        QTest::qWaitForWindowActive(&w, 1000);
         selectItem(list, "Alice");
         CHECK(waitFor([&] { return view->messageCount() == 1; }));
         CHECK(waitFor([&] { return !findCall(logFile, "syncReadMessages").isEmpty(); }));
@@ -821,13 +833,13 @@ int main(int argc, char **argv)
         CHECK(findCall(logFile, "getAttachment")["params"].toObject()["id"].toString() == "att1");
         CHECK(view->messageAt(view->bubbleRect(0).center()) == 0);
 
-        // --- archived contact receives a message -> leaves the folder
+        // --- contact archived on the phone receives the first message -> chat appears unarchived
         inject(injectFile, QJsonObject{
             {"sourceNumber", "+49222"}, {"sourceUuid", "u-bob"}, {"sourceName", "Bob"},
             {"timestamp", 1700000050000LL},
             {"dataMessage", QJsonObject{{"timestamp", 1700000050000LL}, {"message", "hi from bob"}}}});
         CHECK(waitFor([&] { return listHas(list, "Bob (1)"); }));
-        CHECK(listHas(list, "Archived chats (1)"));
+        CHECK(!listHas(list, "Archived chats"));
 
         // --- reply with quote + attachment (dropped file)
         QImage img(40, 30, QImage::Format_RGB32);
@@ -882,7 +894,7 @@ int main(int argc, char **argv)
         CHECK(QFileInfo(sentAttachment).fileName().startsWith("signal-"));
         CHECK(sentAttachment.endsWith(".png"));
         CHECK(QFileInfo(sentAttachment).fileName() != QFileInfo(imgPath).fileName());
-        CHECK(waitFor([&] { return view->messageCount() == 2; }));
+        CHECK(waitFor([&] { return view->messageCount() == 5; }));
         CHECK(html(view).contains("my reply"));
 
         // --- Note to Self: pinned above every chat (only folder rows above it) and sends to our own account
@@ -911,7 +923,7 @@ int main(int argc, char **argv)
         //     moves into the "Archived chats" folder and comes back via the menu.
         {
             CHECK(chooseChatAction(w, list, "Note to Self", "Archive"));
-            CHECK(waitFor([&] { return listHas(list, "Archived chats (2)"); })); // Carol + Note to Self
+            CHECK(waitFor([&] { return listHas(list, "Archived chats (1)"); })); // Note to Self only
             CHECK(!listHas(list, "Note to Self")); // gone from the main list
 
             // Inside the folder the chat shows its notepad glyph and unarchives from there.
@@ -925,17 +937,10 @@ int main(int argc, char **argv)
                 CHECK(waitFor([&] { return listHas(list, "Note to Self"); }));
                 CHECK(listHas(list, "Back to chats"));
                 CHECK(chooseChatAction(w, list, "Note to Self", "Unarchive"));
-                CHECK(waitFor([&] { return !listHas(list, "Note to Self"); })); // left the folder
-                QListWidgetItem *back = nullptr;
-                for (int i = 0; i < list->count(); ++i)
-                    if (list->item(i)->text().contains("Back to chats")) { back = list->item(i); break; }
-                CHECK(back);
-                if (back) {
-                    QMetaObject::invokeMethod(list, "itemClicked", Qt::DirectConnection,
-                                              Q_ARG(QListWidgetItem *, back)); // back to the main list
-                }
-                CHECK(waitFor([&] { return listHas(list, "Note to Self"); })); // pinned again
-                CHECK(listHas(list, "Archived chats (1)")); // only Carol remains archived
+                // The folder closes when its last chat is unarchived: the main list is back
+                // with Note to Self pinned again.
+                CHECK(waitFor([&] { return listHas(list, "Note to Self") && !listHas(list, "Back to chats"); }));
+                CHECK(!listHas(list, "Archived chats")); // nothing archived any more
                 selectItem(list, "Alice"); // the following tests expect Alice's chat to be open
             }
         }
@@ -1065,11 +1070,11 @@ int main(int argc, char **argv)
             QTest::keyClick(input, Qt::Key_F, Qt::ControlModifier);
             CHECK(waitFor([&] { return search->isVisible(); }));
             search->setText(QStringLiteral("e"));
-            CHECK(searchCount->text() == QStringLiteral("1 / 2"));
+            CHECK(searchCount->text() == QStringLiteral("1 / 5"));
             QTest::keyClick(search, Qt::Key_Return);
-            CHECK(searchCount->text() == QStringLiteral("2 / 2"));
+            CHECK(searchCount->text() == QStringLiteral("2 / 5"));
             QTest::keyClick(search, Qt::Key_Return);
-            CHECK(searchCount->text() == QStringLiteral("1 / 2"));
+            CHECK(searchCount->text() == QStringLiteral("3 / 5"));
             QTest::keyClick(search, Qt::Key_Escape);
             CHECK(!search->isVisible());
         }
@@ -1100,7 +1105,7 @@ int main(int argc, char **argv)
             {"sourceNumber", "+491234567"}, {"timestamp", 1700000300000LL},
             {"syncMessage", QJsonObject{{"sentMessage", QJsonObject{
                 {"destinationNumber", "+49111"}, {"timestamp", 1700000300000LL}, {"message", "sent from phone"}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 3; }));
+        CHECK(waitFor([&] { return view->messageCount() == 6; }));
 
         // --- unread attachment-only message in the group
         inject(injectFile, QJsonObject{
@@ -1389,7 +1394,7 @@ int main(int argc, char **argv)
         // A message-specific timer begins when the visible chat receives it and removes
         // the message from both the view and the encrypted history.
         selectItem(list, "Alice");
-        CHECK(waitFor([&] { return view->messageCount() == 3; }));
+        CHECK(waitFor([&] { return view->messageCount() == 6; }));
         CHECK(chooseChatExpiration(w, list, "Alice", 3)); // 5 minutes
         CHECK(waitFor([&] { return !findCall(logFile, "updateContact").isEmpty(); }));
         QJsonObject contactTimer = findCall(logFile, "updateContact")["params"].toObject();
@@ -1401,8 +1406,8 @@ int main(int argc, char **argv)
             {"timestamp", expiringTs},
             {"dataMessage", QJsonObject{{"timestamp", expiringTs}, {"message", "vanish locally"},
                                          {"expiresInSeconds", 3}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 4 && html(view).contains("vanish locally"); }));
-        CHECK(waitFor([&] { return view->messageCount() == 3 && !html(view).contains("vanish locally"); }, 7000));
+        CHECK(waitFor([&] { return view->messageCount() == 7 && html(view).contains("vanish locally"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 6 && !html(view).contains("vanish locally"); }, 7000));
 
         const qint64 remoteDeleteTs = QDateTime::currentMSecsSinceEpoch();
         inject(injectFile, QJsonObject{
@@ -1410,28 +1415,28 @@ int main(int argc, char **argv)
             {"syncMessage", QJsonObject{{"sentMessage", QJsonObject{
                 {"destinationNumber", "+49111"}, {"timestamp", remoteDeleteTs},
                 {"message", "delete for everyone"}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 4 && html(view).contains("delete for everyone"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 7 && html(view).contains("delete for everyone"); }));
         g_deleteChoice = QStringLiteral("Delete for everyone");
-        emit view->deleteRequested(3);
+        emit view->deleteRequested(view->messageCount() - 1);
         CHECK(waitFor([&] { return !findCall(logFile, "remoteDelete").isEmpty(); }));
         const QJsonObject deleteParams = findCall(logFile, "remoteDelete")["params"].toObject();
         CHECK(deleteParams["targetTimestamp"].toVariant().toLongLong() == remoteDeleteTs);
         CHECK(deleteParams["recipients"].toArray().first().toString() == "+49111");
         // Like the official clients, a placeholder stays where the message was; its text is gone.
-        CHECK(waitFor([&] { return view->messageCount() == 4 && !html(view).contains("delete for everyone"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 7 && !html(view).contains("delete for everyone"); }));
         g_deleteChoice = QStringLiteral("Delete for me"); // remove the placeholder from this device as well
-        emit view->deleteRequested(3);
-        CHECK(waitFor([&] { return view->messageCount() == 3; }));
+        emit view->deleteRequested(view->messageCount() - 1);
+        CHECK(waitFor([&] { return view->messageCount() == 6; }));
 
         const qint64 localDeleteTs = QDateTime::currentMSecsSinceEpoch();
         inject(injectFile, QJsonObject{
             {"sourceNumber", "+49111"}, {"sourceUuid", "u-alice"}, {"sourceName", "Alice"},
             {"timestamp", localDeleteTs},
             {"dataMessage", QJsonObject{{"timestamp", localDeleteTs}, {"message", "delete only here"}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 4 && html(view).contains("delete only here"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 7 && html(view).contains("delete only here"); }));
         g_deleteChoice = QStringLiteral("Delete for me");
-        emit view->deleteRequested(3);
-        CHECK(waitFor([&] { return view->messageCount() == 3 && !html(view).contains("delete only here"); }));
+        emit view->deleteRequested(view->messageCount() - 1);
+        CHECK(waitFor([&] { return view->messageCount() == 6 && !html(view).contains("delete only here"); }));
         CHECK(findCall(logFile, "remoteDelete")["params"].toObject()["targetTimestamp"].toVariant().toLongLong() == remoteDeleteTs);
 
         const qint64 audioTs = QDateTime::currentMSecsSinceEpoch();
@@ -1441,16 +1446,16 @@ int main(int argc, char **argv)
             {"dataMessage", QJsonObject{{"timestamp", audioTs}, {"attachments", QJsonArray{
                 QJsonObject{{"id", "voice1"}, {"contentType", "audio/wav"},
                              {"filename", "voice.wav"}, {"size", 32044}}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 4; }));
-        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(3, 0).center());
+        CHECK(waitFor([&] { return view->messageCount() == 7; }));
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(6, 0).center());
         CHECK(waitFor([&] { return loggedAttachmentFetch(logFile, QStringLiteral("voice1")); }));
         auto *audioPlayer = w.findChild<QMediaPlayer *>(QStringLiteral("chatAudioPlayer"));
         CHECK(audioPlayer != nullptr);
         CHECK(waitFor([&] { return audioPlayer && audioPlayer->source().isLocalFile() && audioPlayer->duration() > 0; }, 5000));
         CHECK(waitFor([&] { return audioPlayer && audioPlayer->playbackState() == QMediaPlayer::PlayingState; }, 3000));
-        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(3, 0).center());
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(6, 0).center());
         CHECK(waitFor([&] { return audioPlayer && audioPlayer->playbackState() == QMediaPlayer::PausedState; }));
-        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(3, 0).center());
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->attachmentRect(6, 0).center());
         CHECK(waitFor([&] { return audioPlayer && audioPlayer->playbackState() == QMediaPlayer::PlayingState; }));
 
         const qint64 gifTs = QDateTime::currentMSecsSinceEpoch();
@@ -1460,8 +1465,8 @@ int main(int argc, char **argv)
             {"dataMessage", QJsonObject{{"timestamp", gifTs}, {"attachments", QJsonArray{
                 QJsonObject{{"id", "chatgif"}, {"contentType", "image/gif"},
                              {"filename", "animated.gif"}, {"size", 1000}}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 5; }));
-        CHECK(waitFor([&] { return view->hasAnimatedAttachment(4, 0); }, 5000));
+        CHECK(waitFor([&] { return view->messageCount() == 8; }));
+        CHECK(waitFor([&] { return view->hasAnimatedAttachment(7, 0); }, 5000));
         bool chatGifPlaying = false;
         for (QMovie *movie : view->findChildren<QMovie *>())
             if (movie->state() == QMovie::Running) chatGifPlaying = true;
@@ -1478,8 +1483,8 @@ int main(int argc, char **argv)
             {"timestamp", stickerTs},
             {"dataMessage", QJsonObject{{"timestamp", stickerTs},
                                         {"sticker", QJsonObject{{"packId", "corvusanim"}, {"stickerId", 0}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 6; }));
-        CHECK(waitFor([&] { return view->hasAnimatedAttachment(5, 0); }, 5000));
+        CHECK(waitFor([&] { return view->messageCount() == 9; }));
+        CHECK(waitFor([&] { return view->hasAnimatedAttachment(8, 0); }, 5000));
         CHECK(!view->findChildren<ApngMovie *>().isEmpty());
         bool stickerPlaying = false;
         for (QMovie *movie : view->findChildren<QMovie *>())
@@ -1499,7 +1504,7 @@ int main(int argc, char **argv)
                                         {"sticker", QJsonObject{{"packId", "0123456789abcdef0123456789abcdef"},
                                                                 {"stickerId", 3},
                                                                 {"attachmentId", "parked-sticker1"}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 7; }));
+        CHECK(waitFor([&] { return view->messageCount() == 10; }));
         CHECK(waitFor([&] {
             for (const QJsonObject &request : readLog(logFile))
                 if (request["method"].toString() == QStringLiteral("downloadAttachment") &&
@@ -1521,7 +1526,7 @@ int main(int argc, char **argv)
         // --- View Once: send one image with the protocol flag, then receive and open one.
         // Run this after the other Alice assertions so it does not change their fixture counts.
         selectItem(list, "Alice");
-        CHECK(waitFor([&] { return view->messageCount() == 7; }));
+        CHECK(waitFor([&] { return view->messageCount() == 10; }));
         // Disable the five-minute timer configured above so the mock CLI's intentionally old
         // send timestamps cannot immediately expire this View Once regression fixture.
         CHECK(chooseChatExpiration(w, list, "Alice", 0));
@@ -1553,7 +1558,7 @@ int main(int argc, char **argv)
         CHECK(viewOnceSend["viewOnce"].toBool());
         CHECK(viewOnceSend["message"].toString().isEmpty());
         CHECK(viewOnceSend["quoteTimestamp"].isUndefined());
-        CHECK(waitFor([&] { return view->messageCount() == 8 && html(view).contains("View Once photo sent"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 11 && html(view).contains("View Once photo sent"); }));
 
         const qint64 oneTimeTs = QDateTime::currentMSecsSinceEpoch();
         inject(injectFile, QJsonObject{
@@ -1563,11 +1568,12 @@ int main(int argc, char **argv)
                                          {"viewOnce", true}, {"attachments", QJsonArray{
                 QJsonObject{{"id", "view-once-photo"}, {"contentType", "image/png"},
                             {"filename", "one-time.png"}, {"size", 128}}}}}}});
-        CHECK(waitFor([&] { return view->messageCount() == 9 && html(view).contains("View Once photo"); }));
+        CHECK(waitFor([&] { return view->messageCount() == 12 && html(view).contains("View Once photo"); }));
         CHECK(!html(view).contains("should not be shown"));
         CHECK(!loggedAttachmentFetch(logFile, QStringLiteral("view-once-photo"))); // never thumbnail-prefetched
-        view->scrollToMessage(7);
-        const QRect oneTimeRect = view->attachmentRect(7, 0);
+        const int oneTimeIdx = view->messageCount() - 1; // the freshly received View Once message
+        view->scrollToMessage(oneTimeIdx);
+        const QRect oneTimeRect = view->attachmentRect(oneTimeIdx, 0);
         CHECK(!oneTimeRect.isEmpty());
         if (!oneTimeRect.isEmpty())
             QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, oneTimeRect.center());
@@ -1595,11 +1601,11 @@ int main(int argc, char **argv)
         auto *list = w.findChild<QListWidget *>("conversationList");
         auto *view = w.findChild<ChatView *>();
         CHECK(waitFor([&] { return listHas(list, "Alice"); }));
-        CHECK(listHas(list, "Archived chats (1)")); // Carol only: Bob stays unarchived (phone state unchanged)
+        CHECK(!listHas(list, "Archived chats")); // Carol has no chat; Bob stays unarchived (phone state unchanged)
         CHECK(waitFor([&] { return listHas(list, "Bobby"); }));
         CHECK(waitFor([&] { return w.findChild<QLabel *>() != nullptr; }));
         selectItem(list, "Alice");
-        CHECK(waitFor([&] { return view->messageCount() == 9; })); // incl. Alice's two stickers + View Once pair
+        CHECK(waitFor([&] { return view->messageCount() == 12; })); // incl. the burst, two stickers + View Once pair
         const QString h = html(view);
         CHECK(h.contains("look at this"));
         CHECK(h.contains("earlier question"));

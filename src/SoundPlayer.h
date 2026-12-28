@@ -29,7 +29,7 @@ public:
     explicit SoundPlayer(QObject *parent = nullptr);
     ~SoundPlayer() override;
 
-    static QStringList builtinIds();              // "chime", "pop", "ding"
+    static QStringList builtinIds();              // "chime", "pop", "ding", "pop-ogg"
     static QString builtinTitle(const QString &id);
     static QByteArray synthesize(const QString &id); // complete WAV file (16-bit mono, 44.1 kHz)
 

@@ -17,12 +17,6 @@
 
 namespace {
 
-corvus::core::ConversationsCore *core()
-{
-    static auto *instance = new corvus::core::ConversationsCore;
-    return instance;
-}
-
 QByteArray encode(const QJsonObject &object)
 {
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
@@ -166,7 +160,12 @@ QByteArray mentionsJson(const QList<MentionRange> &mentions)
 
 } // namespace
 
-Conversations::Conversations() = default;
+Conversations::Conversations() : m_core(new corvus::core::ConversationsCore) {}
+
+Conversations::~Conversations()
+{
+    delete m_core;
+}
 
 bool Conversations::patchMessage(const QString &key, const QByteArray &answer) const
 {
@@ -200,52 +199,52 @@ void Conversations::forget(const QString &key) const
 
 void Conversations::warm() const
 {
-    for (const QString &key : core()->keys())
+    for (const QString &key : m_core->keys())
         if (!m_loaded.contains(key)) value(key);
 }
 
 void Conversations::setAccount(const QString &account)
 {
-    core()->set_account(account);
+    m_core->set_account(account);
 }
 
 bool Conversations::contains(const QString &key) const
 {
-    return !key.isEmpty() && core()->has(key);
+    return !key.isEmpty() && m_core->has(key);
 }
 
 bool Conversations::isEmpty() const
 {
-    return core()->is_empty();
+    return m_core->is_empty();
 }
 
 int Conversations::size() const
 {
-    return core()->keys().size();
+    return m_core->keys().size();
 }
 
 QStringList Conversations::keys() const
 {
-    return core()->keys();
+    return m_core->keys();
 }
 
 Conversation Conversations::value(const QString &key) const
 {
     if (key.isEmpty()) return Conversation();
     if (!m_loaded.contains(key)) {
-        const QByteArray json = core()->snapshot_page(key, 0);
+        const QByteArray json = m_core->snapshot_page(key, 0);
         if (json == QByteArray("[]")) return Conversation();
         const QJsonObject first = decodeObject(json);
         Conversation c = conversationFromJson(first);
         const qint64 count = first.value(QStringLiteral("messageCount")).toInteger(-1);
         while (c.msgs.size() < count) {
-            const QJsonObject page = decodeObject(core()->snapshot_page(key, c.msgs.size()));
+            const QJsonObject page = decodeObject(m_core->snapshot_page(key, c.msgs.size()));
             const QJsonArray messages = page.value(QStringLiteral("msgs")).toArray();
             if (messages.isEmpty()) break;
             appendMessages(c, messages);
         }
         // Never publish a partial snapshot if a page could not be decoded.
-        if (c.msgs.size() != count) c = conversationFromJson(decodeObject(core()->json(key)));
+        if (c.msgs.size() != count) c = conversationFromJson(decodeObject(m_core->json(key)));
         if (c.key.isEmpty()) c.key = key;
         m_cache.insert(key, c);
         m_loaded.insert(key);
@@ -282,14 +281,14 @@ Conversations::const_iterator Conversations::cend() const
 
 void Conversations::clear()
 {
-    core()->clear();
+    m_core->clear();
     m_cache.clear();
     m_loaded.clear();
 }
 
 void Conversations::remove(const QString &key)
 {
-    core()->remove(key);
+    m_core->remove(key);
     forget(key);
 }
 
@@ -300,7 +299,7 @@ Conversation Conversations::ensure(const QString &key, const QString &title, boo
     // thing the title rules are for, exactly like the old `conv()`.
     if (contains(key)) return value(key);
     Conversation c =
-        conversationFromJson(decodeObject(core()->ensure(key, title, group, contactName, noteToSelf, noteToSelfTitle)));
+        conversationFromJson(decodeObject(m_core->ensure(key, title, group, contactName, noteToSelf, noteToSelfTitle)));
     m_cache.insert(key, c);
     m_loaded.insert(key);
     return c;
@@ -311,7 +310,7 @@ bool Conversations::setField(const QString &key, const QString &field, const QSt
     // A field write cannot touch the messages, and the core answers with the new
     // header: patching the cached snapshot keeps the chat readable without
     // serialising (and re-parsing) its whole history on the next switch.
-    const QJsonObject header = decodeObject(core()->set_field(key, field, value));
+    const QJsonObject header = decodeObject(m_core->set_field(key, field, value));
     if (header.isEmpty()) return false;
     if (m_loaded.contains(key)) {
         auto cached = m_cache.find(key);
@@ -325,7 +324,7 @@ Conversations::Added Conversations::addMessage(const QString &key, const Message
                                                const QString &contactName, bool noteToSelf,
                                                const QString &noteToSelfTitle)
 {
-    const QJsonObject answer = decodeObject(core()->add_message(key, encode(messageJson(message)), arrivalMs, nowMs,
+    const QJsonObject answer = decodeObject(m_core->add_message(key, encode(messageJson(message)), arrivalMs, nowMs,
                                                                 looking, title, group, contactName, noteToSelf,
                                                                 noteToSelfTitle));
     Added added;
@@ -353,7 +352,7 @@ Conversations::Added Conversations::addMessage(const QString &key, const Message
 
 int Conversations::insertMessage(const QString &key, const Message &message, qint64 orderTs)
 {
-    const QJsonObject answer = decodeObject(core()->insert_message(key, encode(messageJson(message)), orderTs));
+    const QJsonObject answer = decodeObject(m_core->insert_message(key, encode(messageJson(message)), orderTs));
     const int index = answer.value(QStringLiteral("index")).toInt();
     if (m_loaded.contains(key)) {
         const QJsonValue stored = answer.value(QStringLiteral("message"));
@@ -367,12 +366,12 @@ int Conversations::insertMessage(const QString &key, const Message &message, qin
 
 bool Conversations::replaceMessage(const QString &key, qint64 ts, const QStringList &authors, const Message &message)
 {
-    return patchMessage(key, core()->replace_message(key, ts, encode(authorsJson(authors)), encode(messageJson(message))));
+    return patchMessage(key, m_core->replace_message(key, ts, encode(authorsJson(authors)), encode(messageJson(message))));
 }
 
 bool Conversations::removeMessage(const QString &key, qint64 ts, const QStringList &authors)
 {
-    const bool changed = core()->remove_message(key, ts, encode(authorsJson(authors)));
+    const bool changed = m_core->remove_message(key, ts, encode(authorsJson(authors)));
     if (changed) forget(key);
     return changed;
 }
@@ -380,44 +379,44 @@ bool Conversations::removeMessage(const QString &key, qint64 ts, const QStringLi
 bool Conversations::applyReaction(const QString &key, qint64 ts, const QStringList &authors, const QString &reactor,
                                   const QString &emoji)
 {
-    return patchMessage(key, core()->apply_reaction(key, ts, encode(authorsJson(authors)), reactor, emoji));
+    return patchMessage(key, m_core->apply_reaction(key, ts, encode(authorsJson(authors)), reactor, emoji));
 }
 
 bool Conversations::applyEdit(const QString &key, qint64 ts, const QStringList &authors, const QString &text,
                               qint64 editTs, const QList<TextStyleRange> &textStyles,
                               const QList<MentionRange> &mentions)
 {
-    return patchMessage(key, core()->apply_edit(key, ts, encode(authorsJson(authors)), text, editTs,
+    return patchMessage(key, m_core->apply_edit(key, ts, encode(authorsJson(authors)), text, editTs,
                                                 textsJson(textStyles), mentionsJson(mentions)));
 }
 
 bool Conversations::applyDelete(const QString &key, qint64 ts, const QStringList &authors)
 {
-    return patchMessage(key, core()->apply_delete(key, ts, encode(authorsJson(authors))));
+    return patchMessage(key, m_core->apply_delete(key, ts, encode(authorsJson(authors))));
 }
 
 bool Conversations::setReceipt(const QString &key, qint64 ts, int status, const QString &recipient,
                                qint64 deliveredAtMs, qint64 readAtMs)
 {
-    return patchMessage(key, core()->set_receipt(key, ts, status, recipient, deliveredAtMs, readAtMs));
+    return patchMessage(key, m_core->set_receipt(key, ts, status, recipient, deliveredAtMs, readAtMs));
 }
 
 bool Conversations::applyPollVote(const QString &key, qint64 ts, const QString &author, const QString &voter,
                                   const QList<int> &optionIndexes, qint64 voteCount, qint64 voteTs)
 {
-    return patchMessage(key, core()->apply_poll_vote(key, ts, author, voter, encode(optionsJson(optionIndexes)),
+    return patchMessage(key, m_core->apply_poll_vote(key, ts, author, voter, encode(optionsJson(optionIndexes)),
                                                      voteCount, voteTs));
 }
 
 bool Conversations::terminatePoll(const QString &key, qint64 ts, const QStringList &authors)
 {
-    return patchMessage(key, core()->terminate_poll(key, ts, encode(authorsJson(authors))));
+    return patchMessage(key, m_core->terminate_poll(key, ts, encode(authorsJson(authors))));
 }
 
 QList<PinInfo> Conversations::activePins(const QString &key, qint64 nowMs) const
 {
     QList<PinInfo> out;
-    for (const QJsonValue &value : decodeArray(core()->active_pins(key, nowMs))) {
+    for (const QJsonValue &value : decodeArray(m_core->active_pins(key, nowMs))) {
         const QJsonObject pin = value.toObject();
         PinInfo info;
         info.ts = pin.value(QStringLiteral("ts")).toVariant().toLongLong();
@@ -433,21 +432,21 @@ QList<PinInfo> Conversations::activePins(const QString &key, qint64 nowMs) const
 bool Conversations::pin(const QString &key, qint64 ts, const QString &authorKey, const QString &by, qint64 pinnedAtMs,
                         qint64 durationSeconds)
 {
-    const bool changed = core()->pin(key, ts, authorKey, by, pinnedAtMs, durationSeconds);
+    const bool changed = m_core->pin(key, ts, authorKey, by, pinnedAtMs, durationSeconds);
     if (changed) forget(key);
     return changed;
 }
 
 bool Conversations::unpin(const QString &key, qint64 ts)
 {
-    const bool changed = core()->unpin(key, ts);
+    const bool changed = m_core->unpin(key, ts);
     if (changed) forget(key);
     return changed;
 }
 
 QStringList Conversations::prunePins(qint64 nowMs)
 {
-    const QStringList changed = core()->prune_pins(nowMs);
+    const QStringList changed = m_core->prune_pins(nowMs);
     for (const QString &key : changed) forget(key);
     return changed;
 }
@@ -455,7 +454,7 @@ QStringList Conversations::prunePins(qint64 nowMs)
 QList<Conversations::Expired> Conversations::expire(qint64 nowMs)
 {
     QList<Expired> out;
-    for (const QJsonValue &value : decodeArray(core()->expire(nowMs))) {
+    for (const QJsonValue &value : decodeArray(m_core->expire(nowMs))) {
         const QJsonObject object = value.toObject();
         Expired entry;
         entry.key = object.value(QStringLiteral("key")).toString();
@@ -470,7 +469,7 @@ QList<Conversations::Expired> Conversations::expire(qint64 nowMs)
 QList<Message> Conversations::startIncomingExpiration(const QString &key, qint64 nowMs)
 {
     QList<Message> out;
-    for (const QJsonValue &value : decodeArray(core()->start_incoming_expiration(key, nowMs)))
+    for (const QJsonValue &value : decodeArray(m_core->start_incoming_expiration(key, nowMs)))
         out.append(messageFromJson(value.toObject()));
     if (!out.isEmpty()) forget(key);
     return out;
@@ -479,7 +478,7 @@ QList<Message> Conversations::startIncomingExpiration(const QString &key, qint64
 Conversations::LearntName Conversations::loadRecord(const QJsonObject &record, const QString &groupTitle,
                                                     const QString &contactName, const QString &noteToSelfTitle)
 {
-    const QJsonObject learnt = decodeObject(core()->load_record(encode(record), groupTitle, contactName, noteToSelfTitle));
+    const QJsonObject learnt = decodeObject(m_core->load_record(encode(record), groupTitle, contactName, noteToSelfTitle));
     const QString key = record.value(QStringLiteral("c")).toString();
     if (!key.isEmpty()) forget(key);
     LearntName name;
