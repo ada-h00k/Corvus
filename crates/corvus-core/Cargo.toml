@@ -16,11 +16,11 @@ crate-type = ["staticlib", "rlib"]
 # The CXX-Qt bridge (KDAB) that exposes the core to the Qt Widgets front end.
 # Keep cxx-qt, cxx-qt-lib and cxx-qt-build on the same minor version.
 cxx = "1.0"
-cxx-qt = "0.7"
-cxx-qt-lib = { version = "0.7", features = ["qt_gui"] }
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui"] }
 # JSON is the boundary to the backend: the core normalizes the JSON-RPC
 # notifications in Rust and only text crosses the bridge.
 serde_json = "1"
 
 [build-dependencies]
-cxx-qt-build = "0.7"
+cxx-qt-build = "0.10"
