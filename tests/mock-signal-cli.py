@@ -688,14 +688,15 @@ for line in sys.stdin:
             emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -1, "message": "Could not find attachment"}})
             continue
         downloaded.add(aid)
-        payload = STICKER_WEBP_STATIC if aid.startswith("parked-sticker") else png()
+        # PNG keeps the parked-download check independent of Qt's optional WebP image plugin.
+        payload = png()
         res = {"data": base64.b64encode(payload).decode()}
     elif m == "getAttachment":
         if str(p.get("id", "")).startswith("parked") and p.get("id") not in downloaded:
             emit({"jsonrpc": "2.0", "id": rid, "error": {"code": -1, "message": "Could not find attachment"}})
             continue
         if str(p.get("id", "")).startswith("parked-sticker"):
-            res = {"data": base64.b64encode(STICKER_WEBP_STATIC).decode()}
+            res = {"data": base64.b64encode(png()).decode()}
             emit({"jsonrpc": "2.0", "id": rid, "result": res})
             continue
         if p.get("id") == "missing":

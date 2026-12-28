@@ -677,6 +677,7 @@ private:
     QHash<QString, QString> m_profileNames; // number or UUID -> profile name (contacts, non-contact group members, envelopes)
     QHash<QString, QString> m_contacts;      // address book from listContacts: key -> display name
     QHash<QString, bool> m_phoneArchived;    // contacts' archived flag as the phone reports it
+    QSet<QString> m_newChats;                // created this run before the first contact list arrived
     QHash<QString, QString> m_hiddenContacts; // isHidden contacts from listContacts: key -> name
     QSet<QString> m_declined;                // declined message requests (persisted, outlives the chat)
     QSet<QString> m_leftGroups;              // "g:<id>" of groups the backend lists and we are not in
