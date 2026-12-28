@@ -100,6 +100,14 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.2-beta.6" type="development" date="2026-12-28">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.6</url>
+      <description>
+        <p>Corvus no longer pauses when the desktop notification portal is not available. The pop notification sound now uses the pop waveform.</p>
+        <p>A new chat keeps its message field usable when its backend connects while another chat is open. New chats stay in the chat list when the contact is archived on the phone, even if the contact list arrives later.</p>
+        <p>The CXX-Qt bridge libraries are updated to version 0.10.</p>
+      </description>
+    </release>
     <release version="2.5.2-beta.5" type="development" date="2026-12-27">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.2-beta.5</url>
       <description>

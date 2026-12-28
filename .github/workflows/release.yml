@@ -2558,6 +2558,14 @@ jobs:
 
             **Back up your encrypted history, account settings and credentials before upgrading.** This beta prevents new history setup errors. It cannot automatically repair histories affected by earlier builds.
 
+            ### Changes in beta 6
+
+            - Corvus no longer pauses when the desktop notification portal is not available. The pop notification sound now uses the pop waveform.
+            - A new chat keeps its message field usable when its backend connects while another chat is open. New chats also stay in the chat list when the contact is archived on the phone, even if the contact list arrives later.
+            - The CXX-Qt bridge libraries are updated to version 0.10.
+
+            The encrypted history format is unchanged from beta 5.
+
             ### Changes in beta 5
 
             - Corvus uses less memory when loading large encrypted histories. In six paired Linux tests with 20,000 synthetic messages, median peak memory for the main process fell from 283 MiB in beta 4 to 149 MiB in beta 5. Results will vary by system and chat history.
