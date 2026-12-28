@@ -7,6 +7,7 @@
 #ifdef HAVE_QT_DBUS
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusMetaType>
 #include <QDBusMessage>
@@ -152,6 +153,12 @@ bool Notifier::ensurePortal()
     m_portalChecked = true;
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) return false;
+    // Creating a QDBusInterface makes a blocking introspection call. On a bus where the
+    // portal is only D-Bus activatable, that call can stall the GUI thread for the whole
+    // default timeout when the portal does not come up. Only use the portal when it runs.
+    QDBusConnectionInterface *busIface = bus.interface();
+    if (!busIface || !busIface->isServiceRegistered(QLatin1String(kPortalService)))
+        return false;
     m_portal = new QDBusInterface(QLatin1String(kPortalService), QLatin1String(kPortalPath),
                                   QLatin1String(kPortalInterface), bus, this);
     m_portal->setTimeout(3000);

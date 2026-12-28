@@ -119,7 +119,7 @@ QByteArray SoundPlayer::synthesize(const QString &id)
 {
     QVector<float> buf;
 
-    if (id == QLatin1String("pop")) {
+    if (id == QLatin1String("pop") || id == QLatin1String("pop-ogg")) {
         const int n = int(0.14 * kRate);
         buf.resize(n);
         double phase = 0;

@@ -2976,6 +2976,8 @@ bool MainWindow::resetForFreshStart()
     m_contactNames.clear();
     m_profileNames.clear();
     m_contacts.clear();
+    m_phoneArchived.clear();
+    m_newChats.clear();
     m_hiddenContacts.clear();
     m_declined.clear(); // persisted as history records; the fresh store starts without any
     m_leftGroups.clear();
@@ -3239,6 +3241,8 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
                 m_contacts.insert(key, title.isEmpty() ? key : title);
 
             const bool sig = c.value(QStringLiteral("isArchived")).toBool();
+            m_phoneArchived.insert(key, sig); // a chat created later records the phone state in sigArchived
+            const bool createdBeforeSync = m_newChats.remove(key);
             if (!m_convs.contains(key)) continue;
 
             const Conversation cv2 = conv(key, key);
@@ -3257,8 +3261,12 @@ void MainWindow::loadContactsAndGroups(AccountSession *session)
 
             if (sig != cv2.sigArchived) {
                 m_convs.setField(key, QStringLiteral("sigArchived"), sig);
-                m_convs.setField(key, QStringLiteral("archived"), sig);
-                persist(Records::archive(key, sig, sig));
+                // A chat created in this run keeps its unarchived state; only a phone
+                // folder change for a known chat moves it into or out of the archive.
+                if (!createdBeforeSync) {
+                    m_convs.setField(key, QStringLiteral("archived"), sig);
+                    persist(Records::archive(key, sig, sig));
+                }
             }
         }
         pruneEmptyChats();
@@ -3838,9 +3846,8 @@ void MainWindow::newMatrixConversation(const QString &accountKey)
     const Conversation c = conv(key, contactName.isEmpty() ? recipient : contactName);
     if (c.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(key);
+    openConversation(key);
     refreshList();
-    showConversation();
 }
 
 // Chat > New group > Matrix > account: the backend creates a private, encrypted room.
@@ -3916,9 +3923,8 @@ void MainWindow::newIrcConversation(const QString &accountKey)
     const Conversation existing = conv(key, nick);
     if (existing.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(key);
+    openConversation(key);
     refreshList();
-    showConversation();
 }
 
 // IRC command helpers. The composer treats a line starting with `/` as an
@@ -4097,9 +4103,8 @@ void MainWindow::newXmppConversation(const QString &accountKey)
     const Conversation existing = conv(key, jid);
     if (existing.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(key);
+    openConversation(key);
     refreshList();
-    showConversation();
 }
 
 // Chat → New group → XMPP → account: the backend discovers the MUC service
@@ -4245,9 +4250,8 @@ void MainWindow::newTelegramConversation(const QString &accountKey)
         const Conversation existing = conv(key, name);
         if (existing.archived) setArchived(key, false);
         m_showArchived = false;
-        switchConversation(key);
+        openConversation(key);
         refreshList();
-        showConversation();
     });
 }
 
@@ -4319,9 +4323,8 @@ void MainWindow::joinTelegramRoom(const QString &accountKey)
         const Conversation existing = conv(key, name);
         if (existing.archived) setArchived(key, false);
         m_showArchived = false;
-        switchConversation(key);
+        openConversation(key);
         refreshList();
-        showConversation();
     });
 }
 
@@ -5926,8 +5929,25 @@ Conversation MainWindow::conv(const QString &key, const QString &title, bool gro
     // The core keeps the chat; the title rules (the saved contact name, "Note to
     // Self" instead of our own number) live there too. What only the widget side
     // knows — the address book and the translation — arrives as arguments.
-    return m_convs.ensure(key, title, group, m_contactNames.value(key), !group && isNoteToSelf(key),
-                          tr("Note to Self"));
+    const bool existed = m_convs.contains(key);
+    Conversation c = m_convs.ensure(key, title, group, m_contactNames.value(key), !group && isNoteToSelf(key),
+                                    tr("Note to Self"));
+    // A new chat starts out of the archive (activity brings chats back). Remember the
+    // phone's archive flag as the synced state, so the next contact sync does not move
+    // the chat into the archive folder just because the phone still has it archived.
+    if (!existed && !group) {
+        if (m_phoneArchived.contains(key)) {
+            if (!c.sigArchived && m_phoneArchived.value(key)) {
+                m_convs.setField(key, QStringLiteral("sigArchived"), true);
+                c.sigArchived = true;
+            }
+        } else {
+            // The contact list has not arrived yet: let the first sync adopt the phone's
+            // flag without archiving the chat that was just created here.
+            m_newChats.insert(key);
+        }
+    }
+    return c;
 }
 
 QString MainWindow::effectiveAuthor(const Conversation &c, const Message &m) const
@@ -8499,9 +8519,8 @@ void MainWindow::newConversation(const QString &accountKey)
     const Conversation c = conv(key, contactName.isEmpty() ? recipient : contactName);
     if (c.archived) setArchived(key, false);
     m_showArchived = false;
-    switchConversation(key);
+    openConversation(key);
     refreshList();
-    showConversation();
 }
 
 // ------------------------------------------------------ Receive / send

@@ -284,9 +284,11 @@ struct Scenario {
         w = std::make_unique<MainWindow>();
         w->show();
         auto *list = w->findChild<QListWidget *>("conversationList");
+        // The mock backend's group row confirms it is running; Alice's chat is created by
+        // the first injected message.
         const bool ready = waitFor([&] {
             for (int i = 0; i < list->count(); ++i)
-                if (list->item(i)->text().contains("Alice")) return true;
+                if (list->item(i)->text().contains("Team")) return true;
             return false;
         });
         if (!ready) { std::printf("  FAIL scenario did not start\n"); ++g_failed; }
@@ -311,6 +313,25 @@ struct Scenario {
         return lines.size() >= 2 ? QString::fromUtf8(lines[lines.size() - 2]) : QString();
     }
 };
+
+static QString listKeyFor(MainWindow &w, const QString &needle)
+{
+    auto *l = w.findChild<QListWidget *>("conversationList");
+    for (int i = 0; i < l->count(); ++i) {
+        if (!l->item(i)->text().contains(needle)) continue;
+        const QString key = l->item(i)->data(Qt::UserRole).toString();
+        if (!key.isEmpty()) return key;
+    }
+    return {};
+}
+
+static bool listHasChat(MainWindow &w, const QString &needle)
+{
+    auto *l = w.findChild<QListWidget *>("conversationList");
+    for (int i = 0; i < l->count(); ++i)
+        if (l->item(i)->text().contains(needle)) return true;
+    return false;
+}
 
 static QString plainView(MainWindow &w)
 {
@@ -399,7 +420,7 @@ int main(int argc, char **argv)
         AppIcon::setMode(AppIcon::Mode::FollowTheme);
         CHECK(!hasRed(plain, QRect(0, 0, 64, 64)));
         CHECK(hasRed(badge, QRect(32, 0, 32, 32)));                   // badge top right
-        CHECK(!hasRed(badge, QRect(0, 32, 32, 32)));
+        CHECK(!hasRed(badge, QRect(0, 0, 20, 64)) && !hasRed(badge, QRect(0, 44, 64, 20))); // badge stays in the top-right corner
         CHECK(!AppIcon::tray(5).isNull() && !AppIcon::app().isNull());
     }
 
@@ -409,7 +430,7 @@ int main(int argc, char **argv)
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, t.path());
         const NotificationSettings d = NotificationSettings::load();
         CHECK(d.notifications && d.sound && d.trayIcon && d.closeToTray && !d.startMinimizedInTray &&
-              d.flashTaskbar && d.soundId == "chime");
+              d.flashTaskbar && d.soundId == "pop-ogg");
         NotificationSettings n = d;
         n.notifications = false;
         n.sound = true;
@@ -438,8 +459,11 @@ int main(int argc, char **argv)
         CHECK(p.playerName() == "paplay");
         NotificationSettings n;
         const QString f = p.resolveFile(n);
-        CHECK(f.endsWith("chime.wav") && QFile::exists(f));
-        CHECK(QFileInfo(f).size() == SoundPlayer::synthesize("chime").size());
+        CHECK(QFileInfo(f).fileName().startsWith("pop-ogg.") && QFile::exists(f)); // the default sound
+        n.soundId = "chime";
+        const QString chime = p.resolveFile(n);
+        CHECK(chime.endsWith("chime.wav") && QFile::exists(chime));
+        CHECK(QFileInfo(chime).size() == SoundPlayer::synthesize("chime").size());
         n.soundId = "custom";
         n.soundFile = s.tmp.path() + "/mine.wav";
         CHECK(p.resolveFile(n).endsWith("chime.wav")); // missing custom file -> falls back
@@ -466,7 +490,7 @@ int main(int argc, char **argv)
             const auto &c = calls[0];
             CHECK(c.id == "conv1");
             CHECK(c.notification.value("title").toString() == "Alice");
-            CHECK(c.notification.value("body").toString() == "hello <b>world</b> & co"); // plain text, the portal escapes it
+            CHECK(c.notification.value("body").toString() == "hello &lt;b&gt;world&lt;/b&gt; &amp; co"); // remote text is escaped
             CHECK(c.notification.value("category").toString() == "im.received");
             CHECK(c.notification.value("default-action").toString() == "open");
             CHECK(c.notification.value("sound").toString() == "silent"); // Corvus plays its own sound
@@ -567,7 +591,7 @@ int main(int argc, char **argv)
         settle(600);
         CHECK(int(bus.notif->snapshot().size()) == (c.notify ? 1 : 0));
         CHECK(s.sounds() == (c.sound ? 1 : 0));
-        if (c.sound) CHECK(s.lastSoundArg().endsWith("chime.wav"));
+        if (c.sound) CHECK(QFileInfo(s.lastSoundArg()).fileName().startsWith("pop-ogg."));
     }
 
     std::printf("content setting, groups, attachments\n");
@@ -615,11 +639,21 @@ int main(int argc, char **argv)
     std::printf("muted chats, rate limit, clicking a notification\n");
     {
         Scenario s(bus, NotificationSettings());
-        s.w->setMuted("+49111", true);
+        // Muting applies to an existing chat: create Alice's chat with a first message.
+        s.inject(incoming("+49111", "Alice", 1699999000000LL, "hello"));
+        CHECK(waitFor([&] { return listHasChat(*s.w, "Alice"); }));
+        CHECK(waitFor([&] { return s.sounds() >= 1; })); // the first message's sound is out
+        const QString aliceKey = listKeyFor(*s.w, "Alice");
+        CHECK(!aliceKey.isEmpty());
+        bus.notif->reset();
+        QFile::remove(s.soundLog);
+        s.w->setMuted(aliceKey, true);
         s.inject(incoming("+49111", "Alice", 1700000000000LL, "muted message"));
-        settle(700);
+        // Let the start-up catch-up finish (it ends after 2.5 s without envelopes), so the
+        // burst below is announced live instead of being counted as backlog.
+        settle(2800);
         CHECK(bus.notif->snapshot().isEmpty() && s.sounds() == 0);
-        s.w->setMuted("+49111", false);
+        s.w->setMuted(aliceKey, false);
 
         // a burst of messages: one notification per chat (replaced), only one sound
         s.inject(incoming("+49111", "Alice", 1700000010000LL, "one"));
@@ -644,12 +678,17 @@ int main(int argc, char **argv)
         QString data;
         {
             Scenario s(bus, NotificationSettings());
-            s.w->setMuted("+49111", true);
+            s.inject(incoming("+49111", "Alice", 1699999000000LL, "hello"));
+            CHECK(waitFor([&] { return listHasChat(*s.w, "Alice"); }));
+            s.w->setMuted(listKeyFor(*s.w, "Alice"), true);
             data = s.tmp.path();
             auto *l = s.w->findChild<QListWidget *>("conversationList");
-            bool marked = false;
-            for (int i = 0; i < l->count(); ++i) if (l->item(i)->text().startsWith("🔕") && l->item(i)->text().contains("Alice")) marked = true;
-            CHECK(marked);
+            const auto marked = [&] {
+                for (int i = 0; i < l->count(); ++i)
+                    if (l->item(i)->text().startsWith("🔕") && l->item(i)->text().contains("Alice")) return true;
+                return false;
+            };
+            CHECK(waitFor(marked));
             s.w->findChild<QSystemTrayIcon *>()->setVisible(false); // so closing really closes
             s.w->close();
         }
