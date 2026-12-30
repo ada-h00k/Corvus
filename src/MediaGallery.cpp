@@ -1,4 +1,5 @@
 #include "MediaGallery.h"
+#include "VideoSurface.h"
 
 #include "Attachments.h"
 #include "ImageViewer.h"
@@ -37,7 +38,6 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
-#include <QVideoWidget>
 #include <algorithm>
 #include <climits>
 
@@ -151,7 +151,7 @@ public:
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(0, 0, 0, 8);
         lay->setSpacing(6);
-        auto *video = new QVideoWidget;
+        auto *video = new VideoSurface;
         video->setMinimumSize(320, 200);
         lay->addWidget(video, 1);
 
@@ -169,7 +169,7 @@ public:
         m_player = new QMediaPlayer(this);
         auto *out = new QAudioOutput(this);
         m_player->setAudioOutput(out);
-        m_player->setVideoOutput(video);
+        m_player->setVideoSink(video->videoSink());
 
         connect(m_player, &QMediaPlayer::durationChanged, this, [slider](qint64 d) {
             slider->setRange(0, int(qMin<qint64>(d, INT_MAX)));
@@ -194,7 +194,10 @@ public:
 
     ~VideoViewer() override
     {
-        if (m_player) m_player->stop();
+        if (!m_player) return;
+        m_player->stop();
+        m_player->setVideoSink(nullptr);
+        m_player->setAudioOutput(nullptr);
     }
 
 protected:

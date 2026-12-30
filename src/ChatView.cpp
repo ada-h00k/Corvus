@@ -21,7 +21,6 @@
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
-#include <QVideoWidget>
 #include <QVBoxLayout>
 #include <QUrl>
 #include <climits>
@@ -44,6 +43,7 @@
 
 #include "Attachments.h"
 #include "EmojiPicker.h"
+#include "VideoSurface.h"
 
 namespace {
 constexpr int kMargin = 12; // distance of bubbles to the view edge
@@ -239,40 +239,6 @@ protected:
     }
 };
 
-class ClickToToggleVideoWidget final : public QVideoWidget
-{
-public:
-    explicit ClickToToggleVideoWidget(QWidget *parent = nullptr) : QVideoWidget(parent) {}
-
-    std::function<void()> onClick;
-
-protected:
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        m_leftPressed = event->button() == Qt::LeftButton;
-        if (m_leftPressed) m_pressPosition = event->pos();
-        QVideoWidget::mousePressEvent(event);
-    }
-
-    void mouseReleaseEvent(QMouseEvent *event) override
-    {
-        const bool clicked = event->button() == Qt::LeftButton && m_leftPressed &&
-                             (event->pos() - m_pressPosition).manhattanLength() <
-                                 QApplication::startDragDistance();
-        m_leftPressed = false;
-        if (clicked && onClick) {
-            onClick();
-            event->accept();
-            return;
-        }
-        QVideoWidget::mouseReleaseEvent(event);
-    }
-
-private:
-    QPoint m_pressPosition;
-    bool m_leftPressed = false;
-};
-
 class ChatVideoViewer final : public QDialog
 {
 public:
@@ -285,7 +251,7 @@ public:
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 8);
         layout->setSpacing(6);
-        auto *video = new ClickToToggleVideoWidget;
+        auto *video = new VideoSurface;
         video->setMinimumSize(320, 200);
         layout->addWidget(video, 1);
         auto *controls = new QHBoxLayout;
@@ -302,7 +268,7 @@ public:
         m_player = new QMediaPlayer(this);
         auto *audio = new QAudioOutput(this);
         m_player->setAudioOutput(audio);
-        m_player->setVideoOutput(video);
+        m_player->setVideoSink(video->videoSink());
         connect(m_player, &QMediaPlayer::durationChanged, this, [slider](qint64 duration) {
             slider->setRange(0, int(qMin<qint64>(duration, INT_MAX)));
         });
@@ -326,7 +292,10 @@ public:
 
     ~ChatVideoViewer() override
     {
-        if (m_player) m_player->stop();
+        if (!m_player) return;
+        m_player->stop();
+        m_player->setVideoSink(nullptr);
+        m_player->setAudioOutput(nullptr);
     }
 
 protected:

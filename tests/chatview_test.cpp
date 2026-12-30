@@ -6,6 +6,7 @@
 #include "SettingsDialog.h"
 #include "Attachments.h"
 #include "ChatView.h"
+#include "VideoSurface.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -496,6 +497,9 @@ int main(int argc, char **argv)
         CHECK(viewer != nullptr);
         if (viewer) {
             CHECK(viewer->windowTitle().contains(QStringLiteral("clip.mp4")));
+            // The player paints frames in a plain widget, not through a native
+            // QVideoWidget surface: that surface made window resizing stutter.
+            CHECK(viewer->findChild<VideoSurface *>() != nullptr);
             viewer->close();
         }
         pump();

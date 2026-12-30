@@ -190,6 +190,8 @@ set(APP_SOURCES
     src/ChatView.cpp
     src/ImageViewer.h
     src/ImageViewer.cpp
+    src/VideoSurface.h
+    src/VideoSurface.cpp
     src/MediaGallery.h
     src/MediaGallery.cpp
     src/SignalCli.h
