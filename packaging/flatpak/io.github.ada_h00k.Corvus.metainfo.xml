@@ -100,6 +100,16 @@
   </content_rating>
 
   <releases>
+    <release version="2.5.4" date="2026-12-31">
+      <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.4</url>
+      <description>
+        <p>Release 2.5.4.</p>
+        <p>Telegram chats now send typing indicators when typing indicators are enabled in Corvus. Disabling the option stops sending them.</p>
+        <p>Incoming Telegram typing indicators and reply quotes are shown. Replies include the quoted author and the quoted text or attachment type. Messages sent from another Telegram device also appear in the chat.</p>
+        <p>Inline videos render on a raster widget, which stops window resize stutter even when a video is paused or after switching chats.</p>
+        <p>The Flatpak uses the KDE runtime 6.12. Corvus includes corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.4.0.</p>
+      </description>
+    </release>
     <release version="2.5.3" date="2026-12-28">
       <url type="details">https://github.com/ada-h00k/Corvus/releases/tag/v2.5.3</url>
       <description>

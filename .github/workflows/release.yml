@@ -40,10 +40,10 @@ env:
   # Flatpak builds all five tags from source. Windows downloads the
   # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
   # Windows archives and checks their SHA-256 values.
-  CORVUS_CLI_VERSION: "2.1.1"
-  CORVUS_CLI_COMMIT: "72d603ce41062139efab995caa7cb91d593a6924"
-  CORVUS_CLI_MACOS_SHA256: "485a89343f2edf654177288eaf46de44cf23b8761488376a85191c93a7feec91"
-  CORVUS_CLI_WINDOWS_ZIP_SHA256: "c8562a3c7bca7f0065029e8aaafdf7d4eb4375b89c5a3389dda77e87ee24b796"
+  CORVUS_CLI_VERSION: "2.1.2"
+  CORVUS_CLI_COMMIT: "23598ec930f1ab94bcfa0cef43b620e3ef462336"
+  CORVUS_CLI_MACOS_SHA256: "d22c2762970a02981d24e2a04bf5eba5227e205c0730c5bc38972e1e80cd8a06"
+  CORVUS_CLI_WINDOWS_ZIP_SHA256: "9d66331e4f8034a13799ac6d764a27be59642f46b77a438edda285b551e54ff5"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
@@ -71,11 +71,11 @@ env:
   # corvus-gram is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_GRAM_VERSION: "1.3.0"
-  CORVUS_GRAM_COMMIT: "aff1af73974cd0a7e8c1643afac1b66d2b6fe2ae"
-  CORVUS_GRAM_LINUX_SHA256: "86571822eea55f34dc8ce4d89ad5ef0987ec1fc6b6396cf540b7fda6214fbd40"
-  CORVUS_GRAM_MACOS_SHA256: "8c8d3f787cdaa2d0207baba18e79114bb4d42a59a901faa36312523dff21044a"
-  CORVUS_GRAM_WINDOWS_SHA256: "d5c5267e30021bec4f422c0e8e219d99e8280e9268985f68146b51af25f4fd06"
+  CORVUS_GRAM_VERSION: "1.4.0"
+  CORVUS_GRAM_COMMIT: "c31c7e626c5bc74812f494e7a60e66c3f6ce0eb3"
+  CORVUS_GRAM_LINUX_SHA256: "f79ddc12e82915035cd587badfb344c45515c17ed76173dbebbd46f6006a7406"
+  CORVUS_GRAM_MACOS_SHA256: "7be98116b1e268e5916ac73e9f7cb255e4102e5c600d8b4d1569567b81e4e88d"
+  CORVUS_GRAM_WINDOWS_SHA256: "d3b1057cd6c1553237248bfd501e8acbf9559b42e915a07dad885aa3d3a93143"
 
 jobs:
   build:
@@ -2559,19 +2559,14 @@ jobs:
             **Back up your encrypted history, account settings and credentials before upgrading.**
 
             Changes:
-            - Corvus verifies each account's history before completing migration and can restore the original files after an interrupted protection change. A failed backend removal keeps the account and local history available for a retry.
-            - Changes to app lock and duress settings require the current lock password when the lock is enabled. Corvus limits credential sharing with helper processes and checks attachments before opening them in external applications.
-            - The Linux installer now includes `corvus-cli` for Signal. The same build is available as a standalone Linux archive below.
-            - The AppImage finds the bundled backend again when an older version saved a temporary mount path. Corvus also remembers a program chosen at startup.
-            - Signal appears in the Flatpak Accounts menu even if an old setting points to a missing executable. Corvus uses `/app/bin/corvus-cli` in that case and keeps working custom selections.
-            - Corvus uses less memory when loading large encrypted histories and displays long chats sooner. Reactions and read receipts update without sorting the entire conversation again. When two people send messages with the same timestamp, editing or moving one now updates the correct row.
-            - Corvus no longer pauses when the desktop notification portal is not available, and the pop notification sound uses the pop waveform.
-            - A new chat keeps its message field usable when its backend connects while another chat is open. New chats also stay in the chat list when the contact is archived on the phone, even if the contact list arrives later.
-            - The AppImage accepts `--test-profile` for separate local data and keychain entries. Use disposable accounts and include the flag on every test launch.
+            - Telegram chats now send typing indicators when typing indicators are enabled in Corvus. Disabling the option stops sending them.
+            - Incoming Telegram typing indicators and reply quotes are shown. Replies include the quoted author and the quoted text or attachment type. Messages sent from another Telegram device also appear in the chat.
+            - Inline videos render on a raster widget, which stops window resize stutter even when a video is paused or after switching chats.
+            - Bundled backends updated: corvus-cli 2.1.2 and corvus-gram 1.4.0. corvus-matrix 1.5.0, corvus-irc 1.1.0 and corvus-xmpp 1.2.0 stay at their current versions.
 
-            Keep the previous passphrase until all accounts have reconnected. Migration and protection changes require a filesystem that supports hard links.
+            Keep the previous passphrase until all accounts have reconnected.
 
-            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.1, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.3.0.
+            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.4.0.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`

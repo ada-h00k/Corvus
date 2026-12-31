@@ -221,8 +221,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v2.1.1
-        commit: 72d603ce41062139efab995caa7cb91d593a6924
+        tag: v2.1.2
+        commit: 23598ec930f1ab94bcfa0cef43b620e3ef462336
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -309,8 +309,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-gram.git
-        tag: v1.3.0
-        commit: aff1af73974cd0a7e8c1643afac1b66d2b6fe2ae
+        tag: v1.4.0
+        commit: c31c7e626c5bc74812f494e7a60e66c3f6ce0eb3
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -338,7 +338,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.5.3
+        tag: v2.5.4
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
