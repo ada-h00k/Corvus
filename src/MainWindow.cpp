@@ -790,6 +790,13 @@ bool isPlainTextBackend(Backends::Kind kind)
     return kind == Backends::Kind::Irc || kind == Backends::Kind::Xmpp || kind == Backends::Kind::Telegram;
 }
 
+// Protocols whose backend can send typing notifications. IRC and XMPP have none.
+bool supportsTyping(Backends::Kind kind)
+{
+    return kind == Backends::Kind::Signal || kind == Backends::Kind::Matrix ||
+           kind == Backends::Kind::Telegram;
+}
+
 // Protocols whose backend can show the profile of a contact or group member.
 // IRC has no profile card (WHOIS stays in the member list menu).
 bool supportsContactProfile(Backends::Kind kind)
@@ -9318,7 +9325,7 @@ void MainWindow::updateTypingIndicator()
 
 void MainWindow::sendTypingStatus(const QString &key, bool stop)
 {
-    if (isPlainTextBackend(Backends::kindOfConversation(key))) return;
+    if (!supportsTyping(Backends::kindOfConversation(key))) return;
     if (!cliForChat(key).isRunning() || key.isEmpty() || !m_convs.contains(key) || isNoteToSelf(key)) return;
     if (!stop && m_convs.value(key).blocked) return;
 
@@ -9350,7 +9357,7 @@ void MainWindow::updateLocalTypingState()
     const bool eligible = m_notify.typingIndicators && cli().isRunning() && !m_current.isEmpty() &&
                           m_convs.contains(m_current) && !m_convs.value(m_current).blocked &&
                           !isNoteToSelf(m_current) && !text.isEmpty() &&
-                          !isPlainTextBackend(Backends::kindOfConversation(m_current));
+                          supportsTyping(Backends::kindOfConversation(m_current));
     if (!eligible) {
         stopLocalTyping();
         return;
