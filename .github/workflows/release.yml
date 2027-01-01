@@ -376,6 +376,7 @@ jobs:
           else
             SHA_SUFFIX=""
           fi
+          mkdir -p dist
 
           # CORVUS_TESTS is intentionally off in release builds. Build the
           # standalone emoji-font smoke test explicitly before packaging.
