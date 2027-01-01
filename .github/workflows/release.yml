@@ -32,7 +32,7 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "true"
+  CORVUS_PRERELEASE: "false"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # Linux builds corvus-cli from its pinned source and checks the Linux
@@ -2476,9 +2476,9 @@ jobs:
 
             **Back up your encrypted history, account settings and credentials before upgrading.**
 
-            ### Changes in beta 1
-
+            Changes:
             - Linux builds are published for aarch64 (ARM64) as well: AppImage, Flatpak bundle and FlatPark archive. Each file name contains its architecture (`x86_64` or `aarch64`).
+            - Linux releases no longer include a plain executable, the per-user installer, a standalone corvus-cli archive or an Arch Linux package. Use the AppImage, Flatpak bundle or FlatPark archive.
             - Bundled backends updated: corvus-cli 2.1.3, corvus-matrix 1.5.1, corvus-irc 1.1.1, corvus-xmpp 1.2.1 and corvus-gram 1.5.1. Each backend release includes Linux aarch64 builds.
 
             Keep the previous passphrase until all accounts have reconnected.
