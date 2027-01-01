@@ -812,6 +812,14 @@ bool supportsAttachments(Backends::Kind kind)
     return kind != Backends::Kind::Irc;
 }
 
+// GIFs are sent as attachments: Signal, Matrix and Telegram can do that.
+// IRC cannot send files and XMPP stays plain text in Corvus.
+bool supportsGifs(Backends::Kind kind)
+{
+    return kind == Backends::Kind::Signal || kind == Backends::Kind::Matrix ||
+           kind == Backends::Kind::Telegram;
+}
+
 // Per-account switch: the user never wants unencrypted XMPP messages.
 QString xmppPlaintextBlockedKey(const QString &accountId)
 {
@@ -13532,8 +13540,8 @@ void MainWindow::showComposerPicker()
         m_input->setFocus();
     };
     const Backends::Kind pickerKind = Backends::kindOfConversation(m_current);
-    // IRC and XMPP are plain text; stickers are a Signal feature.
-    m_picker->setGifsAvailable(!isPlainTextBackend(pickerKind));
+    // Stickers are a Signal feature.
+    m_picker->setGifsAvailable(supportsGifs(pickerKind));
     m_picker->setStickersAvailable(pickerKind == Backends::Kind::Signal);
     m_picker->popup(m_emojiBtn->mapToGlobal(QPoint(0, -m_picker->height() - 4)));
 }
