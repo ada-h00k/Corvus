@@ -59,8 +59,6 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus
 
 All backends (`corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram`) and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
 
-If a saved program path is unavailable inside the Flatpak, Corvus uses the matching backend packaged with the app (`/app/bin` in the Flatpak bundle, `/app/extra/corvus/bin` in FlatPark). **Settings → Advanced** shows the resolved path. A working custom selection still takes precedence.
-
 #### AppImage
 
 Download the latest [`corvus-linux-x86_64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage) or the ARM64 [`corvus-linux-aarch64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-aarch64.AppImage), then run:
@@ -70,12 +68,7 @@ chmod +x corvus-linux-x86_64.AppImage
 ./corvus-linux-x86_64.AppImage
 ```
 
-Qt and all backends are bundled. Run with `--test-profile` to try this build with separate settings, chats, backend data and keychain entries. This profile persists under `~/.local/share/corvus-security-test/`. Use test accounts, since actions such as sending messages still reach the service. Run without the flag to use your normal profile.
-
 Add `--install` to create an application menu entry, or `--uninstall` to remove it.
-
-The Flatpak bundle is also available for x86_64 and aarch64.
-
 
 ### Windows 11 or newer (x86_64)
 
