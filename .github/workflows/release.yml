@@ -714,6 +714,11 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          # The Arch Linux ARM image runs pacman in a sandbox that needs kernel
+          # features the GitHub container does not provide. Disable it there.
+          if [ "${{ matrix.arch }}" = "aarch64" ]; then
+            sed -i '/^\[options\]/a DisableSandboxFilesystem\nDisableSandboxSyscalls\nDisableSandbox' /etc/pacman.conf
+          fi
           pacman -Syu --noconfirm --needed git sudo shadow
 
       - name: Checkout
