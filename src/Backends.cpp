@@ -146,10 +146,13 @@ QString resolve(Kind kind)
 #ifdef Q_OS_LINUX
     const QString name = program(kind);
     const QDir bin(QCoreApplication::applicationDirPath());
-    const bool flatpak = bin.path() == QLatin1String("/app/bin")
-        && qEnvironmentVariable("FLATPAK_ID") == QLatin1String("io.github.ada_h00k.Corvus");
-    // Older versions saved relative names, host paths and temporary mounts.
-    // In the Flatpak, only the packaged executable can replace a stale choice.
+    // The classic Flatpak bundle installs to /app/bin; the FlatPark wrapper starts
+    // the same bundle from /app/extra/corvus/bin. Both are the Corvus Flatpak, so
+    // a stale saved path must resolve to the packaged program next to the app.
+    const bool flatpak = qEnvironmentVariable("FLATPAK_ID") == QLatin1String("io.github.ada_h00k.Corvus");
+    // Older versions saved relative names, host paths, other bundle layouts and
+    // temporary mounts. In the Flatpak, only the packaged executable can replace a
+    // stale choice.
     if ((flatpak && !usable) || (!stored.isEmpty() && SignalCli::isAppImageBackend(stored, name))) {
         if (!flatpak) {
             const QString root = qEnvironmentVariable("APPDIR");

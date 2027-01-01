@@ -246,6 +246,9 @@ modules:
         url: https://github.com/ada-h00k/corvus-matrix.git
         tag: v1.5.0
         commit: 707cd448e5a57c061a9b81f2eb795acf47479cdd
+        x-checker-data:
+          type: git
+          tag-pattern: ^v(\d+\.\d+\.\d+)$
       - corvus-matrix-cargo-sources.json
 
   # The optional IRC backend. It is pinned to a published release tag and its
@@ -309,8 +312,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-gram.git
-        tag: v1.4.0
-        commit: c31c7e626c5bc74812f494e7a60e66c3f6ce0eb3
+        tag: v1.5.0
+        commit: 709762746a33fe77a6f0cf7b380455dd120a410b
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$

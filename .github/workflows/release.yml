@@ -71,11 +71,11 @@ env:
   # corvus-gram is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_GRAM_VERSION: "1.4.0"
-  CORVUS_GRAM_COMMIT: "c31c7e626c5bc74812f494e7a60e66c3f6ce0eb3"
-  CORVUS_GRAM_LINUX_SHA256: "f79ddc12e82915035cd587badfb344c45515c17ed76173dbebbd46f6006a7406"
-  CORVUS_GRAM_MACOS_SHA256: "7be98116b1e268e5916ac73e9f7cb255e4102e5c600d8b4d1569567b81e4e88d"
-  CORVUS_GRAM_WINDOWS_SHA256: "d3b1057cd6c1553237248bfd501e8acbf9559b42e915a07dad885aa3d3a93143"
+  CORVUS_GRAM_VERSION: "1.5.0"
+  CORVUS_GRAM_COMMIT: "709762746a33fe77a6f0cf7b380455dd120a410b"
+  CORVUS_GRAM_LINUX_SHA256: "8e0b0774ae7770856c120bc9a2d7318cb9a15e27e00d79e5424bc093f9025ce5"
+  CORVUS_GRAM_MACOS_SHA256: "1ae83ffe1679e7cde0eb123602c3c7501125c4d15482e8943f57974b1e7cadb6"
+  CORVUS_GRAM_WINDOWS_SHA256: "cfb0f908dfdac386f9303041c59ced47ae04d22d4a03285153a8265eba601835"
 
 jobs:
   build:
@@ -2562,11 +2562,11 @@ jobs:
             - Telegram chats now send typing indicators when typing indicators are enabled in Corvus. Disabling the option stops sending them.
             - Incoming Telegram typing indicators and reply quotes are shown. Replies include the quoted author and the quoted text or attachment type. Messages sent from another Telegram device also appear in the chat.
             - Inline videos render on a raster widget, which stops window resize stutter even when a video is paused or after switching chats.
-            - Bundled backends updated: corvus-cli 2.1.2 and corvus-gram 1.4.0. corvus-matrix 1.5.0, corvus-irc 1.1.0 and corvus-xmpp 1.2.0 stay at their current versions.
+            - Bundled backends updated: corvus-gram 1.5.0 with Telegram albums and GIF attachments sent as animations. corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0 and corvus-xmpp 1.2.0 stay at their current versions.
 
             Keep the previous passphrase until all accounts have reconnected.
 
-            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.4.0.
+            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.5.0.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`

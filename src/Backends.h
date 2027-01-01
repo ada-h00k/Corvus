@@ -32,7 +32,8 @@ QString name(Kind kind);
 QString program(Kind kind);
 
 // Temporary AppImage paths refer to the current bundle's copy of that backend.
-// The Flatpak can also recover a stale selection from its own /app/bin.
+// The Flatpak (including FlatPark's /app/extra layout) can also recover a stale
+// selection from the backend program packaged next to the app.
 // A missing custom selection elsewhere stays unavailable until replaced.
 // Only auto-detect a program when the user has not selected one.
 QString resolve(Kind kind);

@@ -59,7 +59,7 @@ flatpak install --user flatpark io.github.ada_h00k.Corvus
 
 All backends (`corvus-cli`, `corvus-matrix`, `corvus-irc`, `corvus-xmpp` and `corvus-gram`) and `qrencode` are included. The history key is stored through the Secret portal. If your desktop doesn't support it, use a passphrase instead.
 
-If a saved program path is unavailable inside the Flatpak, Corvus uses the matching backend from `/app/bin`. For Signal, **Settings → Advanced** shows `/app/bin/corvus-cli`. A working custom selection still takes precedence.
+If a saved program path is unavailable inside the Flatpak, Corvus uses the matching backend packaged with the app (`/app/bin` in the Flatpak bundle, `/app/extra/corvus/bin` in FlatPark). **Settings → Advanced** shows the resolved path. A working custom selection still takes precedence.
 
 #### AppImage
 

@@ -45,10 +45,13 @@ int main(int argc, char **argv)
     // Construct the real menu synchronously, before the queued first-run dialogs.
     settings.setValue(QStringLiteral("executable"), QStringLiteral("corvus-cli"));
     MainWindow window;
-    auto *menu = window.findChild<QMenu *>(QStringLiteral("accountsMenu-signal"));
-    if (!menu || !menu->isEnabled()) return 6;
-    auto *add = menu->findChild<QAction *>(QStringLiteral("addAccount-signal"));
-    if (!add || !add->isEnabled()) return 7;
-    std::puts("Flatpak backend check passed: /app/bin/corvus-cli, Signal menu and Add account");
+    for (const auto kind : Backends::all()) {
+        const QString id = Backends::id(kind);
+        auto *menu = window.findChild<QMenu *>(QStringLiteral("accountsMenu-") + id);
+        if (!menu || !menu->isEnabled()) return 6;
+        auto *add = menu->findChild<QAction *>(QStringLiteral("addAccount-") + id);
+        if (!add || !add->isEnabled()) return 7;
+    }
+    std::puts("Flatpak backend check passed: all five backend menus and Add account entries");
     return 0;
 }

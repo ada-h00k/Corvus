@@ -63,6 +63,18 @@ int main(int argc, char **argv)
         CHECK(Backends::resolve(Kind::Signal).isEmpty());
         return g_failed ? 1 : 0;
     }
+    // The FlatPark wrapper starts the Flatpak bundle from /app/extra/corvus/bin.
+    // A saved path from another layout must resolve to the packaged backend there.
+    if (app.arguments().contains(QStringLiteral("--flatpak-layout-check"))) {
+        const QString bin = QCoreApplication::applicationDirPath();
+        const QString old = QStringLiteral("/app/bin/corvus-matrix");
+        Backends::setPath(Kind::Matrix, old);
+        CHECK(Backends::resolve(Kind::Matrix) == bin + QStringLiteral("/corvus-matrix"));
+        CHECK(Backends::storedPath(Kind::Matrix) == old);
+        Backends::setPath(Kind::Matrix, QStringLiteral("/missing/host/bin/corvus-matrix"));
+        CHECK(Backends::resolve(Kind::Matrix) == bin + QStringLiteral("/corvus-matrix"));
+        return g_failed ? 1 : 0;
+    }
     QTemporaryDir image;
     if (!image.isValid()) return 1;
     const QDir bin(image.filePath(QStringLiteral("usr/bin")));
@@ -78,6 +90,23 @@ int main(int argc, char **argv)
     check.setProcessChannelMode(QProcess::ForwardedChannels);
     check.start(child, {QStringLiteral("--appimage-check")});
     CHECK(check.waitForFinished() && check.exitStatus() == QProcess::NormalExit && check.exitCode() == 0);
+
+    QTemporaryDir flatparkImage;
+    CHECK(flatparkImage.isValid());
+    const QDir flatparkBin(flatparkImage.filePath(QStringLiteral("extra/corvus/bin")));
+    CHECK(flatparkBin.mkpath(QStringLiteral(".")));
+    CHECK(!fakeProgram(flatparkBin, QStringLiteral("corvus-matrix")).isEmpty());
+    const QString flatpakChild = flatparkBin.filePath(QStringLiteral("backends_test"));
+    CHECK(QFile::copy(QCoreApplication::applicationFilePath(), flatpakChild));
+    QProcess flatpakCheck;
+    auto flatpakEnv = QProcessEnvironment::systemEnvironment();
+    flatpakEnv.insert(QStringLiteral("FLATPAK_ID"), QStringLiteral("io.github.ada_h00k.Corvus"));
+    flatpakEnv.insert(QStringLiteral("PATH"), flatparkBin.path());
+    flatpakCheck.setProcessEnvironment(flatpakEnv);
+    flatpakCheck.setProcessChannelMode(QProcess::ForwardedChannels);
+    flatpakCheck.start(flatpakChild, {QStringLiteral("--flatpak-layout-check")});
+    CHECK(flatpakCheck.waitForFinished() && flatpakCheck.exitStatus() == QProcess::NormalExit
+          && flatpakCheck.exitCode() == 0);
 #endif
 
     QProcessEnvironment inherited;
