@@ -32,56 +32,83 @@ env:
   QTKEYCHAIN_VERSION: "0.18.0"
   # A beta is published as a GitHub pre-release (not marked "latest"). Set this to
   # "false" for a stable release.
-  CORVUS_PRERELEASE: "false"
+  CORVUS_PRERELEASE: "true"
   QT_VERSION_WINDOWS: "6.8"
   # The bundled backends come from pinned release tags.
   # Linux builds corvus-cli from its pinned source and checks the Linux
-  # archive digests for the other four backends.
+  # archive digests for the other four backends on x86_64 and aarch64.
   # Flatpak builds all five tags from source. Windows downloads the
   # pinned corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
   # Windows archives and checks their SHA-256 values.
-  CORVUS_CLI_VERSION: "2.1.2"
-  CORVUS_CLI_COMMIT: "23598ec930f1ab94bcfa0cef43b620e3ef462336"
-  CORVUS_CLI_MACOS_SHA256: "d22c2762970a02981d24e2a04bf5eba5227e205c0730c5bc38972e1e80cd8a06"
-  CORVUS_CLI_WINDOWS_ZIP_SHA256: "9d66331e4f8034a13799ac6d764a27be59642f46b77a438edda285b551e54ff5"
+  CORVUS_CLI_VERSION: "2.1.3"
+  CORVUS_CLI_COMMIT: "2eca8967d7196a6fbe3d2979f090815dc9b6d3cd"
+  CORVUS_CLI_MACOS_SHA256: "31f323457ae88dab40a08f73413814ceb0258380a2c3fa1af540c12824227ac0"
+  CORVUS_CLI_WINDOWS_ZIP_SHA256: "2ef1f92032f1a039ec76789b30d23413c7786f3ba7254b784eaf940c78337472"
   # corvus-matrix is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_MATRIX_VERSION: "1.5.0"
-  CORVUS_MATRIX_COMMIT: "707cd448e5a57c061a9b81f2eb795acf47479cdd"
-  CORVUS_MATRIX_LINUX_SHA256: "24186e2032f9b7d12861010e0234a6a0c8eea907abf684ffe88e062801f6783d"
-  CORVUS_MATRIX_MACOS_SHA256: "7b37120e4f9d36d2e97686ad3a1d7cd0aa464c947be737c28cf654e7dead7b08"
-  CORVUS_MATRIX_WINDOWS_SHA256: "03a988849442c95ad8a7c49c5363eeca41e5b4843be7b04a803851ea05b6aa7d"
+  CORVUS_MATRIX_VERSION: "1.5.1"
+  CORVUS_MATRIX_COMMIT: "acad72e8ed33124b8e00345fccb59c999315955d"
+  CORVUS_MATRIX_LINUX_SHA256: "217858075f59df6d8fa3cf5c77b121ce9c25455669112442fafbb3b7ab3d37e2"
+  CORVUS_MATRIX_LINUX_AARCH64_SHA256: "33bf1192d41d1f5a549e24042e045a244d5fbfe26bd030f720af63e7721ee141"
+  CORVUS_MATRIX_MACOS_SHA256: "ef5a0f8088d9b4e59fc787ee9c273a708b35671bd1fd781fcacf6c42e2ba32c0"
+  CORVUS_MATRIX_WINDOWS_SHA256: "c9a3c08ab120f3ba8873f841930bd122be47621d2fabad49946741cc3d44d1a1"
   # corvus-irc is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_IRC_VERSION: "1.1.0"
-  CORVUS_IRC_COMMIT: "054b2cf6c3f129e804ebfdfdf134fe4f10d072fb"
-  CORVUS_IRC_LINUX_SHA256: "5cda877cc588fd1146cc63944406dabd7376e04d09ade0d07b82646f3d64c309"
-  CORVUS_IRC_MACOS_SHA256: "93d7888ec249cadac6eda1358bb4718e295a3ee497a0dc6e506e8b29aad4df7a"
-  CORVUS_IRC_WINDOWS_SHA256: "b092e11ee6dc67a8c33f8ea70602df852d4e39e9ccbbd3542ce48fa4efa8f63f"
+  CORVUS_IRC_VERSION: "1.1.1"
+  CORVUS_IRC_COMMIT: "f00d38326d8f400382247e9c6802c833f2ddf079"
+  CORVUS_IRC_LINUX_SHA256: "031e74f7149778001f54deb380e1029d24ff89da113d77b81c5358a04e1f251c"
+  CORVUS_IRC_LINUX_AARCH64_SHA256: "ee5d688453d6f9b82f5673589d5874ba5a0523b296cb9c6bc70be5a67c1848c7"
+  CORVUS_IRC_MACOS_SHA256: "435c31252fefe5cc18cf76832c356c9bcb25a879d3f8ff996e5c0554ff5e2fad"
+  CORVUS_IRC_WINDOWS_SHA256: "6641ee44248509c1945e5a9347fb8fc982b14e0b9171f28f4a3cff491943dd53"
   # corvus-xmpp is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_XMPP_VERSION: "1.2.0"
-  CORVUS_XMPP_COMMIT: "b36365b709fc068934a0b193a4de31e23c065462"
-  CORVUS_XMPP_LINUX_SHA256: "bb7296b7b5d1a80a9d8cebd9e9bfd2fb197aad0aec49aa022c6b7c85f0089d84"
-  CORVUS_XMPP_MACOS_SHA256: "805d1f06424673f04d78ef4dbd6bf60474a4dc024aca75091a62476580f09fac"
-  CORVUS_XMPP_WINDOWS_SHA256: "77ea508fbac58885bac44c103ad389b67394ab8303a1f5e55ae1547eb8758e4c"
+  CORVUS_XMPP_VERSION: "1.2.1"
+  CORVUS_XMPP_COMMIT: "c74b80872337a1bfd97efbd13335220a31dd208d"
+  CORVUS_XMPP_LINUX_SHA256: "2da146cb15c1b6dee14abf0def1314ab3be5cd23829346cbb4dd133bddd00e74"
+  CORVUS_XMPP_LINUX_AARCH64_SHA256: "ff8c6e702f960d7a175036f359dae2bce0bd6d741a3c5244862e3c1d9bdb0244"
+  CORVUS_XMPP_MACOS_SHA256: "2e319fed45ab6a67d4054007d8bf5982a2fb3e743bd09e5fe0a1c431b1181ef1"
+  CORVUS_XMPP_WINDOWS_SHA256: "da8d5d8ff0c4c0414b68d197eac50dd810ae5ce1dccf4595b26b6d7ab49892c7"
   # corvus-gram is used from a pinned release, never from the main branch. The
   # AppImage downloads and checks the release archive; the Flatpak builds the same
   # release tag and commit from source.
-  CORVUS_GRAM_VERSION: "1.5.0"
-  CORVUS_GRAM_COMMIT: "709762746a33fe77a6f0cf7b380455dd120a410b"
-  CORVUS_GRAM_LINUX_SHA256: "8e0b0774ae7770856c120bc9a2d7318cb9a15e27e00d79e5424bc093f9025ce5"
-  CORVUS_GRAM_MACOS_SHA256: "1ae83ffe1679e7cde0eb123602c3c7501125c4d15482e8943f57974b1e7cadb6"
-  CORVUS_GRAM_WINDOWS_SHA256: "cfb0f908dfdac386f9303041c59ced47ae04d22d4a03285153a8265eba601835"
+  CORVUS_GRAM_VERSION: "1.5.1"
+  CORVUS_GRAM_COMMIT: "b393ab66dff65beeeeee76659cf4cc8716bde988"
+  CORVUS_GRAM_LINUX_SHA256: "bbe4074524304a6194e40621557a5f5c9ab3dab88204267521402ae2deaaad64"
+  CORVUS_GRAM_LINUX_AARCH64_SHA256: "f7f5bc8c73ca9b2b6fab13449565dbff05db9c09bc2a18929229dadebd95216f"
+  CORVUS_GRAM_MACOS_SHA256: "925311b24642838b1c4f37e06bf8d19c13290f03b4e7e02ebc9fde9cdf5e7c0b"
+  CORVUS_GRAM_WINDOWS_SHA256: "d71b3eaf9056260faf9fee9476cdc8796fb923c325ed96688fe2b6dee2e7cb89"
 
 jobs:
   build:
-    name: Build Linux x86_64
+    name: Build Linux ${{ matrix.arch }}
     if: inputs.flatpak_only != true
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            multiarch: x86_64-linux-gnu
+            linuxdeploy_sha256: c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+            linuxdeploy_qt_sha256: cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            qt_host: linux_arm64
+            qt_arch: linux_gcc_arm64
+            multiarch: aarch64-linux-gnu
+            linuxdeploy_sha256: 620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff
+            linuxdeploy_qt_sha256: d5b5a9020065cefda8c7af7c9500f686b23640eac50c88201a81752c6ee2e49c
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MULTIARCH: ${{ matrix.multiarch }}
+      LINUXDEPLOY_SHA256: ${{ matrix.linuxdeploy_sha256 }}
+      LINUXDEPLOY_QT_SHA256: ${{ matrix.linuxdeploy_qt_sha256 }}
 
     steps:
       # --------------------------------------------------
@@ -159,9 +186,9 @@ jobs:
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
-          host: linux
+          host: ${{ matrix.qt_host }}
           target: desktop
-          arch: linux_gcc_64
+          arch: ${{ matrix.qt_arch }}
           modules: qtmultimedia
           cache: true
 
@@ -305,6 +332,7 @@ jobs:
       # Plain Linux binary, standalone CLI and per-user installer
       # --------------------------------------------------
       - name: Package binary
+        if: matrix.arch == 'x86_64'
         shell: bash
         run: |
           set -euo pipefail
@@ -333,6 +361,12 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+
+          if [ "$ARCH" = "aarch64" ]; then
+            SHA_SUFFIX="_AARCH64"
+          else
+            SHA_SUFFIX=""
+          fi
 
           # CORVUS_TESTS is intentionally off in release builds. Build the
           # standalone emoji-font smoke test explicitly before packaging.
@@ -369,48 +403,52 @@ jobs:
           # corvus-matrix is the optional Matrix backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
           curl --fail --location --retry 3 \
-            "https://github.com/ada-h00k/corvus-matrix/releases/download/v${CORVUS_MATRIX_VERSION}/corvus-matrix-${CORVUS_MATRIX_VERSION}-linux-x86_64.tar.gz" \
-            -o "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz"
-          printf '%s  %s\n' "$CORVUS_MATRIX_LINUX_SHA256" \
-            "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz" | sha256sum --check
+            "https://github.com/ada-h00k/corvus-matrix/releases/download/v${CORVUS_MATRIX_VERSION}/corvus-matrix-${CORVUS_MATRIX_VERSION}-linux-${ARCH}.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-matrix-linux-${ARCH}.tar.gz"
+          matrix_sha_var="CORVUS_MATRIX_LINUX${SHA_SUFFIX}_SHA256"
+          printf '%s  %s\n' "${!matrix_sha_var}" \
+            "$RUNNER_TEMP/corvus-matrix-linux-${ARCH}.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/corvus-matrix"
-          tar -xzf "$RUNNER_TEMP/corvus-matrix-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-matrix"
+          tar -xzf "$RUNNER_TEMP/corvus-matrix-linux-${ARCH}.tar.gz" -C "$RUNNER_TEMP/corvus-matrix"
           install -m 755 "$RUNNER_TEMP/corvus-matrix/corvus-matrix" \
             "$APPDIR/usr/bin/corvus-matrix"
 
           # corvus-irc is the optional IRC backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
           curl --fail --location --retry 3 \
-            "https://github.com/ada-h00k/corvus-irc/releases/download/v${CORVUS_IRC_VERSION}/corvus-irc-${CORVUS_IRC_VERSION}-linux-x86_64.tar.gz" \
-            -o "$RUNNER_TEMP/corvus-irc-linux-x86_64.tar.gz"
-          printf '%s  %s\n' "$CORVUS_IRC_LINUX_SHA256" \
-            "$RUNNER_TEMP/corvus-irc-linux-x86_64.tar.gz" | sha256sum --check
+            "https://github.com/ada-h00k/corvus-irc/releases/download/v${CORVUS_IRC_VERSION}/corvus-irc-${CORVUS_IRC_VERSION}-linux-${ARCH}.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-irc-linux-${ARCH}.tar.gz"
+          irc_sha_var="CORVUS_IRC_LINUX${SHA_SUFFIX}_SHA256"
+          printf '%s  %s\n' "${!irc_sha_var}" \
+            "$RUNNER_TEMP/corvus-irc-linux-${ARCH}.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/corvus-irc"
-          tar -xzf "$RUNNER_TEMP/corvus-irc-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-irc"
+          tar -xzf "$RUNNER_TEMP/corvus-irc-linux-${ARCH}.tar.gz" -C "$RUNNER_TEMP/corvus-irc"
           install -m 755 "$RUNNER_TEMP/corvus-irc/corvus-irc" \
             "$APPDIR/usr/bin/corvus-irc"
 
           # corvus-xmpp is the optional XMPP backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
           curl --fail --location --retry 3 \
-            "https://github.com/ada-h00k/corvus-xmpp/releases/download/v${CORVUS_XMPP_VERSION}/corvus-xmpp-${CORVUS_XMPP_VERSION}-linux-x86_64.tar.gz" \
-            -o "$RUNNER_TEMP/corvus-xmpp-linux-x86_64.tar.gz"
-          printf '%s  %s\n' "$CORVUS_XMPP_LINUX_SHA256" \
-            "$RUNNER_TEMP/corvus-xmpp-linux-x86_64.tar.gz" | sha256sum --check
+            "https://github.com/ada-h00k/corvus-xmpp/releases/download/v${CORVUS_XMPP_VERSION}/corvus-xmpp-${CORVUS_XMPP_VERSION}-linux-${ARCH}.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-xmpp-linux-${ARCH}.tar.gz"
+          xmpp_sha_var="CORVUS_XMPP_LINUX${SHA_SUFFIX}_SHA256"
+          printf '%s  %s\n' "${!xmpp_sha_var}" \
+            "$RUNNER_TEMP/corvus-xmpp-linux-${ARCH}.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/corvus-xmpp"
-          tar -xzf "$RUNNER_TEMP/corvus-xmpp-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-xmpp"
+          tar -xzf "$RUNNER_TEMP/corvus-xmpp-linux-${ARCH}.tar.gz" -C "$RUNNER_TEMP/corvus-xmpp"
           install -m 755 "$RUNNER_TEMP/corvus-xmpp/corvus-xmpp" \
             "$APPDIR/usr/bin/corvus-xmpp"
 
           # corvus-gram is the optional Telegram backend. Use the pinned release
           # archive and verify the digest pinned here, not a build of main.
           curl --fail --location --retry 3 \
-            "https://github.com/ada-h00k/corvus-gram/releases/download/v${CORVUS_GRAM_VERSION}/corvus-gram-${CORVUS_GRAM_VERSION}-linux-x86_64.tar.gz" \
-            -o "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz"
-          printf '%s  %s\n' "$CORVUS_GRAM_LINUX_SHA256" \
-            "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz" | sha256sum --check
+            "https://github.com/ada-h00k/corvus-gram/releases/download/v${CORVUS_GRAM_VERSION}/corvus-gram-${CORVUS_GRAM_VERSION}-linux-${ARCH}.tar.gz" \
+            -o "$RUNNER_TEMP/corvus-gram-linux-${ARCH}.tar.gz"
+          gram_sha_var="CORVUS_GRAM_LINUX${SHA_SUFFIX}_SHA256"
+          printf '%s  %s\n' "${!gram_sha_var}" \
+            "$RUNNER_TEMP/corvus-gram-linux-${ARCH}.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/corvus-gram"
-          tar -xzf "$RUNNER_TEMP/corvus-gram-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/corvus-gram"
+          tar -xzf "$RUNNER_TEMP/corvus-gram-linux-${ARCH}.tar.gz" -C "$RUNNER_TEMP/corvus-gram"
           install -m 755 "$RUNNER_TEMP/corvus-gram/corvus-gram" \
             "$APPDIR/usr/bin/corvus-gram"
 
@@ -435,7 +473,7 @@ jobs:
             APP_VERSION="${GITHUB_REF_NAME#v}"
           fi
           test -n "$APP_VERSION"
-          printf 'X-AppImage-Name=Corvus\nX-AppImage-Version=%s\nX-AppImage-Arch=x86_64\n' "$APP_VERSION" \
+          printf 'X-AppImage-Name=Corvus\nX-AppImage-Version=%s\nX-AppImage-Arch=%s\n' "$APP_VERSION" "$ARCH" \
             >> "$APPDIR/usr/share/applications/corvus.desktop"
 
           # Pin the deployment tools by digest. The Qt plugin collects Qt
@@ -444,22 +482,20 @@ jobs:
           # "continuous": that asset is replaced on every upstream update,
           # which invalidates the digest and broke the v1.8.7 build.
           curl --fail --location --retry 3 \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
-            -o "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage"
-          printf '%s  %s\n' \
-            c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d \
-            "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" | sha256sum --check
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${ARCH}.AppImage" \
+            -o "$RUNNER_TEMP/linuxdeploy-${ARCH}.AppImage"
+          printf '%s  %s\n' "$LINUXDEPLOY_SHA256" \
+            "$RUNNER_TEMP/linuxdeploy-${ARCH}.AppImage" | sha256sum --check
 
           curl --fail --location --retry 3 \
-            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
-            -o "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
-          printf '%s  %s\n' \
-            cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617 \
-            "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage" | sha256sum --check
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${ARCH}.AppImage" \
+            -o "$RUNNER_TEMP/linuxdeploy-plugin-qt-${ARCH}.AppImage"
+          printf '%s  %s\n' "$LINUXDEPLOY_QT_SHA256" \
+            "$RUNNER_TEMP/linuxdeploy-plugin-qt-${ARCH}.AppImage" | sha256sum --check
 
           chmod 755 \
-            "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
-            "$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
+            "$RUNNER_TEMP/linuxdeploy-${ARCH}.AppImage" \
+            "$RUNNER_TEMP/linuxdeploy-plugin-qt-${ARCH}.AppImage"
 
           # Build Qt's XDG portal theme plugin against the exact Qt release.
           # The Qt online installation does not consistently ship this optional plugin.
@@ -483,7 +519,7 @@ jobs:
           # linuxdeploy discovers its plugins by executable filename on PATH.
           export PATH="$RUNNER_TEMP:$PATH"
 
-          "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
+          "$RUNNER_TEMP/linuxdeploy-${ARCH}.AppImage" \
             --appdir "$APPDIR" \
             --executable "$APPDIR/usr/bin/corvus" \
             --executable "$APPDIR/usr/bin/corvus-cli" \
@@ -492,7 +528,7 @@ jobs:
             --executable "$APPDIR/usr/bin/corvus-xmpp" \
             --executable "$APPDIR/usr/bin/corvus-gram" \
             --executable "$APPDIR/usr/bin/qrencode" \
-            --library /usr/lib/x86_64-linux-gnu/libsecret-1.so.0 \
+            --library "/usr/lib/$MULTIARCH/libsecret-1.so.0" \
             --desktop-file "$APPDIR/usr/share/applications/corvus.desktop" \
             --icon-file "$APPDIR/usr/share/icons/hicolor/scalable/apps/corvus.svg" \
             --plugin qt
@@ -512,17 +548,18 @@ jobs:
           sed -i 's|^Exec=.*|Exec=AppRun %U|' "$APPDIR/usr/share/applications/corvus.desktop"
           desktop-file-validate "$APPDIR/usr/share/applications/corvus.desktop"
 
-          "$RUNNER_TEMP/linuxdeploy-x86_64.AppImage" \
+          "$RUNNER_TEMP/linuxdeploy-${ARCH}.AppImage" \
             --appdir "$APPDIR" \
             --output appimage
 
           APPIMAGE_OUTPUT="$(find "$RUNNER_TEMP/appimage-output" -maxdepth 1 \
             -type f -name '*.AppImage' -print -quit)"
           test -n "$APPIMAGE_OUTPUT"
-          install -m 755 "$APPIMAGE_OUTPUT" "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage"
+          APPIMAGE_NAME="corvus-linux-${ARCH}.AppImage"
+          install -m 755 "$APPIMAGE_OUTPUT" "$GITHUB_WORKSPACE/dist/$APPIMAGE_NAME"
 
           # Verify every packaged executable resolves its shared libraries.
-          "$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" --appimage-extract
+          "$GITHUB_WORKSPACE/dist/$APPIMAGE_NAME" --appimage-extract
           EXTRACTED="$RUNNER_TEMP/appimage-output/squashfs-root"
           test -x "$EXTRACTED/usr/bin/corvus"
           test -x "$EXTRACTED/usr/bin/corvus-cli"
@@ -542,7 +579,7 @@ jobs:
             exit 1
           fi
 
-          export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/x86_64-linux-gnu"
+          export LD_LIBRARY_PATH="$EXTRACTED/usr/lib:$EXTRACTED/usr/lib64:$EXTRACTED/usr/lib/$MULTIARCH"
           for executable in corvus corvus-cli corvus-matrix corvus-irc corvus-xmpp corvus-gram qrencode; do
             missing="$(ldd "$EXTRACTED/usr/bin/$executable" 2>&1 | grep 'not found' || true)"
             if [[ -n "$missing" ]]; then
@@ -575,15 +612,15 @@ jobs:
           mkdir -p "$TEST_HOME"
           HOME="$TEST_HOME" \
             XDG_DATA_HOME="$TEST_HOME/.local/share" \
-            APPIMAGE="$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" \
+            APPIMAGE="$GITHUB_WORKSPACE/dist/$APPIMAGE_NAME" \
             "$EXTRACTED/AppRun" --install
           desktop-file-validate "$TEST_HOME/.local/share/applications/corvus.desktop"
-          grep -F 'corvus-linux-x86_64.AppImage' "$TEST_HOME/.local/share/applications/corvus.desktop"
+          grep -F "$APPIMAGE_NAME" "$TEST_HOME/.local/share/applications/corvus.desktop"
           test -s "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
 
           HOME="$TEST_HOME" \
             XDG_DATA_HOME="$TEST_HOME/.local/share" \
-            APPIMAGE="$GITHUB_WORKSPACE/dist/corvus-linux-x86_64.AppImage" \
+            APPIMAGE="$GITHUB_WORKSPACE/dist/$APPIMAGE_NAME" \
             "$EXTRACTED/AppRun" --uninstall
           test ! -e "$TEST_HOME/.local/share/applications/corvus.desktop"
           test ! -e "$TEST_HOME/.local/share/icons/hicolor/scalable/apps/corvus.svg"
@@ -597,24 +634,30 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -s dist/corvus-linux-x86_64
-          test -s dist/corvus-linux-x86_64-installer.tar.gz
-          test -s dist/corvus-linux-x86_64.AppImage
-          tests/linux_installer_test.sh dist/corvus-linux-x86_64-installer.tar.gz \
-            "dist/corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" "$CORVUS_CLI_VERSION"
+          test -s "dist/corvus-linux-${ARCH}.AppImage"
+          file "dist/corvus-linux-${ARCH}.AppImage"
 
-          file dist/corvus-linux-x86_64
-          file dist/corvus-linux-x86_64.AppImage
-
-          (
-            cd dist
-            sha256sum \
-              corvus-linux-x86_64 \
-              "corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" \
-              corvus-linux-x86_64-installer.tar.gz \
-              corvus-linux-x86_64.AppImage \
-              > SHA256SUMS
-          )
+          if [ "$ARCH" = "x86_64" ]; then
+            test -s dist/corvus-linux-x86_64
+            test -s dist/corvus-linux-x86_64-installer.tar.gz
+            tests/linux_installer_test.sh dist/corvus-linux-x86_64-installer.tar.gz \
+              "dist/corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" "$CORVUS_CLI_VERSION"
+            file dist/corvus-linux-x86_64
+            (
+              cd dist
+              sha256sum \
+                corvus-linux-x86_64 \
+                "corvus-cli-$CORVUS_CLI_VERSION-linux-x86_64.tar.gz" \
+                corvus-linux-x86_64-installer.tar.gz \
+                corvus-linux-x86_64.AppImage \
+                > SHA256SUMS
+            )
+          else
+            (
+              cd dist
+              sha256sum "corvus-linux-${ARCH}.AppImage" > SHA256SUMS
+            )
+          fi
 
           cat dist/SHA256SUMS
           ls -lh dist
@@ -623,7 +666,7 @@ jobs:
       # Preserve Linux binaries separately from the AppImage
       # --------------------------------------------------
       - name: Upload Linux binary artifacts
-        if: always() && hashFiles('dist/corvus-linux-x86_64', 'dist/corvus-linux-x86_64-installer.tar.gz', 'dist/SHA256SUMS') != ''
+        if: matrix.arch == 'x86_64' && always() && hashFiles('dist/corvus-linux-x86_64', 'dist/corvus-linux-x86_64-installer.tar.gz', 'dist/SHA256SUMS') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: corvus-linux-${{ github.sha }}
@@ -636,11 +679,11 @@ jobs:
           retention-days: 14
 
       - name: Upload AppImage artifact
-        if: always() && hashFiles('dist/corvus-linux-x86_64.AppImage') != ''
+        if: always() && hashFiles('dist/*.AppImage') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: corvus-appimage-${{ github.sha }}
-          path: dist/corvus-linux-x86_64.AppImage
+          name: corvus-appimage-${{ matrix.arch }}-${{ github.sha }}
+          path: dist/corvus-linux-${{ matrix.arch }}.AppImage
           if-no-files-found: warn
           retention-days: 14
 
@@ -649,11 +692,21 @@ jobs:
   # Arch Linux package (built natively in an Arch container)
   # ------------------------------------------------------
   arch-package:
-    name: Build Arch Linux package
+    name: Build Arch Linux package (${{ matrix.arch }})
     if: inputs.flatpak_only != true
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            image: archlinux:base-devel
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: menci/archlinuxarm:base-devel
+    runs-on: ${{ matrix.runner }}
     container:
-      image: archlinux:base-devel
+      image: ${{ matrix.image }}
 
     steps:
       # git must exist before checkout so that the full history is cloned
@@ -661,7 +714,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          pacman -Syu --noconfirm --needed git
+          pacman -Syu --noconfirm --needed git sudo shadow
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -739,7 +792,7 @@ jobs:
         if: always() && hashFiles('dist/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: corvus-arch-${{ github.sha }}
+          name: corvus-arch-${{ matrix.arch }}-${{ github.sha }}
           path: dist/*.pkg.tar.zst
           if-no-files-found: warn
           retention-days: 14
@@ -748,10 +801,19 @@ jobs:
   # Flatpak (KDE runtime, sandboxed, ships corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode)
   # ------------------------------------------------------
   flatpak:
-    name: Build Flatpak (x86_64)
+    name: Build Flatpak (${{ matrix.arch }})
     if: github.ref_type == 'tag' || inputs.flatpak_only == true
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     env:
+      ARCH: ${{ matrix.arch }}
       FLATPAK_APP_ID: io.github.ada_h00k.Corvus
       FLATPAK_MANIFEST: packaging/flatpak/io.github.ada_h00k.Corvus.yml
       # https://github.com/flatpak/flatpak-builder-tools (cargo/flatpak-cargo-generator.py)
@@ -1305,9 +1367,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .flatpak-builder/downloads
-          key: flatpak-sources-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'packaging/flatpak/corvus-matrix-Cargo.lock', 'packaging/flatpak/corvus-irc-Cargo.lock', 'packaging/flatpak/corvus-xmpp-Cargo.lock', 'packaging/flatpak/corvus-gram-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
+          key: flatpak-sources-${{ matrix.arch }}-${{ hashFiles('packaging/flatpak/*.yml', 'packaging/flatpak/*.patch', 'packaging/flatpak/*.py', 'packaging/flatpak/corvus-cli-Cargo.lock', 'packaging/flatpak/corvus-matrix-Cargo.lock', 'packaging/flatpak/corvus-irc-Cargo.lock', 'packaging/flatpak/corvus-xmpp-Cargo.lock', 'packaging/flatpak/corvus-gram-Cargo.lock', 'history-store/Cargo.lock', 'crates/corvus-core/Cargo.lock') }}
           restore-keys: |
-            flatpak-sources-
+            flatpak-sources-${{ matrix.arch }}-
 
       - name: Build Flatpak
         shell: bash
@@ -1391,11 +1453,11 @@ jobs:
           flatpak build-bundle \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             flatpak-repo \
-            dist/corvus-linux-x86_64.flatpak \
+            "dist/corvus-linux-${ARCH}.flatpak" \
             "$FLATPAK_APP_ID" \
             stable
 
-          test -s dist/corvus-linux-x86_64.flatpak
+          test -s "dist/corvus-linux-${ARCH}.flatpak"
           ls -lh dist
 
       # --------------------------------------------------
@@ -1453,9 +1515,9 @@ jobs:
           mkdir -p dist
           tar --sort=name --owner=0 --group=0 --numeric-owner \
             --mtime="@$(git log -1 --format=%ct)" \
-            -czf dist/corvus-linux-x86_64-flatpark.tar.gz -C "$stage" .
+            -czf "dist/corvus-linux-${ARCH}-flatpark.tar.gz" -C "$stage" .
 
-          tar -tzf dist/corvus-linux-x86_64-flatpark.tar.gz
+          tar -tzf "dist/corvus-linux-${ARCH}-flatpark.tar.gz"
           ls -lh dist
 
       # The archive is unpacked to /app/extra at install time, not to /app. Check in a bare
@@ -1469,7 +1531,7 @@ jobs:
           extra="$RUNNER_TEMP/corvus-extra"
           rm -rf "$extra"
           mkdir -p "$extra"
-          tar -xzf dist/corvus-linux-x86_64-flatpark.tar.gz -C "$extra"
+          tar -xzf "dist/corvus-linux-${ARCH}-flatpark.tar.gz" -C "$extra"
 
           runtime_version="$(sed -n "s/^runtime-version: '\\(.*\\)'/\\1/p" "$FLATPAK_MANIFEST")"
           flatpak build-init "$RUNNER_TEMP/flatpark-test" io.github.ada_h00k.FlatparkTest \
@@ -1501,7 +1563,7 @@ jobs:
         run: |
           set -euxo pipefail
 
-          flatpak install --user --noninteractive --bundle dist/corvus-linux-x86_64.flatpak
+          flatpak install --user --noninteractive --bundle "dist/corvus-linux-${ARCH}.flatpak"
 
           # effective permissions of the installed app
           flatpak info --user --show-permissions "$FLATPAK_APP_ID"
@@ -1556,7 +1618,7 @@ jobs:
         if: vars.FLATPAK_REPO_PUBLISH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flatpak-repo-${{ github.sha }}
+          name: flatpak-repo-${{ matrix.arch }}-${{ github.sha }}
           path: flatpak-repo.tar
           compression-level: 0
           retention-days: 1
@@ -1566,10 +1628,10 @@ jobs:
         if: always() && hashFiles('dist/*.flatpak') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: corvus-flatpak-${{ github.sha }}
+          name: corvus-flatpak-${{ matrix.arch }}-${{ github.sha }}
           path: |
-            dist/*.flatpak
-            dist/corvus-linux-x86_64-flatpark.tar.gz
+            dist/corvus-linux-${{ matrix.arch }}.flatpak
+            dist/corvus-linux-${{ matrix.arch }}-flatpark.tar.gz
           if-no-files-found: warn
           retention-days: 14
 
@@ -2390,11 +2452,11 @@ jobs:
         id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 
-      - name: Download OSTree repository
+      - name: Download OSTree repositories
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: flatpak-repo-${{ github.sha }}
-          path: .
+          pattern: flatpak-repo-*-${{ github.sha }}
+          path: flatpak-repos
 
       - name: Install tools
         shell: bash
@@ -2437,7 +2499,22 @@ jobs:
           set -euxo pipefail
 
           mkdir -p site/repo
-          tar -xf flatpak-repo.tar -C site/repo
+          tar -xf "flatpak-repos/flatpak-repo-x86_64-${GITHUB_SHA}/flatpak-repo.tar" -C site/repo
+
+          # Merge the other architectures into the same OSTree repository so the
+          # published remote serves both x86_64 and aarch64 from one summary.
+          for artifact in flatpak-repos/flatpak-repo-*-${GITHUB_SHA}; do
+            if [ "$artifact" = "flatpak-repos/flatpak-repo-x86_64-${GITHUB_SHA}" ]; then
+              continue
+            fi
+            other="$RUNNER_TEMP/ostree-other"
+            rm -rf "$other"
+            mkdir -p "$other"
+            tar -xf "$artifact/flatpak-repo.tar" -C "$other"
+            for ref in $(ostree --repo="$other" refs); do
+              ostree --repo=site/repo pull-local "$other" "$ref"
+            done
+          done
 
           for ref in $(ostree refs --repo=site/repo); do
             commit="$(ostree rev-parse --repo=site/repo "$ref")"
@@ -2554,19 +2631,18 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Corvus ${{ github.ref_name }}${{ env.CORVUS_PRERELEASE == 'true' && !contains(github.ref_name, 'beta') && ' (beta)' || '' }}
           body: |
-            Automatic Linux x86_64 (including Flatpak), Windows x86_64 and macOS (Apple silicon) builds.
+            Automatic Linux x86_64 and aarch64 (AppImage, Arch package, Flatpak and FlatPark archive), Windows x86_64 and macOS (Apple silicon) builds.
 
             **Back up your encrypted history, account settings and credentials before upgrading.**
 
-            Changes:
-            - Telegram chats now send typing indicators when typing indicators are enabled in Corvus. Disabling the option stops sending them.
-            - Incoming Telegram typing indicators and reply quotes are shown. Replies include the quoted author and the quoted text or attachment type. Messages sent from another Telegram device also appear in the chat.
-            - Inline videos render on a raster widget, which stops window resize stutter even when a video is paused or after switching chats.
-            - Bundled backends updated: corvus-gram 1.5.0 with Telegram albums and GIF attachments sent as animations. corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0 and corvus-xmpp 1.2.0 stay at their current versions.
+            ### Changes in beta 1
+
+            - Linux builds are published for aarch64 (ARM64) as well: AppImage, Arch Linux package, Flatpak bundle and FlatPark archive. Each file name contains its architecture (`x86_64` or `aarch64`).
+            - Bundled backends updated: corvus-cli 2.1.3, corvus-matrix 1.5.1, corvus-irc 1.1.1, corvus-xmpp 1.2.1 and corvus-gram 1.5.1. Each backend release includes Linux aarch64 builds.
 
             Keep the previous passphrase until all accounts have reconnected.
 
-            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.2, corvus-matrix 1.5.0, corvus-irc 1.1.0, corvus-xmpp 1.2.0 and corvus-gram 1.5.0.
+            The Flatpak uses KDE runtime 6.12. Corvus includes corvus-cli 2.1.3, corvus-matrix 1.5.1, corvus-irc 1.1.1, corvus-xmpp 1.2.1 and corvus-gram 1.5.1.
 
             Version: `${{ github.ref_name }}`
             Commit: `${{ github.sha }}`
@@ -2575,16 +2651,16 @@ jobs:
             - `corvus-linux-x86_64` — plain executable
             - `corvus-cli-${{ env.CORVUS_CLI_VERSION }}-linux-x86_64.tar.gz` — standalone Signal backend for Linux, with its license
             - `corvus-linux-x86_64-installer.tar.gz` — executable, corvus-cli, per-user installer, and menu resources
-            - `corvus-linux-x86_64.AppImage` — self-contained Qt AppImage with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode, Hunspell dictionaries, desktop integration and system-theme support
-            - `corvus-<version>-1-x86_64.pkg.tar.zst` — Arch Linux package (`sudo pacman -U <file>`)
-            - `corvus-linux-x86_64.flatpak` — sandboxed Flatpak bundle incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram (`flatpak install --user ./corvus-linux-x86_64.flatpak`)
-            - `corvus-linux-x86_64-flatpark.tar.gz` — self-contained app tree (Flatpak build output incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode and libraries) used by the FlatPark package; not meant for manual installation
+            - `corvus-linux-x86_64.AppImage`, `corvus-linux-aarch64.AppImage` — self-contained Qt AppImages with corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode, Hunspell dictionaries, desktop integration and system-theme support
+            - `corvus-<version>-1-x86_64.pkg.tar.zst`, `corvus-<version>-1-aarch64.pkg.tar.zst` — Arch Linux packages (`sudo pacman -U <file>`)
+            - `corvus-linux-x86_64.flatpak`, `corvus-linux-aarch64.flatpak` — sandboxed Flatpak bundles incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram (`flatpak install --user ./corvus-linux-x86_64.flatpak` or the aarch64 file)
+            - `corvus-linux-x86_64-flatpark.tar.gz`, `corvus-linux-aarch64-flatpark.tar.gz` — self-contained app trees (Flatpak build output incl. corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram, qrencode and libraries) used by the FlatPark package; not meant for manual installation
             - `corvus-macos-arm64.dmg` — macOS disk image for Apple silicon, including Corvus, corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp, corvus-gram and qrencode
             - `corvus-qt-macos-arm64.zip` — Qt app for Apple silicon with deployed Qt dependencies (no bundled backends or qrencode)
             - `corvus-windows-x64-setup.exe` — Windows setup (English), includes corvus-cli, corvus-matrix, corvus-irc, corvus-xmpp and corvus-gram
             - `SHA256SUMS` — SHA-256 checksums for all files above
 
-            The AppImage, Flatpak, FlatPark archive, macOS DMG and Windows setup include all five backends and qrencode. The Linux installer includes the Signal backend. Install any other backends you need separately.
+            The Linux AppImage, Flatpak, FlatPark archive, macOS DMG and Windows setup include all five backends and qrencode. The Linux installer includes the Signal backend. Install any other backends you need separately.
 
             For the plain Linux executable, extract `corvus-cli` beside Corvus. The Arch package and macOS ZIP use separate backends. Get the [Arch Linux package](https://github.com/ada-h00k/corvus-cli/releases/download/v${{ env.CORVUS_CLI_VERSION }}/corvus-cli-${{ env.CORVUS_CLI_VERSION }}-1-x86_64.pkg.tar.zst) or the [macOS CLI](https://github.com/ada-h00k/corvus-cli/releases/download/v${{ env.CORVUS_CLI_VERSION }}/corvus-cli-macos-aarch64.tar.gz) from the [corvus-cli release](https://github.com/ada-h00k/corvus-cli/releases/tag/v${{ env.CORVUS_CLI_VERSION }}).
           # Published only after the assets are uploaded (see "Publish release"):
@@ -2598,9 +2674,12 @@ jobs:
             dist/corvus-cli-*-linux-x86_64.tar.gz
             dist/corvus-linux-x86_64-installer.tar.gz
             dist/corvus-linux-x86_64.AppImage
+            dist/corvus-linux-aarch64.AppImage
             dist/*.pkg.tar.zst
             dist/corvus-linux-x86_64.flatpak
+            dist/corvus-linux-aarch64.flatpak
             dist/corvus-linux-x86_64-flatpark.tar.gz
+            dist/corvus-linux-aarch64-flatpark.tar.gz
             dist/corvus-macos-arm64.dmg
             dist/corvus-qt-macos-arm64.zip
             dist/corvus-windows-x64-setup.exe

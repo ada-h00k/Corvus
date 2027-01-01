@@ -11,10 +11,10 @@
 # (pkgver below must match the version used for the tarball name/prefix.)
 
 pkgname=corvus
-pkgver=2.5.4
+pkgver=2.5.5.beta.1
 pkgrel=1
 pkgdesc='Native Qt 6 GUI for Signal, Matrix, IRC, XMPP and Telegram with an encrypted local chat history'
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url='https://github.com/ada-h00k/Corvus'
 license=('AGPL-3.0-only')
 depends=(

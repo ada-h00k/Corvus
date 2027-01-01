@@ -46,7 +46,7 @@ Corvus contains no messenger protocol itself. Each messenger is a separate backe
 Available features differ per messenger, see [docs/PROTOCOLS.md](docs/PROTOCOLS.md).
 ## Installation
 
-### Linux (x86_64)
+### Linux (x86_64 and aarch64)
 
 #### Flatpak (recommended)
 
@@ -63,7 +63,7 @@ If a saved program path is unavailable inside the Flatpak, Corvus uses the match
 
 #### AppImage
 
-Download the latest [`corvus-linux-x86_64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage), then run:
+Download the latest [`corvus-linux-x86_64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-x86_64.AppImage) or the ARM64 [`corvus-linux-aarch64.AppImage`](https://github.com/ada-h00k/Corvus/releases/latest/download/corvus-linux-aarch64.AppImage), then run:
 
 ```sh
 chmod +x corvus-linux-x86_64.AppImage
@@ -74,9 +74,11 @@ Qt and all backends are bundled. Run with `--test-profile` to try this build wit
 
 Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
+The Arch Linux package and the Flatpak bundle are also available for x86_64 and aarch64.
+
 #### Linux installer and standalone Signal backend
 
-The 2.5.4 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
+The 2.5.5 beta 1 Linux installer includes `corvus-cli` for Signal. Extract `corvus-linux-x86_64-installer.tar.gz` and run `./install.sh`. Corvus keeps its copy of `corvus-cli` beside the application in `~/.local/opt/corvus/`. The installer preserves a manually installed helper. Other backends are available separately.
 
 For the plain Linux executable, extract the standalone `corvus-cli-<version>-linux-x86_64.tar.gz` from the same release beside Corvus, or select the extracted program in **Settings → Advanced → Signal → Choose …**. Arch Linux users can install the separate [corvus-cli package](https://github.com/ada-h00k/corvus-cli/releases).
 

@@ -221,8 +221,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-cli.git
-        tag: v2.1.2
-        commit: 23598ec930f1ab94bcfa0cef43b620e3ef462336
+        tag: v2.1.3
+        commit: 2eca8967d7196a6fbe3d2979f090815dc9b6d3cd
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -244,8 +244,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-matrix.git
-        tag: v1.5.0
-        commit: 707cd448e5a57c061a9b81f2eb795acf47479cdd
+        tag: v1.5.1
+        commit: acad72e8ed33124b8e00345fccb59c999315955d
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -266,8 +266,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-irc.git
-        tag: v1.1.0
-        commit: 054b2cf6c3f129e804ebfdfdf134fe4f10d072fb
+        tag: v1.1.1
+        commit: f00d38326d8f400382247e9c6802c833f2ddf079
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -289,8 +289,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-xmpp.git
-        tag: v1.2.0
-        commit: b36365b709fc068934a0b193a4de31e23c065462
+        tag: v1.2.1
+        commit: c74b80872337a1bfd97efbd13335220a31dd208d
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -312,8 +312,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/corvus-gram.git
-        tag: v1.5.0
-        commit: 709762746a33fe77a6f0cf7b380455dd120a410b
+        tag: v1.5.1
+        commit: b393ab66dff65beeeeee76659cf4cc8716bde988
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
@@ -341,7 +341,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ada-h00k/Corvus.git
-        tag: v2.5.4
+        tag: v2.5.5-beta.1
         x-checker-data:
           type: git
           tag-pattern: ^v(\d+\.\d+\.\d+)$
