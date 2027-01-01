@@ -74,7 +74,7 @@ Qt and all backends are bundled. Run with `--test-profile` to try this build wit
 
 Add `--install` to create an application menu entry, or `--uninstall` to remove it.
 
-The Arch Linux package and the Flatpak bundle are also available for x86_64 and aarch64.
+The Flatpak bundle is also available for x86_64 and aarch64.
 
 #### Linux installer and standalone Signal backend
 

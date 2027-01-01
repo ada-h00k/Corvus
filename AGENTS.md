@@ -76,5 +76,5 @@ Qt's `qmake` must be on `PATH` (or set `QMAKE`) so the Rust bridge builds agains
 - Do not change the on-disk format of `history.corvus` or the JSON-RPC protocol without an explicit decision; both are compatibility contracts.
 - Treat history, keys, passwords and account data as sensitive: never log them, never put them in test fixtures, and never weaken the app lock, the duress password or the encryption of the history.
 - Update `README.md` and the relevant file in `docs/` when user-visible behaviour, install steps or architecture change.
-- Packaging changes (Flatpak, AppImage, Windows, macOS, Arch) must keep the pinned backend versions and checksums in `.github/workflows/release.yml` and the Flatpak manifest consistent.
+- Packaging changes (Flatpak, AppImage, Windows, macOS) must keep the pinned backend versions and checksums in `.github/workflows/release.yml` and the Flatpak manifest consistent.
 - Corvus is licensed under AGPL-3.0. Do not add code or dependencies whose license is incompatible with it.
